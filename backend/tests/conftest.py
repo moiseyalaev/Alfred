@@ -1,0 +1,28 @@
+"""Shared pytest fixtures for backend tests."""
+from __future__ import annotations
+
+import os
+
+# Ensure ANTHROPIC_API_KEY is set before backend modules import config.py.
+os.environ.setdefault("ANTHROPIC_API_KEY", "test-key-not-used")
+
+import pytest
+from fastapi.testclient import TestClient
+
+from backend.main import app
+
+
+@pytest.fixture
+def client():
+    """FastAPI test client. Each test gets a fresh client with lifespan fired."""
+    with TestClient(app) as c:
+        yield c
+
+
+@pytest.fixture(autouse=True)
+def reset_sessions():
+    """Clear the in-memory session store between tests."""
+    from backend import session
+    session.sessions.clear()
+    yield
+    session.sessions.clear()
