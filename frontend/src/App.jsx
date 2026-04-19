@@ -122,6 +122,7 @@ export default function App() {
       </div>
       <ChatInput
         onSend={chat.send}
+        onLoadForEdit={chat.loadExistingForEdit}
         disabled={chat.isLoading || chat.isStreaming}
         isDeploying={chat.isConfirming}
         isListening={voice.isListening}

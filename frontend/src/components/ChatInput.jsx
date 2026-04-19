@@ -1,9 +1,13 @@
 import { useState, useRef, useEffect } from 'react'
-import { Send, Mic, MicOff, Square } from 'lucide-react'
+import { Send, Mic, Square } from 'lucide-react'
+import SlashPicker from './SlashPicker'
+import ConfirmModal from './ConfirmModal'
+import useEditableList from '../hooks/useEditableList'
 import styles from './ChatInput.module.css'
 
 export default function ChatInput({
   onSend,
+  onLoadForEdit,
   disabled,
   isDeploying,
   isListening,
@@ -12,67 +16,128 @@ export default function ChatInput({
   hasRecognition,
 }) {
   const [text, setText] = useState('')
+  const [pendingItem, setPendingItem] = useState(null)
   const inputRef = useRef(null)
+  const wrapperRef = useRef(null)
+  const editable = useEditableList()
 
   useEffect(() => {
     if (!disabled) inputRef.current?.focus()
   }, [disabled])
 
+  const showPicker = text.startsWith('/') && !pendingItem
+
+  useEffect(() => {
+    if (showPicker) editable.refresh()
+    // editable.refresh is stable (useCallback with []), safe to omit
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showPicker])
+
+  const filterQuery = (() => {
+    if (!text.startsWith('/')) return ''
+    const m = text.match(/^\/(edit)?\s*(.*)$/i)
+    return m ? (m[2] || '') : ''
+  })()
+
   const handleSubmit = (e) => {
-    e.preventDefault()
+    e?.preventDefault()
     const trimmed = text.trim()
     if (!trimmed || disabled) return
+    if (showPicker) return
     onSend(trimmed)
     setText('')
   }
 
   const handleKeyDown = (e) => {
+    if (showPicker) {
+      if (['ArrowDown', 'ArrowUp', 'Enter', 'Escape'].includes(e.key)) return
+    }
     if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault()
       handleSubmit(e)
     }
   }
 
+  const handlePick = (item) => {
+    setPendingItem(item)
+  }
+
+  const handleClosePicker = () => {
+    setText('')
+  }
+
+  const handleConfirmEdit = async () => {
+    const item = pendingItem
+    setPendingItem(null)
+    setText('')
+    await onLoadForEdit({ id: item.id, kind: item.kind })
+  }
+
+  const handleCancelEdit = () => {
+    setPendingItem(null)
+  }
+
   return (
-    <form className={styles.form} onSubmit={handleSubmit}>
-      <div className={styles.inputWrapper}>
-        <textarea
-          ref={inputRef}
-          className={styles.input}
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={handleKeyDown}
-          placeholder={
-            isListening ? 'Listening...'
-            : isDeploying ? 'Deploying to Home Assistant — please wait…'
-            : disabled ? 'Waiting for response…'
-            : 'Describe an automation...'
-          }
-          disabled={disabled}
-          rows={1}
-        />
-        <div className={styles.buttons}>
-          {hasRecognition && (
-            <button
-              type="button"
-              className={`${styles.btn} ${isListening ? styles.listening : ''}`}
-              onClick={isListening ? onStopListening : onStartListening}
-              title={isListening ? 'Stop listening' : 'Voice input'}
-            >
-              {isListening ? <Square size={14} /> : <Mic size={14} />}
-            </button>
+    <>
+      <form className={styles.form} onSubmit={handleSubmit}>
+        <div className={styles.inputWrapper} ref={wrapperRef}>
+          {showPicker && (
+            <SlashPicker
+              items={editable.items}
+              query={filterQuery}
+              onPick={handlePick}
+              onClose={handleClosePicker}
+            />
           )}
-          <button
-            type="submit"
-            className={`${styles.btn} ${styles.sendBtn}`}
-            disabled={!text.trim() || disabled}
-          >
-            <Send size={14} />
-          </button>
+          <textarea
+            ref={inputRef}
+            className={styles.input}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={handleKeyDown}
+            placeholder={
+              isListening ? 'Listening...'
+              : isDeploying ? 'Deploying to Home Assistant — please wait…'
+              : disabled ? 'Waiting for response…'
+              : 'Describe an automation, or type / to edit an existing one…'
+            }
+            disabled={disabled}
+            rows={1}
+          />
+          <div className={styles.buttons}>
+            {hasRecognition && (
+              <button
+                type="button"
+                className={`${styles.btn} ${isListening ? styles.listening : ''}`}
+                onClick={isListening ? onStopListening : onStartListening}
+                title={isListening ? 'Stop listening' : 'Voice input'}
+              >
+                {isListening ? <Square size={14} /> : <Mic size={14} />}
+              </button>
+            )}
+            <button
+              type="submit"
+              className={`${styles.btn} ${styles.sendBtn}`}
+              disabled={!text.trim() || disabled || showPicker}
+            >
+              <Send size={14} />
+            </button>
+          </div>
         </div>
-      </div>
-      <p className={styles.hint}>
-        {isDeploying ? 'Writing automation to Home Assistant and reloading…' : 'Press Enter to send · Shift+Enter for new line'}
-      </p>
-    </form>
+        <p className={styles.hint}>
+          {isDeploying ? 'Writing to Home Assistant and reloading…' : 'Press Enter to send · Shift+Enter for new line · / to edit existing'}
+        </p>
+      </form>
+
+      <ConfirmModal
+        open={!!pendingItem}
+        title={pendingItem ? `Start editing '${pendingItem.name}'?` : ''}
+        body="Your current chat will be cleared. This cannot be undone."
+        confirmLabel="Start editing"
+        cancelLabel="Cancel"
+        onConfirm={handleConfirmEdit}
+        onCancel={handleCancelEdit}
+      />
+    </>
   )
 }
