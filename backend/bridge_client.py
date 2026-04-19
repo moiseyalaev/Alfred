@@ -77,3 +77,43 @@ async def write_automation(automation_id: str, yaml_content: str) -> None:
         json={"id": automation_id, "config": config},
     )
     r.raise_for_status()
+
+
+async def list_automations() -> list[dict]:
+    """Return [{id, alias, last_modified}] for all automations."""
+    r = await get_client().get(f"{settings.bridge_url}/automations/list")
+    r.raise_for_status()
+    return r.json()
+
+
+async def get_automation_config(automation_id: str) -> dict:
+    """Return the parsed YAML config for one automation."""
+    r = await get_client().get(f"{settings.bridge_url}/automations/{automation_id}")
+    r.raise_for_status()
+    return r.json()
+
+
+async def list_scripts() -> list[dict]:
+    """Return [{id, alias, last_modified}] for all scripts."""
+    r = await get_client().get(f"{settings.bridge_url}/scripts/list")
+    r.raise_for_status()
+    return r.json()
+
+
+async def get_script_config(script_id: str) -> dict:
+    """Return the parsed YAML config for one script."""
+    r = await get_client().get(f"{settings.bridge_url}/scripts/{script_id}")
+    r.raise_for_status()
+    return r.json()
+
+
+async def write_script(script_id: str, yaml_content: str) -> None:
+    config = yaml.safe_load(yaml_content)
+    if not isinstance(config, dict):
+        raise ValueError("Script YAML must be a mapping")
+    config.pop("id", None)
+    r = await get_client().post(
+        f"{settings.bridge_url}/scripts",
+        json={"id": script_id, "config": config},
+    )
+    r.raise_for_status()
