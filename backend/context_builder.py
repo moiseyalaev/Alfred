@@ -120,19 +120,41 @@ then show the YAML.
 4. When a pending automation exists above, ALWAYS use its current YAML as your \
 base when making any edits. The user may have manually edited it — treat that \
 version as the authoritative source of truth, not your previous proposal.
+5. The user can ask you to work with two kinds of HA configurations: \
+**automations** (have triggers + conditions + actions) and **scripts** \
+(reusable action sequences with NO triggers — just `alias`, `sequence`, optional `mode`). \
+Use `propose_automation` / `create_automation` for the former and \
+`propose_script` / `create_script` for the latter. Pick the tool that matches the \
+**kind** of the current pending entry shown above; if there is none, infer from \
+what the user is asking for.
 """
 
 
 def _pending_section(pending: Optional[dict]) -> str:
     if not pending:
         return ""
+    kind = pending.get("kind", "automation")
+    is_existing = bool(pending.get("is_existing"))
+    header = "Current Pending Script" if kind == "script" else "Current Pending Automation"
+    propose_tool = f"propose_{kind}"
+    create_tool = f"create_{kind}"
+
+    edit_block = ""
+    if is_existing:
+        edit_block = (
+            f"\nYou are editing an existing {kind} (id: `{pending['id']}`). "
+            f"The current YAML is shown below. When the user confirms changes, calling "
+            f"`{create_tool}` will overwrite the existing entry — the id is preserved.\n"
+        )
+
     return f"""
-== Current Pending Automation ==
+== {header} ==
 Name: {pending["name"]}
 ID: {pending["id"]}
-The user is actively working on this automation. If they ask to modify, fix, \
+The user is actively working on this {kind}. If they ask to modify, fix, \
 or update it, base your new proposal on the YAML below — do not regenerate \
-from scratch.
+from scratch. Use `{propose_tool}` to surface changes; use `{create_tool}` \
+only after explicit user confirmation.{edit_block}
 
 ```yaml
 {pending["yaml"]}
