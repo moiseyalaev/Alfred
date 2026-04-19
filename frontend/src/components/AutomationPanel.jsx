@@ -36,7 +36,7 @@ export default function AutomationPanel({ automation, onConfirm, onDismiss, onYa
       await navigator.clipboard.writeText(yaml)
       setCopied(true)
       setTimeout(() => setCopied(false), 2000)
-    } catch {}
+    } catch { /* clipboard unavailable — ignore */ }
   }
 
   const runValidation = async () => {
@@ -75,6 +75,19 @@ export default function AutomationPanel({ automation, onConfirm, onDismiss, onYa
 
   const isDirty = yaml !== automation.yaml
 
+  const kind = automation.kind || 'automation'
+  const isExisting = !!automation.is_existing
+  const titleLabel = isExisting
+    ? `Editing · ${automation.name || automation.id}`
+    : (automation.name || (kind === 'script' ? 'Proposed Script' : 'Proposed Automation'))
+  const badgeLabel = isExisting
+    ? (isDirty ? 'Editing existing · unsaved' : 'Editing existing')
+    : (isDirty ? 'Edited locally' : 'Ready to deploy')
+  const filenameLabel = kind === 'script' ? 'script.yaml' : 'automation.yaml'
+  const deployLabel = isExisting
+    ? `Update ${kind} in Home Assistant`
+    : `Deploy ${kind} to Home Assistant`
+
   const validationIcon = () => {
     if (!validation) return null
     if (validation.valid && validation.warnings.length === 0) return <Check size={13} className={styles.iconOk} />
@@ -90,9 +103,9 @@ export default function AutomationPanel({ automation, onConfirm, onDismiss, onYa
             <Cog size={16} />
           </div>
           <div>
-            <h3 className={styles.title}>{automation.name || 'Proposed Automation'}</h3>
+            <h3 className={styles.title}>{titleLabel}</h3>
             <span className={styles.badge}>
-              {isDirty ? 'Edited locally' : 'Ready to deploy'}
+              {badgeLabel}
             </span>
           </div>
         </div>
@@ -107,7 +120,7 @@ export default function AutomationPanel({ automation, onConfirm, onDismiss, onYa
 
       <div className={styles.yamlBlock}>
         <div className={styles.yamlHeader}>
-          <span className={styles.filename}>automation.yaml</span>
+          <span className={styles.filename}>{filenameLabel}</span>
           <div className={styles.yamlActions}>
             {isDirty && <span className={styles.dirtyPill}>unsaved edits</span>}
             <button className={styles.iconBtn} onClick={copyYaml} title="Copy YAML">
@@ -190,7 +203,7 @@ export default function AutomationPanel({ automation, onConfirm, onDismiss, onYa
         >
           {isConfirming
             ? <><span className={styles.spinner} /> Deploying…</>
-            : <><Rocket size={14} /> Deploy to Home Assistant</>
+            : <><Rocket size={14} /> {deployLabel}</>
           }
         </button>
       </div>
