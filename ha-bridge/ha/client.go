@@ -111,6 +111,45 @@ func (c *Client) FetchVersion() (string, error) {
 	return result.Version, nil
 }
 
+// FetchAutomationConfig fetches the full YAML config for an automation from
+// HA's config REST API. Returns the parsed JSON as a generic map.
+func (c *Client) FetchAutomationConfig(id string) (map[string]interface{}, error) {
+	return c.fetchConfig("automation", id)
+}
+
+// FetchScriptConfig fetches the full YAML config for a script from HA.
+func (c *Client) FetchScriptConfig(id string) (map[string]interface{}, error) {
+	return c.fetchConfig("script", id)
+}
+
+func (c *Client) fetchConfig(kind, id string) (map[string]interface{}, error) {
+	req, err := c.newRequest("GET", "/api/config/"+kind+"/config/"+id, nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode == http.StatusNotFound {
+		return nil, fmt.Errorf("not found")
+	}
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(resp.Body)
+		return nil, fmt.Errorf("HA returned %d: %s", resp.StatusCode, body)
+	}
+	var out map[string]interface{}
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		return nil, err
+	}
+	if _, ok := out["id"]; !ok {
+		out["id"] = id
+	}
+	return out, nil
+}
+
 // WriteAutomation writes an automation to automations.yaml via HA's config REST API
 // and triggers a reload. The id is used as the automation's YAML key and becomes
 // the entity_id suffix (e.g. id "my-auto" → automation.my_auto).

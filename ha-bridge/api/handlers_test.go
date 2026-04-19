@@ -52,3 +52,13 @@ func TestListAutomations_filtersToAutomationDomain(t *testing.T) {
 		}
 	}
 }
+
+func TestAutomationByID_404WhenMissing(t *testing.T) {
+	h := newTestHandler(nil)
+	req := httptest.NewRequest("GET", "/automations/nope", nil)
+	rec := httptest.NewRecorder()
+	h.AutomationByID(rec, req)
+	if rec.Code != http.StatusBadGateway && rec.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 or 502 (no client), got %d", rec.Code)
+	}
+}

@@ -147,6 +147,33 @@ func writeJSON(w http.ResponseWriter, code int, v interface{}) {
 	json.NewEncoder(w).Encode(v)
 }
 
+// AutomationByID fetches the YAML config for one automation and returns it as JSON.
+func (h *Handler) AutomationByID(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	id := strings.TrimPrefix(r.URL.Path, "/automations/")
+	if id == "" || id == "list" {
+		http.Error(w, "id required", http.StatusBadRequest)
+		return
+	}
+	if h.client == nil {
+		http.Error(w, "ha client unavailable", http.StatusBadGateway)
+		return
+	}
+	cfg, err := h.client.FetchAutomationConfig(id)
+	if err != nil {
+		if err.Error() == "not found" {
+			http.Error(w, "not found", http.StatusNotFound)
+			return
+		}
+		http.Error(w, err.Error(), http.StatusBadGateway)
+		return
+	}
+	writeJSON(w, http.StatusOK, cfg)
+}
+
 // ListAutomations returns automations from the entity cache as
 // [{id, alias, last_modified}], stripping the "automation." prefix from id.
 func (h *Handler) ListAutomations(w http.ResponseWriter, r *http.Request) {
