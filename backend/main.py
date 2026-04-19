@@ -12,15 +12,17 @@ from fastapi.staticfiles import StaticFiles
 
 from .bridge_client import (
     close_client,
+    get_automation_config,
     get_entities,
     get_ha_version,
     get_registry_status,
+    get_script_config,
     list_automations,
     list_scripts,
 )
 from .claude_client import CONTEXT_DOMAINS, stream_chat
 from .context_builder import build_system_prompt
-from .models import ChatRequest, ValidateRequest
+from .models import ChatRequest, LoadForEditRequest, ValidateRequest
 from .session import get_or_create
 
 log = logging.getLogger(__name__)
@@ -190,6 +192,63 @@ async def validate_yaml(req: ValidateRequest):
         "warnings": warnings,
         "missing_entities": missing_entities,
     })
+
+
+@app.post("/api/load-for-edit")
+async def load_for_edit(req: LoadForEditRequest):
+    """Reset the session and preload an existing automation or script for editing."""
+    if req.kind not in ("automation", "script"):
+        return JSONResponse({"error": "kind must be 'automation' or 'script'"}, status_code=400)
+
+    try:
+        if req.kind == "automation":
+            config = await get_automation_config(req.id)
+        else:
+            config = await get_script_config(req.id)
+    except Exception as exc:
+        log.error("load-for-edit: bridge fetch failed for %s/%s: %s", req.kind, req.id, exc)
+        return JSONResponse({"error": f"Failed to load {req.kind} '{req.id}': {exc}"}, status_code=502)
+
+    name = config.get("alias") or req.id
+    description = config.get("description") or ""
+    yaml_text = pyyaml.safe_dump(config, sort_keys=False)
+
+    from .session import sessions
+    import uuid
+    session_id = str(uuid.uuid4())
+    session = {
+        "history": [{
+            "role": "user",
+            "content": f"I want to edit my existing {req.kind} '{name}'.",
+            "hidden": True,
+        }],
+        "pending_automation": {
+            "id": req.id,
+            "name": name,
+            "description": description,
+            "yaml": yaml_text,
+            "kind": req.kind,
+            "is_existing": True,
+        },
+    }
+    sessions[session_id] = session
+
+    entities, registry_available = await get_entities(domains=CONTEXT_DOMAINS)
+    system_prompt = build_system_prompt(
+        entities,
+        ha_version=app.state.ha_version,
+        pending_automation=session["pending_automation"],
+        registry_available=registry_available,
+    )
+
+    async def event_stream():
+        yield f"data: {json.dumps({'session_id': session_id})}\n\n"
+        yield f"data: {json.dumps({'automation': session['pending_automation']})}\n\n"
+        async for chunk in stream_chat(session, system_prompt, confirmed=False):
+            yield chunk
+        yield "data: {\"done\": true}\n\n"
+
+    return StreamingResponse(event_stream(), media_type="text/event-stream")
 
 
 @app.get("/api/editable")

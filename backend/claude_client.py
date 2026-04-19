@@ -33,7 +33,7 @@ async def stream_chat(
     Run the agentic loop: stream text, dispatch tool calls, loop until end_turn.
     Yields SSE data lines. Appends all new messages to session['history'] when done.
     """
-    messages = list(session["history"])  # snapshot — don't mutate during loop
+    messages = [{k: v for k, v in m.items() if k != "hidden"} for m in session["history"]]
     new_messages: list[dict] = []
 
     while True:

@@ -14,3 +14,9 @@ class ChatRequest(BaseModel):
 
 class ValidateRequest(BaseModel):
     yaml: str
+
+
+class LoadForEditRequest(BaseModel):
+    id: str
+    kind: str  # "automation" | "script"
+    session_id: Optional[str] = None

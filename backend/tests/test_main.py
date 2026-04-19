@@ -27,3 +27,37 @@ def test_editable_handles_bridge_failure_gracefully(client):
     assert resp.status_code == 200
     assert resp.json()["automations"] == []
     assert resp.json()["scripts"] == []
+
+
+def test_load_for_edit_resets_session_and_loads_yaml(client):
+    """POST /api/load-for-edit fetches YAML, resets the session, and streams an SSE response."""
+    import yaml as pyyaml
+    fake_config = {"id": "sunset", "alias": "Sunset Lights", "triggers": [], "actions": []}
+
+    with respx.mock(base_url=settings.bridge_url) as mock:
+        mock.get("/automations/sunset").mock(return_value=httpx.Response(200, json=fake_config))
+        mock.get("/entities", params={"domains": "light,switch,climate,cover,automation,media_player,scene,script,input_boolean"}).mock(
+            return_value=httpx.Response(200, json={"entities": [], "registry_available": True})
+        )
+
+        from unittest.mock import patch
+
+        async def fake_stream(*_args, **_kwargs):
+            yield 'data: {"text": "Loaded Sunset Lights for editing."}\n\n'
+
+        with patch("backend.main.stream_chat", new=fake_stream):
+            with client.stream("POST", "/api/load-for-edit",
+                               json={"id": "sunset", "kind": "automation"}) as resp:
+                assert resp.status_code == 200
+                body = b"".join(resp.iter_bytes())
+
+    text = body.decode()
+    assert "Loaded Sunset Lights" in text or "session_id" in text
+
+    from backend import session as session_module
+    assert len(session_module.sessions) == 1
+    sid, sess = next(iter(session_module.sessions.items()))
+    assert sess["pending_automation"]["kind"] == "automation"
+    assert sess["pending_automation"]["is_existing"] is True
+    assert sess["pending_automation"]["id"] == "sunset"
+    assert any(m.get("hidden") and m.get("role") == "user" for m in sess["history"])
