@@ -123,6 +123,87 @@ export default function useChat() {
     editedYamlRef.current = yaml
   }, [])
 
+  const loadExistingForEdit = useCallback(async ({ id, kind }) => {
+    setError(null)
+    setIsLoading(true)
+    setIsStreaming(false)
+
+    setMessages([])
+    setPendingAutomation(null)
+    sessionIdRef.current = null
+    editedYamlRef.current = null
+
+    abortRef.current = new AbortController()
+
+    try {
+      const resp = await fetch('/api/load-for-edit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id, kind }),
+        signal: abortRef.current.signal,
+      })
+
+      if (!resp.ok) {
+        const text = await resp.text()
+        throw new Error(`Server error ${resp.status}: ${text}`)
+      }
+
+      const reader = resp.body.getReader()
+      const decoder = new TextDecoder()
+      let assistantText = ''
+      let buffer = ''
+      let assistantPushed = false
+
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done) break
+
+        buffer += decoder.decode(value, { stream: true })
+        const lines = buffer.split('\n')
+        buffer = lines.pop()
+
+        for (const line of lines) {
+          if (!line.startsWith('data: ')) continue
+          try {
+            const data = JSON.parse(line.slice(6))
+            if (data.session_id) sessionIdRef.current = data.session_id
+            if (data.automation) {
+              editedYamlRef.current = null
+              setPendingAutomation(data.automation)
+            }
+            if (data.text) {
+              assistantText += data.text
+              if (!assistantPushed) {
+                setMessages([{ role: 'assistant', content: assistantText, isStreaming: true }])
+                assistantPushed = true
+                setIsLoading(false)
+                setIsStreaming(true)
+              } else {
+                setMessages([{ role: 'assistant', content: assistantText, isStreaming: true }])
+              }
+            }
+            if (data.done) {
+              setMessages(prev => prev.length
+                ? [{ ...prev[0], isStreaming: false }]
+                : prev
+              )
+            }
+          } catch {
+            // skip malformed
+          }
+        }
+      }
+    } catch (err) {
+      if (err.name !== 'AbortError') {
+        setError(err.message)
+      }
+    } finally {
+      setIsLoading(false)
+      setIsStreaming(false)
+      abortRef.current = null
+    }
+  }, [])
+
   const confirm = useCallback(() => {
     send('', true)
   }, [send])
@@ -153,5 +234,6 @@ export default function useChat() {
     dismissAutomation,
     updateEditedYaml,
     reset,
+    loadExistingForEdit,
   }
 }
