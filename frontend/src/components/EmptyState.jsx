@@ -35,6 +35,10 @@ export default function EmptyState({ onSuggestion }) {
           </button>
         ))}
       </div>
+
+      <p className={styles.editHint}>
+        Tip: type <kbd className={styles.kbd}>/</kbd> to edit an existing automation or script.
+      </p>
     </div>
   )
 }
