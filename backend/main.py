@@ -10,7 +10,14 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from .bridge_client import close_client, get_entities, get_ha_version, get_registry_status
+from .bridge_client import (
+    close_client,
+    get_entities,
+    get_ha_version,
+    get_registry_status,
+    list_automations,
+    list_scripts,
+)
 from .claude_client import CONTEXT_DOMAINS, stream_chat
 from .context_builder import build_system_prompt
 from .models import ChatRequest, ValidateRequest
@@ -183,6 +190,22 @@ async def validate_yaml(req: ValidateRequest):
         "warnings": warnings,
         "missing_entities": missing_entities,
     })
+
+
+@app.get("/api/editable")
+async def editable():
+    """Return all automations and scripts available for /edit."""
+    automations: list[dict] = []
+    scripts: list[dict] = []
+    try:
+        automations = await list_automations()
+    except Exception as exc:
+        log.warning("editable: failed to list automations: %s", exc)
+    try:
+        scripts = await list_scripts()
+    except Exception as exc:
+        log.warning("editable: failed to list scripts: %s", exc)
+    return JSONResponse({"automations": automations, "scripts": scripts})
 
 
 # Serve built frontend — must come last so API routes take priority
