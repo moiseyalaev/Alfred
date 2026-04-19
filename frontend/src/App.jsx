@@ -102,7 +102,8 @@ export default function App() {
   }, [])
 
   const showPanel = !!chat.pendingAutomation
-  const isEmpty = chat.messages.length === 0
+  const visibleMessages = chat.messages.filter(m => !m.hidden)
+  const isEmpty = visibleMessages.length === 0
 
   const chatPane = (
     <div className={styles.chatPane}>
@@ -111,7 +112,7 @@ export default function App() {
           <EmptyState onSuggestion={chat.send} />
         ) : (
           <div className={styles.messages}>
-            {chat.messages.map((msg, i) => (
+            {visibleMessages.map((msg, i) => (
               <ChatMessage key={i} {...msg} />
             ))}
             {chat.isConfirming && <DeployBanner />}
