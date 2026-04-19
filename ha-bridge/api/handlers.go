@@ -146,3 +146,33 @@ func writeJSON(w http.ResponseWriter, code int, v interface{}) {
 	w.WriteHeader(code)
 	json.NewEncoder(w).Encode(v)
 }
+
+// ListAutomations returns automations from the entity cache as
+// [{id, alias, last_modified}], stripping the "automation." prefix from id.
+func (h *Handler) ListAutomations(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	out := listByDomain(h.cache.All(), "automation")
+	writeJSON(w, http.StatusOK, out)
+}
+
+// listByDomain projects cached entities for a single domain into the
+// {id, alias, last_modified} shape used by the editable-list endpoints.
+func listByDomain(entities []ha.Entity, domain string) []map[string]interface{} {
+	prefix := domain + "."
+	out := make([]map[string]interface{}, 0)
+	for _, e := range entities {
+		if !strings.HasPrefix(e.EntityID, prefix) {
+			continue
+		}
+		alias, _ := e.Attributes["friendly_name"].(string)
+		out = append(out, map[string]interface{}{
+			"id":            strings.TrimPrefix(e.EntityID, prefix),
+			"alias":         alias,
+			"last_modified": e.LastChanged,
+		})
+	}
+	return out
+}
