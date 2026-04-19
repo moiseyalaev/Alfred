@@ -35,6 +35,9 @@ func main() {
 	mux.HandleFunc("/automations", h.WriteAutomation)
 	mux.HandleFunc("/automations/list", h.ListAutomations)
 	mux.HandleFunc("/automations/", h.AutomationByID)
+	mux.HandleFunc("/scripts", h.WriteScript)
+	mux.HandleFunc("/scripts/list", h.ListScripts)
+	mux.HandleFunc("/scripts/", h.ScriptByID)
 
 	log.Printf("ha-bridge listening on :%s", port)
 	log.Fatal(http.ListenAndServe(":"+port, mux))

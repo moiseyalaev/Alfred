@@ -185,6 +185,55 @@ func (c *Client) WriteAutomation(id string, config map[string]interface{}) error
 	return c.reloadAutomations()
 }
 
+// WriteScript writes a script to HA via /api/config/script/config/{id} and reloads.
+func (c *Client) WriteScript(id string, config map[string]interface{}) error {
+	alias, _ := config["alias"].(string)
+	log.Printf("write script: id=%q alias=%q", id, alias)
+
+	body, err := json.Marshal(config)
+	if err != nil {
+		return fmt.Errorf("failed to encode script config: %w", err)
+	}
+	log.Printf("write script: payload=%s", body)
+
+	req, err := c.newRequest("POST", "/api/config/script/config/"+id, bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		log.Printf("write script: request failed: %v", err)
+		return err
+	}
+	defer resp.Body.Close()
+	respBody, _ := io.ReadAll(resp.Body)
+	log.Printf("write script: HA responded %d — %s", resp.StatusCode, respBody)
+	if resp.StatusCode >= 300 {
+		return fmt.Errorf("HA returned %d when writing script %q: %s", resp.StatusCode, id, respBody)
+	}
+	return c.reloadScripts()
+}
+
+func (c *Client) reloadScripts() error {
+	log.Printf("reloading scripts")
+	req, err := c.newRequest("POST", "/api/services/script/reload", nil)
+	if err != nil {
+		return err
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		log.Printf("reload scripts: request failed: %v", err)
+		return err
+	}
+	defer resp.Body.Close()
+	respBody, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode >= 300 {
+		return fmt.Errorf("HA reload returned %d: %s", resp.StatusCode, respBody)
+	}
+	log.Printf("reload scripts: done (%d)", resp.StatusCode)
+	return nil
+}
+
 func (c *Client) reloadAutomations() error {
 	log.Printf("reloading automations")
 	req, err := c.newRequest("POST", "/api/services/automation/reload", nil)

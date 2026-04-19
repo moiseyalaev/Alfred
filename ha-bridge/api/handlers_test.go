@@ -62,3 +62,37 @@ func TestAutomationByID_404WhenMissing(t *testing.T) {
 		t.Fatalf("expected 404 or 502 (no client), got %d", rec.Code)
 	}
 }
+
+func TestListScripts_filtersToScriptDomain(t *testing.T) {
+	now := time.Now()
+	h := newTestHandler([]ha.Entity{
+		{EntityID: "script.announce_weather", State: "off", Attributes: map[string]interface{}{"friendly_name": "Announce Weather"}, LastChanged: now},
+		{EntityID: "automation.sunset", State: "on", Attributes: map[string]interface{}{"friendly_name": "Sunset"}, LastChanged: now},
+	})
+	req := httptest.NewRequest("GET", "/scripts/list", nil)
+	rec := httptest.NewRecorder()
+	h.ListScripts(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", rec.Code)
+	}
+	var got []map[string]interface{}
+	if err := json.NewDecoder(rec.Body).Decode(&got); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if len(got) != 1 {
+		t.Fatalf("expected 1 script, got %d", len(got))
+	}
+	if got[0]["id"] != "announce_weather" {
+		t.Errorf("expected id 'announce_weather', got %v", got[0]["id"])
+	}
+}
+
+func TestScriptByID_RoutesToScriptConfig(t *testing.T) {
+	h := newTestHandler(nil)
+	req := httptest.NewRequest("GET", "/scripts/announce_weather", nil)
+	rec := httptest.NewRecorder()
+	h.ScriptByID(rec, req)
+	if rec.Code != http.StatusBadGateway && rec.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 or 502 (no client), got %d", rec.Code)
+	}
+}

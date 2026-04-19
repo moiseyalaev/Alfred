@@ -174,6 +174,36 @@ func (h *Handler) AutomationByID(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, cfg)
 }
 
+type writeScriptRequest struct {
+	ID     string                 `json:"id"`
+	Config map[string]interface{} `json:"config"`
+}
+
+func (h *Handler) WriteScript(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req writeScriptRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "invalid body", http.StatusBadRequest)
+		return
+	}
+	if req.ID == "" || len(req.Config) == 0 {
+		http.Error(w, "id and config are required", http.StatusBadRequest)
+		return
+	}
+	if h.client == nil {
+		http.Error(w, "ha client unavailable", http.StatusBadGateway)
+		return
+	}
+	if err := h.client.WriteScript(req.ID, req.Config); err != nil {
+		http.Error(w, err.Error(), http.StatusBadGateway)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "written"})
+}
+
 // ListAutomations returns automations from the entity cache as
 // [{id, alias, last_modified}], stripping the "automation." prefix from id.
 func (h *Handler) ListAutomations(w http.ResponseWriter, r *http.Request) {
@@ -183,6 +213,43 @@ func (h *Handler) ListAutomations(w http.ResponseWriter, r *http.Request) {
 	}
 	out := listByDomain(h.cache.All(), "automation")
 	writeJSON(w, http.StatusOK, out)
+}
+
+// ListScripts returns scripts from the entity cache as [{id, alias, last_modified}].
+func (h *Handler) ListScripts(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	out := listByDomain(h.cache.All(), "script")
+	writeJSON(w, http.StatusOK, out)
+}
+
+// ScriptByID fetches the YAML config for one script and returns it as JSON.
+func (h *Handler) ScriptByID(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	id := strings.TrimPrefix(r.URL.Path, "/scripts/")
+	if id == "" || id == "list" {
+		http.Error(w, "id required", http.StatusBadRequest)
+		return
+	}
+	if h.client == nil {
+		http.Error(w, "ha client unavailable", http.StatusBadGateway)
+		return
+	}
+	cfg, err := h.client.FetchScriptConfig(id)
+	if err != nil {
+		if err.Error() == "not found" {
+			http.Error(w, "not found", http.StatusNotFound)
+			return
+		}
+		http.Error(w, err.Error(), http.StatusBadGateway)
+		return
+	}
+	writeJSON(w, http.StatusOK, cfg)
 }
 
 // listByDomain projects cached entities for a single domain into the
