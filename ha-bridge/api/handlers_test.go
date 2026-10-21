@@ -120,3 +120,35 @@ func TestListAutomations_usesConfigIDAttribute(t *testing.T) {
 		t.Errorf("expected config id, got %v", got[0]["id"])
 	}
 }
+
+func TestResolve_returnsEntityForRegistryID(t *testing.T) {
+	reg := ha.NewRegistryCache()
+	reg.Set(nil, nil, []ha.EntityMeta{{EntityID: "binary_sensor.desk", RegistryID: "2b5e"}})
+	h := NewHandler(ha.NewCache(), reg, nil)
+
+	rec := httptest.NewRecorder()
+	h.Resolve(rec, httptest.NewRequest("GET", "/resolve/2b5e", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", rec.Code)
+	}
+	var got ha.Resolved
+	json.NewDecoder(rec.Body).Decode(&got)
+	if got.EntityID != "binary_sensor.desk" {
+		t.Errorf("got %+v", got)
+	}
+
+	rec = httptest.NewRecorder()
+	h.Resolve(rec, httptest.NewRequest("GET", "/resolve/unknown", nil))
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("expected 404, got %d", rec.Code)
+	}
+}
+
+func TestHistory_requiresEntityID(t *testing.T) {
+	h := newTestHandler(nil)
+	rec := httptest.NewRecorder()
+	h.History(rec, httptest.NewRequest("GET", "/history?hours=24", nil))
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("expected 400, got %d", rec.Code)
+	}
+}

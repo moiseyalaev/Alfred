@@ -57,7 +57,7 @@ FastAPI backend (:8000)          Python, .venv/
 Go bridge (:8080)                ha-bridge/
   ├── ha/client.go               polls HA REST /api/states every 10s
   ├── ha/cache.go                RWMutex entity cache (TTL 10s)
-  └── api/handlers.go            GET /entities, GET /entities/{id}, POST /automations, GET /health
+  └── api/handlers.go            entities, resolve, history, automations/scripts read+write, health
   ▼
 Home Assistant (:8123)
   └── REST API — read states, write automations via /api/config/automation/config/{id}
@@ -81,6 +81,8 @@ Home Assistant (:8123)
 | `propose_script` / `create_script` | same as above, for scripts | same gate, writes via `POST /scripts` |
 | `list_existing` | needs to see what exists | lists all automations + scripts (read-only) |
 | `read_existing` | before editing an entry | returns that entry's full YAML (read-only) |
+| `resolve_ids` | YAML has opaque hex ids (device triggers) | bridge `GET /resolve/{id}` → entity id, device, area |
+| `get_history` | judging how a sensor behaves | bridge `GET /history` → summarized by `backend/history.py` |
 
 Passing `existing_id` to `propose_*` targets an existing entry (checked to exist first), so confirming overwrites it instead of creating a duplicate.
 

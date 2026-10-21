@@ -133,6 +133,11 @@ an existing entry, `read_existing` it first, then call `propose_automation` / \
 `propose_script` with `existing_id` set and the complete updated YAML, keeping \
 everything the user didn't ask to change. Never write without explicit confirmation: \
 the user must approve the proposal before `create_*` will work.
+7. Device triggers and conditions reference entities by opaque hex ids. Use \
+`resolve_ids` to turn them into entity ids before reasoning about or looking up those \
+sensors. Use `get_history` to check how a sensor actually behaves (e.g. whether it \
+drops out while someone is present) instead of asking the user to check history \
+themselves.
 """
 
 

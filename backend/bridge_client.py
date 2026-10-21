@@ -117,3 +117,21 @@ async def write_script(script_id: str, yaml_content: str) -> None:
         json={"id": script_id, "config": config},
     )
     r.raise_for_status()
+
+
+async def resolve_id(opaque_id: str) -> dict:
+    """Map an entity registry id or device id (from device triggers) to entity ids."""
+    r = await get_client().get(f"{settings.bridge_url}/resolve/{opaque_id}")
+    r.raise_for_status()
+    return r.json()
+
+
+async def get_history(entity_ids: list[str], hours: int) -> list[list[dict]]:
+    """Raw HA state history for the last `hours` hours (one list per entity)."""
+    r = await get_client().get(
+        f"{settings.bridge_url}/history",
+        params={"entity_id": ",".join(entity_ids), "hours": hours},
+        timeout=30,
+    )
+    r.raise_for_status()
+    return r.json()

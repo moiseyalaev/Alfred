@@ -8,6 +8,7 @@ import uuid
 import yaml
 
 from . import bridge_client as bridge
+from .history import summarize
 
 log = logging.getLogger(__name__)
 
@@ -148,6 +149,36 @@ TOOLS = [
             "required": ["kind", "id"],
         },
     },
+    {
+        "name": "resolve_ids",
+        "description": (
+            "Turn the opaque ids found in automation YAML (the `entity_id` and `device_id` "
+            "hex strings in device triggers/conditions/actions) into real entity ids like "
+            "binary_sensor.desk_occupancy, with device and area names. Read-only."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {"ids": {"type": "array", "items": {"type": "string"}}},
+            "required": ["ids"],
+        },
+    },
+    {
+        "name": "get_history",
+        "description": (
+            "Read recorded state history for up to 4 entities and get a summary: time in "
+            "each state, how long stretches of each state last, recent changes, and (for "
+            "exactly 2 entities) how long each combination of their states overlapped. Use "
+            "it to judge whether a sensor is a reliable signal. Read-only."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "entity_ids": {"type": "array", "items": {"type": "string"}, "maxItems": 4},
+                "hours": {"type": "integer", "description": "Look-back window, 1-168. Default 24."},
+            },
+            "required": ["entity_ids"],
+        },
+    },
 ]
 
 
@@ -182,6 +213,24 @@ async def dispatch(block, session: dict, confirmed: bool) -> str:
         except Exception as e:
             return f"Could not read {inp['kind']} '{inp['id']}': {e}"
         return yaml.safe_dump(config, sort_keys=False)
+
+    if name == "resolve_ids":
+        resolved = {}
+        for opaque_id in inp["ids"]:
+            try:
+                resolved[opaque_id] = await bridge.resolve_id(opaque_id)
+            except Exception:
+                resolved[opaque_id] = "not found in the entity or device registry"
+        return json.dumps(resolved)
+
+    if name == "get_history":
+        entity_ids = inp["entity_ids"][:4]
+        hours = max(1, min(int(inp.get("hours") or 24), 168))
+        try:
+            raw = await bridge.get_history(entity_ids, hours)
+        except Exception as e:
+            return f"Error fetching history: {e}"
+        return json.dumps({"window_hours": hours, **summarize(raw)})
 
     if name == "create_automation":
         log.info("create_automation: called — confirmed=%s input=%s", confirmed, inp)

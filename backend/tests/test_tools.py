@@ -120,3 +120,28 @@ async def test_existing_edit_still_requires_confirmation():
         result = await tools.dispatch(make_block("create_automation", {"automation_id": "111"}), session, confirmed=False)
     w.assert_not_awaited()
     assert "not confirmed" in result.lower()
+
+
+# --- Resolving opaque registry ids + reading sensor history ---
+
+@pytest.mark.asyncio
+async def test_resolve_ids_maps_registry_ids():
+    session = {"history": [], "pending_automation": None}
+    async def fake_resolve(i):
+        if i == "2b5e":
+            return {"id": i, "type": "entity", "entity_id": "binary_sensor.desk"}
+        raise Exception("404")
+    with patch.object(tools.bridge, "resolve_id", new=fake_resolve):
+        result = await tools.dispatch(make_block("resolve_ids", {"ids": ["2b5e", "nope"]}), session, confirmed=False)
+    assert "binary_sensor.desk" in result
+    assert "nope" in result and "not found" in result.lower()
+
+
+@pytest.mark.asyncio
+async def test_get_history_returns_summary():
+    session = {"history": [], "pending_automation": None}
+    raw = [[{"entity_id": "binary_sensor.desk", "state": "on", "last_changed": "2026-10-21T12:00:00+00:00"}]]
+    with patch.object(tools.bridge, "get_history", new=AsyncMock(return_value=raw)) as h:
+        result = await tools.dispatch(make_block("get_history", {"entity_ids": ["binary_sensor.desk"], "hours": 48}), session, confirmed=False)
+    h.assert_awaited_once_with(["binary_sensor.desk"], 48)
+    assert "time_in_state_min" in result

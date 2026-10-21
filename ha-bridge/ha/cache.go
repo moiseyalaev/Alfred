@@ -1,6 +1,7 @@
 package ha
 
 import (
+	"sort"
 	"sync"
 	"time"
 )
@@ -83,9 +84,10 @@ type Device struct {
 // EntityMeta holds registry metadata for an entity.
 // EntityID is used internally by RegistryCache.Set to build the lookup map.
 type EntityMeta struct {
-	EntityID string // key — not exported in JSON
-	DeviceID string
-	AreaID   string // entity-level area; overrides Device.AreaID when set
+	EntityID   string // key — not exported in JSON
+	RegistryID string // registry UUID, used by device triggers/conditions in YAML
+	DeviceID   string
+	AreaID     string // entity-level area; overrides Device.AreaID when set
 }
 
 // EnrichedEntity combines Entity state data with registry metadata.
@@ -103,6 +105,7 @@ type RegistryCache struct {
 	areas    map[string]Area
 	devices  map[string]Device
 	entities map[string]EntityMeta
+	byRegID  map[string]string // registry UUID → entity_id
 	ready    bool
 }
 
@@ -128,8 +131,12 @@ func (rc *RegistryCache) Set(areas []Area, devices []Device, entities []EntityMe
 	}
 
 	entityMap := make(map[string]EntityMeta, len(entities))
+	byRegID := make(map[string]string, len(entities))
 	for _, e := range entities {
 		entityMap[e.EntityID] = e
+		if e.RegistryID != "" {
+			byRegID[e.RegistryID] = e.EntityID
+		}
 	}
 
 	rc.mu.Lock()
@@ -137,6 +144,7 @@ func (rc *RegistryCache) Set(areas []Area, devices []Device, entities []EntityMe
 	rc.areas = areaMap
 	rc.devices = deviceMap
 	rc.entities = entityMap
+	rc.byRegID = byRegID
 	rc.ready = true
 }
 
@@ -179,4 +187,44 @@ func (rc *RegistryCache) Enrich(entityID string) (areaName, deviceName, manufact
 	}
 
 	return
+}
+
+// Resolved describes what an opaque id from automation YAML refers to.
+type Resolved struct {
+	ID         string   `json:"id"`
+	Type       string   `json:"type"` // "entity" or "device"
+	EntityID   string   `json:"entity_id,omitempty"`
+	EntityIDs  []string `json:"entity_ids,omitempty"`
+	DeviceName string   `json:"device_name,omitempty"`
+	AreaName   string   `json:"area_name,omitempty"`
+}
+
+// Resolve maps an entity registry id or a device id to readable entity ids.
+func (rc *RegistryCache) Resolve(id string) (Resolved, bool) {
+	rc.mu.RLock()
+	entityID, isEntity := rc.byRegID[id]
+	_, isDevice := rc.devices[id]
+	var deviceEntities []string
+	if isDevice {
+		for _, e := range rc.entities {
+			if e.DeviceID == id {
+				deviceEntities = append(deviceEntities, e.EntityID)
+			}
+		}
+	}
+	rc.mu.RUnlock()
+
+	switch {
+	case isEntity:
+		area, device, _, _ := rc.Enrich(entityID)
+		return Resolved{ID: id, Type: "entity", EntityID: entityID, DeviceName: device, AreaName: area}, true
+	case isDevice:
+		sort.Strings(deviceEntities)
+		rc.mu.RLock()
+		dev := rc.devices[id]
+		area := rc.areas[dev.AreaID].Name
+		rc.mu.RUnlock()
+		return Resolved{ID: id, Type: "device", EntityIDs: deviceEntities, DeviceName: dev.Name, AreaName: area}, true
+	}
+	return Resolved{}, false
 }

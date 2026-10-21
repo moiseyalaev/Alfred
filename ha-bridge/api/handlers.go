@@ -3,7 +3,9 @@ package api
 import (
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/moiseyalaev/ha-bridge/ha"
 )
@@ -278,4 +280,45 @@ func listByDomain(entities []ha.Entity, domain string) []map[string]interface{} 
 		})
 	}
 	return out
+}
+
+// Resolve maps an entity registry id or device id (as used in device
+// triggers/conditions) to readable entity ids.
+func (h *Handler) Resolve(w http.ResponseWriter, r *http.Request) {
+	id := strings.TrimPrefix(r.URL.Path, "/resolve/")
+	if id == "" {
+		http.Error(w, "id required", http.StatusBadRequest)
+		return
+	}
+	res, ok := h.registryCache.Resolve(id)
+	if !ok {
+		http.Error(w, "not found", http.StatusNotFound)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+const maxHistoryHours = 7 * 24
+
+// History proxies HA state history: GET /history?entity_id=a,b&hours=24
+func (h *Handler) History(w http.ResponseWriter, r *http.Request) {
+	ids := strings.Split(r.URL.Query().Get("entity_id"), ",")
+	if ids[0] == "" {
+		http.Error(w, "entity_id required", http.StatusBadRequest)
+		return
+	}
+	hours, err := strconv.Atoi(r.URL.Query().Get("hours"))
+	if err != nil || hours <= 0 {
+		hours = 24
+	}
+	if hours > maxHistoryHours {
+		hours = maxHistoryHours
+	}
+	body, err := h.client.FetchHistory(ids, time.Now().Add(-time.Duration(hours)*time.Hour))
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadGateway)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Write(body)
 }

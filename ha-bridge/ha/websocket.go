@@ -220,6 +220,7 @@ func (rc *RegistryClient) fetchEntities(conn *websocket.Conn) ([]EntityMeta, err
 	}
 
 	var raw []struct {
+		ID       string  `json:"id"`
 		EntityID string  `json:"entity_id"`
 		DeviceID *string `json:"device_id"`
 		AreaID   *string `json:"area_id"`
@@ -230,7 +231,7 @@ func (rc *RegistryClient) fetchEntities(conn *websocket.Conn) ([]EntityMeta, err
 
 	entities := make([]EntityMeta, 0, len(raw))
 	for _, r := range raw {
-		e := EntityMeta{EntityID: r.EntityID}
+		e := EntityMeta{EntityID: r.EntityID, RegistryID: r.ID}
 		if r.DeviceID != nil {
 			e.DeviceID = *r.DeviceID
 		}

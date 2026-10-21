@@ -32,6 +32,8 @@ func main() {
 	mux.HandleFunc("/version", h.Version)
 	mux.HandleFunc("/entities", h.Entities)
 	mux.HandleFunc("/entities/", h.EntityByID)
+	mux.HandleFunc("/resolve/", h.Resolve)
+	mux.HandleFunc("/history", h.History)
 	mux.HandleFunc("/automations", h.WriteAutomation)
 	mux.HandleFunc("/automations/list", h.ListAutomations)
 	mux.HandleFunc("/automations/", h.AutomationByID)

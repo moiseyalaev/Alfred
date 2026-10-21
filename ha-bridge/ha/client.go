@@ -7,6 +7,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -255,4 +256,31 @@ func (c *Client) reloadAutomations() error {
 	}
 	log.Printf("reload automations: done (%d)", resp.StatusCode)
 	return nil
+}
+
+// FetchHistory returns HA's state history for the given entities since `since`,
+// without attributes, exactly as HA's /api/history/period returns it.
+func (c *Client) FetchHistory(entityIDs []string, since time.Time) (json.RawMessage, error) {
+	q := url.Values{}
+	q.Set("filter_entity_id", strings.Join(entityIDs, ","))
+	q.Set("minimal_response", "")
+	q.Set("no_attributes", "")
+	path := "/api/history/period/" + since.UTC().Format(time.RFC3339) + "?" + q.Encode()
+	req, err := c.newRequest("GET", path, nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("HA returned %d: %s", resp.StatusCode, body)
+	}
+	return body, nil
 }
