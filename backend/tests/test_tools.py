@@ -57,3 +57,66 @@ async def test_create_automation_does_not_dispatch_when_kind_is_script():
     block = make_block("create_automation", {"automation_id": "say_hi"})
     result = await tools.dispatch(block, session, confirmed=True)
     assert "kind" in result.lower() or "mismatch" in result.lower()
+
+
+# --- Reading existing configs + editing them from a normal chat ---
+
+def test_tools_expose_read_tools():
+    names = {t["name"] for t in tools.TOOLS}
+    assert {"list_existing", "read_existing"} <= names
+
+
+@pytest.mark.asyncio
+async def test_list_existing_returns_automations_and_scripts():
+    session = {"history": [], "pending_automation": None}
+    with patch.object(tools.bridge, "list_automations", new=AsyncMock(return_value=[{"id": "111", "alias": "Sunset"}])), \
+         patch.object(tools.bridge, "list_scripts", new=AsyncMock(return_value=[{"id": "say_hi", "alias": "Say Hi"}])):
+        result = await tools.dispatch(make_block("list_existing", {}), session, confirmed=False)
+    assert "111" in result and "Sunset" in result
+    assert "say_hi" in result
+
+
+@pytest.mark.asyncio
+async def test_read_existing_returns_yaml():
+    session = {"history": [], "pending_automation": None}
+    cfg = {"id": "111", "alias": "Sunset", "triggers": [{"trigger": "sun", "event": "sunset"}]}
+    with patch.object(tools.bridge, "get_automation_config", new=AsyncMock(return_value=cfg)):
+        result = await tools.dispatch(make_block("read_existing", {"kind": "automation", "id": "111"}), session, confirmed=False)
+    assert "alias: Sunset" in result
+    assert "sunset" in result
+    assert session["pending_automation"] is None  # reading never stages a write
+
+
+@pytest.mark.asyncio
+async def test_propose_with_existing_id_targets_that_entry():
+    session = {"history": [], "pending_automation": None}
+    with patch.object(tools.bridge, "get_automation_config", new=AsyncMock(return_value={"id": "111", "alias": "Sunset"})):
+        result = await tools.dispatch(make_block("propose_automation", {
+            "name": "Sunset", "description": "d", "yaml": "alias: Sunset\n", "existing_id": "111",
+        }), session, confirmed=False)
+    pending = session["pending_automation"]
+    assert pending["id"] == "111"
+    assert pending["is_existing"] is True
+    assert "111" in result
+
+
+@pytest.mark.asyncio
+async def test_propose_with_unknown_existing_id_is_rejected():
+    session = {"history": [], "pending_automation": None}
+    with patch.object(tools.bridge, "get_script_config", new=AsyncMock(side_effect=Exception("404"))):
+        result = await tools.dispatch(make_block("propose_script", {
+            "name": "X", "description": "d", "yaml": "alias: X\n", "existing_id": "nope",
+        }), session, confirmed=False)
+    assert session["pending_automation"] is None
+    assert "not found" in result.lower() or "could not" in result.lower()
+
+
+@pytest.mark.asyncio
+async def test_existing_edit_still_requires_confirmation():
+    session = {"history": [], "pending_automation": {
+        "id": "111", "kind": "automation", "name": "Sunset", "description": "", "yaml": "alias: Sunset\n", "is_existing": True,
+    }}
+    with patch.object(tools.bridge, "write_automation", new=AsyncMock()) as w:
+        result = await tools.dispatch(make_block("create_automation", {"automation_id": "111"}), session, confirmed=False)
+    w.assert_not_awaited()
+    assert "not confirmed" in result.lower()

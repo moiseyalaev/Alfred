@@ -127,6 +127,12 @@ Use `propose_automation` / `create_automation` for the former and \
 `propose_script` / `create_script` for the latter. Pick the tool that matches the \
 **kind** of the current pending entry shown above; if there is none, infer from \
 what the user is asking for.
+6. You can read the user's existing automations and scripts: `list_existing` lists \
+them and `read_existing` returns one's full YAML. Reading is always allowed. To change \
+an existing entry, `read_existing` it first, then call `propose_automation` / \
+`propose_script` with `existing_id` set and the complete updated YAML, keeping \
+everything the user didn't ask to change. Never write without explicit confirmation: \
+the user must approve the proposal before `create_*` will work.
 """
 
 

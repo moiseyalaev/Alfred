@@ -5,6 +5,8 @@ import json
 import logging
 import uuid
 
+import yaml
+
 from . import bridge_client as bridge
 
 log = logging.getLogger(__name__)
@@ -48,6 +50,14 @@ TOOLS = [
                     "type": "string",
                     "description": "Complete Home Assistant automation YAML, ready to be written",
                 },
+                "existing_id": {
+                    "type": "string",
+                    "description": (
+                        "Set this to edit an existing automation instead of creating a new one. "
+                        "Use the id from list_existing, and read_existing it first so your YAML "
+                        "keeps everything the user didn't ask to change."
+                    ),
+                },
             },
             "required": ["name", "description", "yaml"],
         },
@@ -86,6 +96,13 @@ TOOLS = [
                 "name": {"type": "string", "description": "Short human-readable name for the script"},
                 "description": {"type": "string", "description": "Plain English explanation of what this script does"},
                 "yaml": {"type": "string", "description": "Complete Home Assistant script YAML, ready to be written"},
+                "existing_id": {
+                    "type": "string",
+                    "description": (
+                        "Set this to edit an existing script instead of creating a new one. "
+                        "Use the id from list_existing, and read_existing it first."
+                    ),
+                },
             },
             "required": ["name", "description", "yaml"],
         },
@@ -108,6 +125,29 @@ TOOLS = [
             "required": ["automation_id"],
         },
     },
+    {
+        "name": "list_existing",
+        "description": (
+            "List every automation and script that already exists in Home Assistant, "
+            "with the id and name of each. Read-only."
+        ),
+        "input_schema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "read_existing",
+        "description": (
+            "Read the full current YAML of an existing automation or script. Read-only. "
+            "Use it before proposing an edit to an existing entry."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "kind": {"type": "string", "enum": ["automation", "script"]},
+                "id": {"type": "string", "description": "The id from list_existing"},
+            },
+            "required": ["kind", "id"],
+        },
+    },
 ]
 
 
@@ -122,45 +162,26 @@ async def dispatch(block, session: dict, confirmed: bool) -> str:
         except Exception as e:
             return f"Error fetching entity: {e}"
 
-    if name == "propose_automation":
-        # Preserve existing id (and is_existing flag) when editing — Claude may
-        # re-propose during an edit session and the bridge write needs the same id.
-        existing = session.get("pending_automation") or {}
-        is_existing = bool(existing.get("is_existing")) and existing.get("kind") == "automation"
-        automation_id = existing["id"] if is_existing else str(uuid.uuid4())[:8]
-        session["pending_automation"] = {
-            "id": automation_id,
-            "name": inp["name"],
-            "description": inp["description"],
-            "yaml": inp["yaml"],
-            "kind": "automation",
-            "is_existing": is_existing,
-        }
-        log.info("propose_automation: stored id=%s name=%r is_existing=%s", automation_id, inp["name"], is_existing)
-        return (
-            f"Automation proposed (id={automation_id}). "
-            "The user now sees a preview with Confirm/Cancel. "
-            "Tell them to confirm if it looks correct."
-        )
+    if name in ("propose_automation", "propose_script"):
+        return await _propose(name.removeprefix("propose_"), inp, session)
 
-    if name == "propose_script":
-        existing = session.get("pending_automation") or {}
-        is_existing = bool(existing.get("is_existing")) and existing.get("kind") == "script"
-        script_id = existing["id"] if is_existing else str(uuid.uuid4())[:8]
-        session["pending_automation"] = {
-            "id": script_id,
-            "name": inp["name"],
-            "description": inp["description"],
-            "yaml": inp["yaml"],
-            "kind": "script",
-            "is_existing": is_existing,
-        }
-        log.info("propose_script: stored id=%s name=%r is_existing=%s", script_id, inp["name"], is_existing)
-        return (
-            f"Script proposed (id={script_id}). "
-            "The user now sees a preview with Confirm/Cancel. "
-            "Tell them to confirm if it looks correct."
-        )
+    if name == "list_existing":
+        try:
+            automations = await bridge.list_automations()
+            scripts = await bridge.list_scripts()
+        except Exception as e:
+            return f"Error listing automations and scripts: {e}"
+        return json.dumps({
+            "automations": [{"id": a["id"], "name": a.get("alias") or a["id"]} for a in automations],
+            "scripts": [{"id": s["id"], "name": s.get("alias") or s["id"]} for s in scripts],
+        })
+
+    if name == "read_existing":
+        try:
+            config = await _fetch_config(inp["kind"], inp["id"])
+        except Exception as e:
+            return f"Could not read {inp['kind']} '{inp['id']}': {e}"
+        return yaml.safe_dump(config, sort_keys=False)
 
     if name == "create_automation":
         log.info("create_automation: called — confirmed=%s input=%s", confirmed, inp)
@@ -210,3 +231,46 @@ async def dispatch(block, session: dict, confirmed: bool) -> str:
             return f"Error writing script to HA: {e}"
 
     return f"Unknown tool: {name}"
+
+
+async def _fetch_config(kind: str, entry_id: str) -> dict:
+    if kind == "automation":
+        return await bridge.get_automation_config(entry_id)
+    if kind == "script":
+        return await bridge.get_script_config(entry_id)
+    raise ValueError("kind must be 'automation' or 'script'")
+
+
+async def _propose(kind: str, inp: dict, session: dict) -> str:
+    """Stage a proposal in the session. Nothing is written until the user confirms."""
+    existing = session.get("pending_automation") or {}
+    existing_id = inp.get("existing_id")
+    if existing_id:
+        # Editing a named entry: make sure it exists so we never overwrite by accident.
+        try:
+            await _fetch_config(kind, existing_id)
+        except Exception as e:
+            return (f"Could not find existing {kind} '{existing_id}' ({e}). "
+                    f"Call list_existing to get valid ids. Nothing was proposed.")
+        entry_id, is_existing = existing_id, True
+    elif existing.get("is_existing") and existing.get("kind") == kind:
+        # Re-proposing during an edit session keeps the same target.
+        entry_id, is_existing = existing["id"], True
+    else:
+        entry_id, is_existing = str(uuid.uuid4())[:8], False
+
+    session["pending_automation"] = {
+        "id": entry_id,
+        "name": inp["name"],
+        "description": inp["description"],
+        "yaml": inp["yaml"],
+        "kind": kind,
+        "is_existing": is_existing,
+    }
+    log.info("propose_%s: stored id=%s name=%r is_existing=%s", kind, entry_id, inp["name"], is_existing)
+    action = f"update the existing {kind}" if is_existing else f"create a new {kind}"
+    return (
+        f"{kind.capitalize()} proposed (id={entry_id}); confirming will {action}. "
+        "The user now sees a preview with Confirm/Cancel. "
+        "Nothing has been written yet. Tell them to confirm if it looks correct."
+    )

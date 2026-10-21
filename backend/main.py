@@ -87,7 +87,7 @@ async def chat(req: ChatRequest):
         session["history"].append({"role": "user", "content": req.message})
     elif req.confirmed:
         session["history"].append(
-            {"role": "user", "content": "Yes, please create the automation."}
+            {"role": "user", "content": "Yes, I confirm. Please write it to Home Assistant."}
         )
 
     entities, registry_available = await get_entities(domains=CONTEXT_DOMAINS)

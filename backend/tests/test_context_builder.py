@@ -35,3 +35,10 @@ def test_prompt_no_pending_section_when_none():
     prompt = build_system_prompt(entities=[], ha_version="2025.1", pending_automation=None)
     assert "Pending Automation" not in prompt
     assert "Pending Script" not in prompt
+
+
+def test_prompt_explains_reading_and_editing_existing():
+    prompt = build_system_prompt(entities=[], ha_version="2025.1", pending_automation=None)
+    assert "list_existing" in prompt
+    assert "read_existing" in prompt
+    assert "existing_id" in prompt

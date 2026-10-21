@@ -67,8 +67,8 @@ async def stream_chat(
 
             result_str = await tool_module.dispatch(block, session, confirmed)
 
-            # Notify frontend when an automation is proposed
-            if block.name == "propose_automation" and session.get("pending_automation"):
+            # Notify frontend when an automation or script is proposed
+            if block.name in ("propose_automation", "propose_script") and session.get("pending_automation"):
                 yield f"data: {json.dumps({'automation': session['pending_automation']})}\n\n"
 
             tool_results.append({

@@ -50,7 +50,7 @@ FastAPI backend (:8000)          Python, .venv/
   ├── session.py                 in-memory {history, pending_automation} per session
   ├── claude_client.py           Anthropic SDK agentic loop — streams text, dispatches tools
   ├── context_builder.py         builds system prompt (entity list + pending automation YAML)
-  ├── tools.py                   3 tools: get_entity_details, propose_automation, create_automation
+  ├── tools.py                   read tools + propose_*/create_* for automations and scripts
   ├── bridge_client.py           httpx calls to Go bridge
   └── main.py                    FastAPI routes + CORS + static file mount (frontend-dist/)
   ▼
@@ -78,6 +78,11 @@ Home Assistant (:8123)
 | `get_entity_details` | needs device info | `GET /entities/{id}` |
 | `propose_automation` | ready to show YAML | stores in session, SSE push to frontend |
 | `create_automation` | only when `confirmed=true` in request | writes YAML to HA via bridge |
+| `propose_script` / `create_script` | same as above, for scripts | same gate, writes via `POST /scripts` |
+| `list_existing` | needs to see what exists | lists all automations + scripts (read-only) |
+| `read_existing` | before editing an entry | returns that entry's full YAML (read-only) |
+
+Passing `existing_id` to `propose_*` targets an existing entry (checked to exist first), so confirming overwrites it instead of creating a duplicate.
 
 `create_automation` silently fails if `confirmed` is not set — this is the safety gate and is enforced in `tools.py::dispatch`, not in Claude.
 
