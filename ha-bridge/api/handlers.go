@@ -261,9 +261,18 @@ func listByDomain(entities []ha.Entity, domain string) []map[string]interface{} 
 		if !strings.HasPrefix(e.EntityID, prefix) {
 			continue
 		}
+		// Scripts are keyed by entity name; automations by their `id` attribute.
+		id := strings.TrimPrefix(e.EntityID, prefix)
+		if domain == "automation" {
+			configID, _ := e.Attributes["id"].(string)
+			if configID == "" {
+				continue // no config id (e.g. YAML-only) — can't be edited via the API
+			}
+			id = configID
+		}
 		alias, _ := e.Attributes["friendly_name"].(string)
 		out = append(out, map[string]interface{}{
-			"id":            strings.TrimPrefix(e.EntityID, prefix),
+			"id":            id,
 			"alias":         alias,
 			"last_modified": e.LastChanged,
 		})

@@ -20,8 +20,8 @@ func newTestHandler(entities []ha.Entity) *Handler {
 func TestListAutomations_filtersToAutomationDomain(t *testing.T) {
 	now := time.Now()
 	h := newTestHandler([]ha.Entity{
-		{EntityID: "automation.sunset_lights", State: "on", Attributes: map[string]interface{}{"friendly_name": "Sunset Lights"}, LastChanged: now},
-		{EntityID: "automation.bedtime", State: "on", Attributes: map[string]interface{}{"friendly_name": "Bedtime"}, LastChanged: now},
+		{EntityID: "automation.sunset_lights", State: "on", Attributes: map[string]interface{}{"friendly_name": "Sunset Lights", "id": "111"}, LastChanged: now},
+		{EntityID: "automation.bedtime", State: "on", Attributes: map[string]interface{}{"friendly_name": "Bedtime", "id": "222"}, LastChanged: now},
 		{EntityID: "light.kitchen", State: "on", Attributes: map[string]interface{}{}, LastChanged: now},
 	})
 
@@ -94,5 +94,29 @@ func TestScriptByID_RoutesToScriptConfig(t *testing.T) {
 	h.ScriptByID(rec, req)
 	if rec.Code != http.StatusBadGateway && rec.Code != http.StatusNotFound {
 		t.Fatalf("expected 404 or 502 (no client), got %d", rec.Code)
+	}
+}
+
+// HA's config API keys automations by the internal `id` attribute, not the
+// entity name. Automations without one (e.g. YAML without id) can't be edited.
+func TestListAutomations_usesConfigIDAttribute(t *testing.T) {
+	now := time.Now()
+	h := newTestHandler([]ha.Entity{
+		{EntityID: "automation.bulb_lights", State: "on", Attributes: map[string]interface{}{"friendly_name": "Bulb", "id": "1703633239529"}, LastChanged: now},
+		{EntityID: "automation.yaml_only", State: "on", Attributes: map[string]interface{}{"friendly_name": "No ID"}, LastChanged: now},
+	})
+
+	rec := httptest.NewRecorder()
+	h.ListAutomations(rec, httptest.NewRequest("GET", "/automations/list", nil))
+
+	var got []map[string]interface{}
+	if err := json.NewDecoder(rec.Body).Decode(&got); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if len(got) != 1 {
+		t.Fatalf("expected 1 editable automation, got %d: %v", len(got), got)
+	}
+	if got[0]["id"] != "1703633239529" {
+		t.Errorf("expected config id, got %v", got[0]["id"])
 	}
 }
