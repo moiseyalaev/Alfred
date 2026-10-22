@@ -31,26 +31,33 @@ A request goes like this:
 
 1. You type (or say) what you want.
 2. The backend builds a system prompt from the bridge's cached entities, grouped by area, and streams the model's reply.
-3. The model can call three tools:
+3. The model can call these tools:
 
    | Tool | Purpose |
    |---|---|
    | `get_entity_details` | Look up the state and attributes of one device |
-   | `propose_automation` | Show a named YAML draft in the side panel |
-   | `create_automation` | Write the confirmed draft to Home Assistant |
+   | `list_existing` / `read_existing` | List your automations and scripts, and read one's full YAML |
+   | `resolve_ids` | Turn the hex ids in device triggers into real entity, device and area names |
+   | `get_history` | Summarize a sensor's recorded history, including brief false-vacancy dropouts |
+   | `propose_automation` / `propose_script` | Show a named YAML draft in the side panel, new or as an edit of an existing entry |
+   | `create_automation` / `create_script` | Write the confirmed draft to Home Assistant |
+
+   The read tools never change anything.
 
 4. The draft appears in a split pane next to the chat. You can edit the YAML directly; your edits are sent back with every message, so the agent always works from what you see.
 5. Nothing is written until you press Confirm.
 
 ## The confirm gate
 
-The model is told not to deploy without confirmation, but the system does not rely on that. `create_automation` is rejected in `backend/tools.py` unless the request carries `confirmed: true` from the UI, and the automation ID must match the pending draft. A model that tries to skip ahead gets an error back, and your house is unchanged.
+The model is told not to deploy without confirmation, but the system does not rely on that. `create_automation` and `create_script` are rejected in `backend/tools.py` unless the request carries `confirmed: true` from the UI, and the ID must match the pending draft. Editing an existing entry also requires the model to name it explicitly and the entry to exist, so a new draft can never overwrite one by accident. A model that tries to skip ahead gets an error back, and your house is unchanged.
 
 ## Features
 
 - Streaming chat with an agentic tool-use loop
 - Live device context: entity states plus area and device names
 - Side-by-side YAML panel, editable while the conversation continues
+- Edit existing automations and scripts: type `/` to pick one, or just ask about it in chat
+- Sensor history analysis, e.g. how often a presence sensor drops out while you're still there
 - Validation before deploy: YAML parsing, required fields, and a check that every referenced entity exists
 - Voice input and spoken replies through the browser's Web Speech API
 - Connection status banner when the bridge or the registry is unavailable
