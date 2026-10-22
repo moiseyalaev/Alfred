@@ -154,8 +154,9 @@ def _pending_section(pending: Optional[dict]) -> str:
     if is_existing:
         edit_block = (
             f"\nYou are editing an existing {kind} (id: `{pending['id']}`). "
-            f"The current YAML is shown below. When the user confirms changes, calling "
-            f"`{create_tool}` will overwrite the existing entry — the id is preserved.\n"
+            f"The current YAML is shown below. To change it, call `{propose_tool}` with "
+            f"`existing_id: {pending['id']}`; after the user confirms, `{create_tool}` will "
+            f"overwrite that entry. Without existing_id, a proposal creates a NEW {kind}.\n"
         )
 
     return f"""

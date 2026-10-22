@@ -213,7 +213,7 @@ func (h *Handler) ListAutomations(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	out := listByDomain(h.cache.All(), "automation")
+	out := listByDomain(h.cache.All(), "automation", h.registryCache)
 	writeJSON(w, http.StatusOK, out)
 }
 
@@ -223,7 +223,7 @@ func (h *Handler) ListScripts(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	out := listByDomain(h.cache.All(), "script")
+	out := listByDomain(h.cache.All(), "script", h.registryCache)
 	writeJSON(w, http.StatusOK, out)
 }
 
@@ -256,15 +256,19 @@ func (h *Handler) ScriptByID(w http.ResponseWriter, r *http.Request) {
 
 // listByDomain projects cached entities for a single domain into the
 // {id, alias, last_modified} shape used by the editable-list endpoints.
-func listByDomain(entities []ha.Entity, domain string) []map[string]interface{} {
+func listByDomain(entities []ha.Entity, domain string, reg *ha.RegistryCache) []map[string]interface{} {
 	prefix := domain + "."
 	out := make([]map[string]interface{}, 0)
 	for _, e := range entities {
 		if !strings.HasPrefix(e.EntityID, prefix) {
 			continue
 		}
-		// Scripts are keyed by entity name; automations by their `id` attribute.
+		// Scripts are keyed by their registry unique_id (the config key, which survives
+		// entity renames), falling back to the entity name; automations by their `id` attribute.
 		id := strings.TrimPrefix(e.EntityID, prefix)
+		if uid := reg.UniqueID(e.EntityID); domain == "script" && uid != "" {
+			id = uid
+		}
 		if domain == "automation" {
 			configID, _ := e.Attributes["id"].(string)
 			if configID == "" {
@@ -313,6 +317,10 @@ func (h *Handler) History(w http.ResponseWriter, r *http.Request) {
 	}
 	if hours > maxHistoryHours {
 		hours = maxHistoryHours
+	}
+	if h.client == nil {
+		http.Error(w, "ha client unavailable", http.StatusBadGateway)
+		return
 	}
 	body, err := h.client.FetchHistory(ids, time.Now().Add(-time.Duration(hours)*time.Hour))
 	if err != nil {

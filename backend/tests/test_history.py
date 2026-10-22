@@ -73,7 +73,8 @@ def test_dropouts_report_whether_other_sensor_was_active():
     d = summarize(DROPS, end=at(200))["entities"]["binary_sensor.desk"]["dropouts"]
     assert d["gaps"][0]["other_sensor_active"] is True
     assert d["gaps"][1]["other_sensor_active"] is False
-    assert d["covered_by_other_sensor"] == 1
+    assert d["other_sensor"] == "binary_sensor.vib"
+    assert d["other_sensor_active_during_any_dropout"] == 1
 
 
 def test_dropout_threshold_is_configurable():
@@ -90,4 +91,17 @@ def test_trigger_delay_is_configurable_and_counts_uncovered():
     d = summarize(DROPS, end=at(200), trigger_delay_min=2)["entities"]["binary_sensor.desk"]["dropouts"]
     assert d["long_enough_to_trigger"] == 2
     # the 7-min gap had vibration, the 2-min gap did not
-    assert d["long_enough_to_trigger_and_other_sensor_quiet"] == 1
+    assert d["if_other_sensor_must_also_be_quiet"] == {
+        "triggering_dropouts_prevented": 1,
+        "triggering_dropouts_still_firing": 1,
+    }
+
+
+def test_overlap_and_dropouts_scale_linearly():
+    import time
+    n = 20000
+    a = [[{"entity_id": "binary_sensor.a", "state": "on" if i % 2 else "off", "last_changed": iso(i / 10)} for i in range(n)]]
+    b = [[{"entity_id": "binary_sensor.b", "state": "off" if i % 3 else "on", "last_changed": iso(i / 7)} for i in range(n)]]
+    t = time.perf_counter()
+    summarize(a + b, end=at(n))
+    assert time.perf_counter() - t < 2.0

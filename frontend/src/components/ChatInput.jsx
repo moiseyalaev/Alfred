@@ -43,12 +43,17 @@ export default function ChatInput({
     e?.preventDefault()
     const trimmed = text.trim()
     if (!trimmed || disabled) return
-    if (showPicker) return
+    if (showPicker || pendingItem) return
     onSend(trimmed)
     setText('')
   }
 
   const handleKeyDown = (e) => {
+    // The confirm modal owns Enter/Escape; don't also send the "/edit ..." text as chat.
+    if (pendingItem) {
+      e.preventDefault()
+      return
+    }
     if (showPicker) {
       if (['ArrowDown', 'ArrowUp', 'Enter', 'Escape'].includes(e.key)) return
     }

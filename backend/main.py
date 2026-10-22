@@ -1,3 +1,4 @@
+import asyncio
 import json
 import logging
 from pathlib import Path
@@ -23,6 +24,7 @@ from .bridge_client import (
 from .claude_client import CONTEXT_DOMAINS, stream_chat
 from .context_builder import build_system_prompt
 from .models import ChatRequest, LoadForEditRequest, ValidateRequest
+from .session import clear as clear_session
 from .session import get_or_create
 
 log = logging.getLogger(__name__)
@@ -213,25 +215,23 @@ async def load_for_edit(req: LoadForEditRequest):
     description = config.get("description") or ""
     yaml_text = pyyaml.safe_dump(config, sort_keys=False)
 
-    from .session import sessions
-    import uuid
-    session_id = str(uuid.uuid4())
-    session = {
-        "history": [{
-            "role": "user",
-            "content": f"I want to edit my existing {req.kind} '{name}'.",
-            "hidden": True,
-        }],
-        "pending_automation": {
-            "id": req.id,
-            "name": name,
-            "description": description,
-            "yaml": yaml_text,
-            "kind": req.kind,
-            "is_existing": True,
-        },
+    # Start a fresh session (the frontend already confirmed); drop the old one.
+    if req.session_id:
+        clear_session(req.session_id)
+    session_id, session = get_or_create(None)
+    session["history"].append({
+        "role": "user",
+        "content": f"I want to edit my existing {req.kind} '{name}'.",
+        "hidden": True,
+    })
+    session["pending_automation"] = {
+        "id": req.id,
+        "name": name,
+        "description": description,
+        "yaml": yaml_text,
+        "kind": req.kind,
+        "is_existing": True,
     }
-    sessions[session_id] = session
 
     entities, registry_available = await get_entities(domains=CONTEXT_DOMAINS)
     system_prompt = build_system_prompt(
@@ -254,16 +254,15 @@ async def load_for_edit(req: LoadForEditRequest):
 @app.get("/api/editable")
 async def editable():
     """Return all automations and scripts available for /edit."""
-    automations: list[dict] = []
-    scripts: list[dict] = []
-    try:
-        automations = await list_automations()
-    except Exception as exc:
-        log.warning("editable: failed to list automations: %s", exc)
-    try:
-        scripts = await list_scripts()
-    except Exception as exc:
-        log.warning("editable: failed to list scripts: %s", exc)
+    automations, scripts = await asyncio.gather(
+        list_automations(), list_scripts(), return_exceptions=True
+    )
+    if isinstance(automations, BaseException):
+        log.warning("editable: failed to list automations: %s", automations)
+        automations = []
+    if isinstance(scripts, BaseException):
+        log.warning("editable: failed to list scripts: %s", scripts)
+        scripts = []
     return JSONResponse({"automations": automations, "scripts": scripts})
 
 

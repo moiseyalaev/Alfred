@@ -152,3 +152,29 @@ func TestHistory_requiresEntityID(t *testing.T) {
 		t.Errorf("expected 400, got %d", rec.Code)
 	}
 }
+
+func TestHistory_nilClientReturns502(t *testing.T) {
+	h := newTestHandler(nil)
+	rec := httptest.NewRecorder()
+	h.History(rec, httptest.NewRequest("GET", "/history?entity_id=binary_sensor.x", nil))
+	if rec.Code != http.StatusBadGateway {
+		t.Errorf("expected 502, got %d", rec.Code)
+	}
+}
+
+// A renamed script keeps its config key as the registry unique_id.
+func TestListScripts_usesRegistryUniqueID(t *testing.T) {
+	cache := ha.NewCache()
+	cache.Set([]ha.Entity{{EntityID: "script.wake_up", Attributes: map[string]interface{}{"friendly_name": "Wake"}}})
+	reg := ha.NewRegistryCache()
+	reg.Set(nil, nil, []ha.EntityMeta{{EntityID: "script.wake_up", UniqueID: "morning_routine"}})
+	h := NewHandler(cache, reg, nil)
+
+	rec := httptest.NewRecorder()
+	h.ListScripts(rec, httptest.NewRequest("GET", "/scripts/list", nil))
+	var got []map[string]interface{}
+	json.NewDecoder(rec.Body).Decode(&got)
+	if len(got) != 1 || got[0]["id"] != "morning_routine" {
+		t.Errorf("got %v", got)
+	}
+}

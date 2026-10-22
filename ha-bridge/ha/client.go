@@ -124,7 +124,7 @@ func (c *Client) FetchScriptConfig(id string) (map[string]interface{}, error) {
 }
 
 func (c *Client) fetchConfig(kind, id string) (map[string]interface{}, error) {
-	req, err := c.newRequest("GET", "/api/config/"+kind+"/config/"+id, nil)
+	req, err := c.newRequest("GET", configPath(kind, id), nil)
 	if err != nil {
 		return nil, err
 	}
@@ -164,7 +164,7 @@ func (c *Client) WriteAutomation(id string, config map[string]interface{}) error
 	}
 	log.Printf("write automation: payload=%s", body)
 
-	req, err := c.newRequest("POST", "/api/config/automation/config/"+id, bytes.NewReader(body))
+	req, err := c.newRequest("POST", configPath("automation", id), bytes.NewReader(body))
 	if err != nil {
 		return err
 	}
@@ -197,7 +197,7 @@ func (c *Client) WriteScript(id string, config map[string]interface{}) error {
 	}
 	log.Printf("write script: payload=%s", body)
 
-	req, err := c.newRequest("POST", "/api/config/script/config/"+id, bytes.NewReader(body))
+	req, err := c.newRequest("POST", configPath("script", id), bytes.NewReader(body))
 	if err != nil {
 		return err
 	}
@@ -283,4 +283,10 @@ func (c *Client) FetchHistory(entityIDs []string, since time.Time) (json.RawMess
 		return nil, fmt.Errorf("HA returned %d: %s", resp.StatusCode, body)
 	}
 	return body, nil
+}
+
+// configPath builds HA's config URL for an automation or script, escaping the id
+// so it can't change the path or add a query string.
+func configPath(kind, id string) string {
+	return "/api/config/" + kind + "/config/" + url.PathEscape(id)
 }

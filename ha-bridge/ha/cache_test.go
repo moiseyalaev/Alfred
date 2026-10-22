@@ -37,3 +37,9 @@ func TestResolve_unknown(t *testing.T) {
 		t.Fatal("expected not found")
 	}
 }
+
+func TestConfigPath_escapesID(t *testing.T) {
+	if got := configPath("script", "x/../y?z=1"); got != "/api/config/script/config/x%2F..%2Fy%3Fz=1" {
+		t.Errorf("got %s", got)
+	}
+}

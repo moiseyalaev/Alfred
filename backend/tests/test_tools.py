@@ -145,3 +145,27 @@ async def test_get_history_returns_summary():
         result = await tools.dispatch(make_block("get_history", {"entity_ids": ["binary_sensor.desk"], "hours": 48}), session, confirmed=False)
     h.assert_awaited_once_with(["binary_sensor.desk"], 48)
     assert "time_in_state_min" in result
+
+
+@pytest.mark.asyncio
+async def test_new_proposal_during_edit_session_does_not_target_edited_entry():
+    """Regression: asking for a new automation mid-edit must not overwrite the one being edited."""
+    session = {"history": [], "pending_automation": {
+        "id": "abc", "kind": "automation", "name": "Old", "description": "", "yaml": "alias: Old\n", "is_existing": True,
+    }}
+    await tools.dispatch(make_block("propose_automation", {
+        "name": "Porch", "description": "d", "yaml": "alias: Porch\n",
+    }), session, confirmed=False)
+    assert session["pending_automation"]["id"] != "abc"
+    assert session["pending_automation"]["is_existing"] is False
+
+
+@pytest.mark.asyncio
+async def test_get_history_honors_zero_trigger_delay():
+    session = {"history": [], "pending_automation": None}
+    with patch.object(tools.bridge, "get_history", new=AsyncMock(return_value=[])), \
+         patch.object(tools, "summarize", return_value={}) as s:
+        await tools.dispatch(make_block("get_history", {
+            "entity_ids": ["binary_sensor.x"], "trigger_delay_min": 0, "max_dropout_min": 8,
+        }), session, confirmed=False)
+    assert s.call_args.kwargs == {"max_dropout_min": 8.0, "trigger_delay_min": 0.0}

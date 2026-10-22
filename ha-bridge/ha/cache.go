@@ -86,6 +86,7 @@ type Device struct {
 type EntityMeta struct {
 	EntityID   string // key — not exported in JSON
 	RegistryID string // registry UUID, used by device triggers/conditions in YAML
+	UniqueID   string // integration's id; for scripts it is the config key
 	DeviceID   string
 	AreaID     string // entity-level area; overrides Device.AreaID when set
 }
@@ -227,4 +228,11 @@ func (rc *RegistryCache) Resolve(id string) (Resolved, bool) {
 		return Resolved{ID: id, Type: "device", EntityIDs: deviceEntities, DeviceName: dev.Name, AreaName: area}, true
 	}
 	return Resolved{}, false
+}
+
+// UniqueID returns the registry unique_id for an entity, or "" if unknown.
+func (rc *RegistryCache) UniqueID(entityID string) string {
+	rc.mu.RLock()
+	defer rc.mu.RUnlock()
+	return rc.entities[entityID].UniqueID
 }

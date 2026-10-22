@@ -9,6 +9,7 @@ states overlapped, and whether the other sensor was on during each dropout.
 """
 from __future__ import annotations
 
+import bisect
 import statistics
 from datetime import datetime
 from typing import Optional
@@ -62,9 +63,15 @@ def _entity_summary(segments: list[Segment], max_changes: int) -> dict:
 
 
 def _dropouts(
-    segments: list[Segment], max_min: float, trigger_min: float, other: Optional[list[Segment]]
+    segments: list[Segment],
+    max_min: float,
+    trigger_min: float,
+    other: Optional[list[Segment]],
+    other_id: Optional[str],
 ) -> dict:
     """Off stretches bounded by on on both sides and no longer than `max_min`."""
+    other_on = [(s, e) for s, e, state in other or [] if state == "on"]
+    other_on_ends = [e for _, e in other_on]
     gaps = []
     for i in range(1, len(segments) - 1):
         start, stop, state = segments[i]
@@ -74,10 +81,7 @@ def _dropouts(
             continue
         gap = {"at": _local(start), "length_min": _minutes(stop - start)}
         if other is not None:
-            gap["other_sensor_active"] = any(
-                o_state == "on" and min(stop, o_end) > max(start, o_start)
-                for o_start, o_end, o_state in other
-            )
+            gap["other_sensor_active"] = _was_on(other_on, other_on_ends, start, stop)
         gaps.append(gap)
 
     triggering = [g for g in gaps if g["length_min"] >= trigger_min]
@@ -88,22 +92,38 @@ def _dropouts(
         "long_enough_to_trigger": len(triggering),
         "gaps": gaps[-30:],
     }
-    if other is not None:
-        out["covered_by_other_sensor"] = sum(1 for g in gaps if g["other_sensor_active"])
-        out["long_enough_to_trigger_and_other_sensor_quiet"] = sum(
-            1 for g in triggering if not g["other_sensor_active"]
-        )
+    if other_id is not None:
+        out["other_sensor"] = other_id
+        out["other_sensor_active_during_any_dropout"] = sum(1 for g in gaps if g["other_sensor_active"])
+        blocked = sum(1 for g in triggering if g["other_sensor_active"])
+        out["if_other_sensor_must_also_be_quiet"] = {
+            "triggering_dropouts_prevented": blocked,
+            "triggering_dropouts_still_firing": len(triggering) - blocked,
+        }
     return out
 
 
+def _was_on(on: list[tuple[float, float]], on_ends: list[float], start: float, stop: float) -> bool:
+    """Whether any of the sorted, non-overlapping `on` intervals intersects [start, stop)."""
+    i = bisect.bisect_right(on_ends, start)
+    return i < len(on) and on[i][0] < stop
+
+
 def _overlap(a_id: str, a: list[Segment], b_id: str, b: list[Segment]) -> dict:
+    """Time spent in each state combination. Both lists are time-sorted, so sweep once."""
     out: dict[str, float] = {}
-    for a_start, a_end, a_state in a:
-        for b_start, b_end, b_state in b:
-            shared = min(a_end, b_end) - max(a_start, b_start)
-            if shared > 0:
-                key = f"{a_id}={a_state} & {b_id}={b_state}"
-                out[key] = out.get(key, 0) + shared
+    i = j = 0
+    while i < len(a) and j < len(b):
+        a_start, a_end, a_state = a[i]
+        b_start, b_end, b_state = b[j]
+        shared = min(a_end, b_end) - max(a_start, b_start)
+        if shared > 0:
+            key = f"{a_id}={a_state} & {b_id}={b_state}"
+            out[key] = out.get(key, 0) + shared
+        if a_end < b_end:
+            i += 1
+        else:
+            j += 1
     return {k: _minutes(v) for k, v in out.items()}
 
 
@@ -128,9 +148,11 @@ def summarize(
         if {state for _, _, state in segs} <= {"on", "off", "unavailable", "unknown"} and any(
             state == "on" for _, _, state in segs
         ):
-            others = [o for oid, o in segments.items() if oid != eid]
-            other = others[0] if len(segments) == 2 else None
-            result["entities"][eid]["dropouts"] = _dropouts(segs, max_dropout_min, trigger_delay_min, other)
+            other_id = next((oid for oid in segments if oid != eid), None) if len(segments) == 2 else None
+            other = segments[other_id] if other_id else None
+            result["entities"][eid]["dropouts"] = _dropouts(
+                segs, max_dropout_min, trigger_delay_min, other, other_id
+            )
     if len(segments) == 2:
         (a_id, a), (b_id, b) = segments.items()
         result["overlap_min"] = _overlap(a_id, a, b_id, b)

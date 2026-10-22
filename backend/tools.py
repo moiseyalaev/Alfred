@@ -1,6 +1,7 @@
 """Claude tool definitions and dispatch logic for HA automation."""
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import uuid
@@ -182,7 +183,8 @@ TOOLS = [
                     "description": (
                         "For on/off sensors, the longest off gap between on periods to treat as a "
                         "dropout rather than a real departure. Default 15. Keep it well ABOVE "
-                        "trigger_delay_min, or you filter out the very gaps that fire the automation."
+                        "trigger_delay_min (2-3x), or you filter out the very gaps that fire the "
+                        "automation."
                     ),
                 },
                 "trigger_delay_min": {
@@ -215,8 +217,7 @@ async def dispatch(block, session: dict, confirmed: bool) -> str:
 
     if name == "list_existing":
         try:
-            automations = await bridge.list_automations()
-            scripts = await bridge.list_scripts()
+            automations, scripts = await asyncio.gather(bridge.list_automations(), bridge.list_scripts())
         except Exception as e:
             return f"Error listing automations and scripts: {e}"
         return json.dumps({
@@ -247,8 +248,8 @@ async def dispatch(block, session: dict, confirmed: bool) -> str:
             raw = await bridge.get_history(entity_ids, hours)
         except Exception as e:
             return f"Error fetching history: {e}"
-        trigger_delay = float(inp.get("trigger_delay_min") or 5)
-        max_dropout = max(float(inp.get("max_dropout_min") or 15), trigger_delay * 2)
+        trigger_delay = float(inp.get("trigger_delay_min", 5))
+        max_dropout = float(inp.get("max_dropout_min", 15))
         return json.dumps({
             "window_hours": hours,
             **summarize(raw, max_dropout_min=max_dropout, trigger_delay_min=trigger_delay),
@@ -314,19 +315,16 @@ async def _fetch_config(kind: str, entry_id: str) -> dict:
 
 async def _propose(kind: str, inp: dict, session: dict) -> str:
     """Stage a proposal in the session. Nothing is written until the user confirms."""
-    existing = session.get("pending_automation") or {}
+    # Only an explicit existing_id targets an existing entry. Never infer it from the
+    # session: a request for something new mid-edit would silently overwrite the old one.
     existing_id = inp.get("existing_id")
     if existing_id:
-        # Editing a named entry: make sure it exists so we never overwrite by accident.
         try:
             await _fetch_config(kind, existing_id)
         except Exception as e:
             return (f"Could not find existing {kind} '{existing_id}' ({e}). "
                     f"Call list_existing to get valid ids. Nothing was proposed.")
         entry_id, is_existing = existing_id, True
-    elif existing.get("is_existing") and existing.get("kind") == kind:
-        # Re-proposing during an edit session keeps the same target.
-        entry_id, is_existing = existing["id"], True
     else:
         entry_id, is_existing = str(uuid.uuid4())[:8], False
 

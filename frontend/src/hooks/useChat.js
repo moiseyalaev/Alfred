@@ -29,14 +29,15 @@ export default function useChat() {
     // works from the user's latest version, not the original LLM proposal
     if (editedYamlRef.current !== null) body.edited_yaml = editedYamlRef.current
 
-    abortRef.current = new AbortController()
+    const controller = new AbortController()
+    abortRef.current = controller
 
     try {
       const resp = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
-        signal: abortRef.current.signal,
+        signal: controller.signal,
       })
 
       if (!resp.ok) {
@@ -114,7 +115,7 @@ export default function useChat() {
       setIsLoading(false)
       setIsStreaming(false)
       setIsConfirming(false)
-      abortRef.current = null
+      if (abortRef.current === controller) abortRef.current = null
     }
   }, [])
 
@@ -124,6 +125,9 @@ export default function useChat() {
   }, [])
 
   const loadExistingForEdit = useCallback(async ({ id, kind }) => {
+    // Stop any stream still running so it can't write into the new session's state.
+    abortRef.current?.abort()
+    const previousSessionId = sessionIdRef.current
     setError(null)
     setIsLoading(true)
     setIsStreaming(false)
@@ -133,14 +137,15 @@ export default function useChat() {
     sessionIdRef.current = null
     editedYamlRef.current = null
 
-    abortRef.current = new AbortController()
+    const controller = new AbortController()
+    abortRef.current = controller
 
     try {
       const resp = await fetch('/api/load-for-edit', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id, kind }),
-        signal: abortRef.current.signal,
+        body: JSON.stringify({ id, kind, session_id: previousSessionId }),
+        signal: controller.signal,
       })
 
       if (!resp.ok) {
@@ -200,7 +205,7 @@ export default function useChat() {
     } finally {
       setIsLoading(false)
       setIsStreaming(false)
-      abortRef.current = null
+      if (abortRef.current === controller) abortRef.current = null
     }
   }, [])
 
