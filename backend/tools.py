@@ -167,14 +167,31 @@ TOOLS = [
         "description": (
             "Read recorded state history for up to 4 entities and get a summary: time in "
             "each state, how long stretches of each state last, recent changes, and (for "
-            "exactly 2 entities) how long each combination of their states overlapped. Use "
-            "it to judge whether a sensor is a reliable signal. Read-only."
+            "exactly 2 entities) how long each combination of their states overlapped. For "
+            "on/off sensors it lists dropouts: brief off gaps between on periods, i.e. likely "
+            "false vacancies, and whether the other sensor was on during each. Use it to judge "
+            "whether a sensor is a reliable signal. Read-only."
         ),
         "input_schema": {
             "type": "object",
             "properties": {
                 "entity_ids": {"type": "array", "items": {"type": "string"}, "maxItems": 4},
                 "hours": {"type": "integer", "description": "Look-back window, 1-168. Default 24."},
+                "max_dropout_min": {
+                    "type": "number",
+                    "description": (
+                        "For on/off sensors, the longest off gap between on periods to treat as a "
+                        "dropout rather than a real departure. Default 15. Keep it well ABOVE "
+                        "trigger_delay_min, or you filter out the very gaps that fire the automation."
+                    ),
+                },
+                "trigger_delay_min": {
+                    "type": "number",
+                    "description": (
+                        "The automation's `for:` delay in minutes (default 5). Dropouts at least "
+                        "this long are counted in `long_enough_to_trigger`."
+                    ),
+                },
             },
             "required": ["entity_ids"],
         },
@@ -230,7 +247,12 @@ async def dispatch(block, session: dict, confirmed: bool) -> str:
             raw = await bridge.get_history(entity_ids, hours)
         except Exception as e:
             return f"Error fetching history: {e}"
-        return json.dumps({"window_hours": hours, **summarize(raw)})
+        trigger_delay = float(inp.get("trigger_delay_min") or 5)
+        max_dropout = max(float(inp.get("max_dropout_min") or 15), trigger_delay * 2)
+        return json.dumps({
+            "window_hours": hours,
+            **summarize(raw, max_dropout_min=max_dropout, trigger_delay_min=trigger_delay),
+        })
 
     if name == "create_automation":
         log.info("create_automation: called — confirmed=%s input=%s", confirmed, inp)
