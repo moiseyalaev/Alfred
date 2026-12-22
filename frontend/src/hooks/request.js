@@ -1,5 +1,5 @@
 const UNREACHABLE =
-  "Can't reach the assistant. Check that the computer or Home Assistant it runs on is on, and that Tailscale is connected if you use it."
+  "Can't reach Alfred. Check that the computer or Home Assistant it runs on is on, and that Tailscale is connected if you use it."
 
 /** Sent to the window when the backend no longer knows who is asking. */
 export const SIGNED_OUT = 'assistant-signed-out'

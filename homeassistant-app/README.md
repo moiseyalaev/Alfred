@@ -1,4 +1,4 @@
-# Automation Assistant
+# Alfred
 
 Control devices by chatting, and build, debug and fix automations with Claude. Nothing is written to Home Assistant until you confirm it.
 

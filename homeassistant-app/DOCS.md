@@ -1,4 +1,4 @@
-# Automation Assistant
+# Alfred
 
 ## Install
 
@@ -6,7 +6,7 @@ Needs Home Assistant OS on a 64-bit ARM device, such as Home Assistant Yellow or
 
 1. Go to **Settings → Apps → App store → ⋮ → Repositories** and add
    `https://github.com/moiseyalaev/HomeAssistant-Automation-Assistant`.
-2. Open **Automation Assistant** in the store and install it.
+2. Open **Alfred** in the store and install it.
 3. On the **Configuration** tab, enter your Anthropic API key.
 4. Start the app and turn on **Show in sidebar**.
 
@@ -14,9 +14,9 @@ Home Assistant offers new versions like any other update.
 
 ## Use it from a phone or another computer
 
-Open Home Assistant as you always do and pick **Assistant** in the sidebar. Whatever reaches Home Assistant reaches the app too, such as Home Assistant Cloud when you're away. Only Home Assistant administrators can open it.
+Open Home Assistant as you always do and pick **Alfred** in the sidebar. Whatever reaches Home Assistant reaches the app too, such as Home Assistant Cloud when you're away. Only Home Assistant administrators can open it.
 
-For an icon of its own on an Android phone, open the Home Assistant app and go to **Settings → Companion app → Manage shortcuts**. Create a pinned shortcut to the Dashboard path that you see in a browser's address bar when the assistant is open there. It starts with a slash and ends in `_automation_assistant`.
+For an icon of its own on an Android phone, open the Home Assistant app and go to **Settings → Companion app → Manage shortcuts**. Create a pinned shortcut to the Dashboard path that you see in a browser's address bar when Alfred is open there. It starts with a slash and ends in `_automation_assistant`.
 
 ### Voice
 

@@ -81,7 +81,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title="HA Automation Assistant", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None
+    title="Alfred", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None
 )
 app.add_middleware(AuthMiddleware)
 app.add_middleware(AccessMiddleware)  # added last, so it runs first

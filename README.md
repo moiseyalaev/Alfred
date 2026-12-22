@@ -1,6 +1,6 @@
-# Home Assistant Automation Assistant
+# Alfred
 
-Describe a Home Assistant automation in plain English, talk it through with an AI agent that knows your actual devices, review and edit the YAML it drafts, and deploy it to your house only after you confirm.
+Describe a Home Assistant automation in plain English, talk it through with Alfred, an AI agent that knows your actual devices, review and edit the YAML it drafts, and deploy it to your house only after you confirm.
 
 Writing automations by hand means remembering entity IDs, trigger syntax and YAML indentation. This project replaces that with a conversation: "turn the porch light on at sunset and off at 11" becomes a validated automation, written to Home Assistant and editable in its UI afterwards.
 
