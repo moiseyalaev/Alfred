@@ -1,0 +1,87 @@
+.container {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 8px 0 12px;
+}
+
+.container .problem {
+  margin: 0;
+  display: flex;
+  gap: 8px;
+}
+
+.problemIcon {
+  flex-shrink: 0;
+  margin-top: 5px;
+  color: var(--ha-yellow);
+}
+
+.card {
+  padding: 12px 14px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.recommended {
+  border-color: var(--ha-blue);
+}
+
+.titleRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.title {
+  font-weight: 600;
+}
+
+.badge {
+  font-size: 11px;
+  padding: 1px 8px;
+  border-radius: 10px;
+  color: var(--ha-blue);
+  background: rgba(24, 188, 242, 0.12);
+}
+
+.container .text {
+  margin: 4px 0 0;
+}
+
+.container .tradeoff {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.choose {
+  margin-top: 10px;
+  padding: 7px 14px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--ha-blue);
+  background: transparent;
+  border: 1px solid var(--ha-blue);
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background var(--transition);
+}
+
+.choose:hover:not(:disabled) {
+  background: rgba(24, 188, 242, 0.12);
+}
+
+.choose:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.manual {
+  display: inline-block;
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}

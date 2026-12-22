@@ -86,6 +86,10 @@ Home Assistant (:8123)
 | `read_existing` | before editing an entry | returns that entry's full YAML (read-only) |
 | `list_versions` / `read_version` | user asks what changed or wants a version back | reads saved versions (`list_versions` also saves outside edits first) |
 | `resolve_ids` | YAML has opaque hex ids (device triggers) | bridge `GET /resolve/{id}` → entity id, device, area |
+| `diagnose` | something misbehaves | config, states and `GET /traces`, summarized by `backend/diagnose.py` |
+| `get_activity` | what changed a device | bridge `GET /logbook` → each change with its cause |
+| `propose_solutions` | cause found | stores 2-3 options in session, SSE push `solutions` (cards in chat) |
+| `choose_solution` | user picks one in words | stages it as the pending draft; the card button uses `POST /api/solutions/choose` |
 | `get_history` | judging how a sensor behaves | bridge `GET /history` → summarized by `backend/history.py` |
 
 Passing `existing_id` to `propose_*` targets an existing entry (checked to exist first), so confirming overwrites it instead of creating a duplicate.
@@ -100,7 +104,8 @@ When `pendingAutomation` state is non-null, `App.jsx` renders a draggable split 
 
 Sessions are dicts in `backend/session.py`, cached in memory and written through to SQLite. Callers mutate the dict in place, so call `save(session_id)` after every change. `confirmed` is per request and must never be stored. The browser keeps the session id in `localStorage` and restores the chat with `GET /api/session/{id}`. The structure is:
 ```python
-{"history": [...], "pending_automation": {"id", "name", "description", "yaml"} | None}
+{"history": [...], "pending_automation": {"id", "name", "description", "yaml"} | None,
+ "solutions": {"id", "problem", "solutions": [...]}}  # only after propose_solutions
 ```
 
 ### Environment variables

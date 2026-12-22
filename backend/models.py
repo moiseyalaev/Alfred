@@ -24,3 +24,9 @@ class LoadForEditRequest(BaseModel):
     id: str
     kind: str  # "automation" | "script"
     session_id: Optional[str] = None
+
+
+class ChooseSolutionRequest(BaseModel):
+    session_id: str
+    solutions_id: str
+    number: int  # 1-based, as shown on the card

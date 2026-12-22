@@ -311,6 +311,21 @@ func (h *Handler) History(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "entity_id required", http.StatusBadRequest)
 		return
 	}
+	if h.client == nil {
+		http.Error(w, "ha client unavailable", http.StatusBadGateway)
+		return
+	}
+	body, err := h.client.FetchHistory(ids, lookback(r))
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadGateway)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Write(body)
+}
+
+// lookback turns the request's ?hours= into a start time, 24 hours ago by default.
+func lookback(r *http.Request) time.Time {
 	hours, err := strconv.Atoi(r.URL.Query().Get("hours"))
 	if err != nil || hours <= 0 {
 		hours = 24
@@ -318,15 +333,46 @@ func (h *Handler) History(w http.ResponseWriter, r *http.Request) {
 	if hours > maxHistoryHours {
 		hours = maxHistoryHours
 	}
+	return time.Now().Add(-time.Duration(hours) * time.Hour)
+}
+
+// Logbook proxies HA's logbook, which says what caused each state change:
+// GET /logbook?entity_id=a,b&hours=24
+func (h *Handler) Logbook(w http.ResponseWriter, r *http.Request) {
+	ids := strings.Split(r.URL.Query().Get("entity_id"), ",")
+	if ids[0] == "" {
+		http.Error(w, "entity_id required", http.StatusBadRequest)
+		return
+	}
 	if h.client == nil {
 		http.Error(w, "ha client unavailable", http.StatusBadGateway)
 		return
 	}
-	body, err := h.client.FetchHistory(ids, time.Now().Add(-time.Duration(hours)*time.Hour))
+	body, err := h.client.FetchLogbook(ids, lookback(r))
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Write(body)
+}
+
+// Traces returns HA's stored execution traces for one automation or script:
+// GET /traces?domain=automation&id=123
+func (h *Handler) Traces(w http.ResponseWriter, r *http.Request) {
+	domain, id := r.URL.Query().Get("domain"), r.URL.Query().Get("id")
+	if (domain != "automation" && domain != "script") || id == "" {
+		http.Error(w, "domain (automation or script) and id required", http.StatusBadRequest)
+		return
+	}
+	if h.client == nil {
+		http.Error(w, "ha client unavailable", http.StatusBadGateway)
+		return
+	}
+	traces, err := h.client.FetchTraces(domain, id)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadGateway)
+		return
+	}
+	writeJSON(w, http.StatusOK, traces)
 }

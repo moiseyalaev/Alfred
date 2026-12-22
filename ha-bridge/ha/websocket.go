@@ -60,46 +60,14 @@ type wsMessage struct {
 
 // connect performs one full connection cycle: authenticate + fetch registries.
 func (rc *RegistryClient) connect() error {
-	wsURL := toWSURL(rc.haURL) + "/api/websocket"
-	log.Printf("registry client: connecting to %s", wsURL)
-
-	conn, _, err := websocket.DefaultDialer.Dial(wsURL, nil)
+	conn, err := dialHA(rc.haURL, rc.token)
 	if err != nil {
-		return fmt.Errorf("dial: %w", err)
+		return err
 	}
 	defer conn.Close()
-
-	// Step 1: receive auth_required
-	var msg wsMessage
-	if err := conn.ReadJSON(&msg); err != nil {
-		return fmt.Errorf("read auth_required: %w", err)
-	}
-	if msg.Type != "auth_required" {
-		return fmt.Errorf("expected auth_required, got %q", msg.Type)
-	}
-
-	// Step 2: send auth
-	authMsg := map[string]string{
-		"type":         "auth",
-		"access_token": rc.token,
-	}
-	if err := conn.WriteJSON(authMsg); err != nil {
-		return fmt.Errorf("write auth: %w", err)
-	}
-
-	// Step 3: receive auth_ok
-	if err := conn.ReadJSON(&msg); err != nil {
-		return fmt.Errorf("read auth_ok: %w", err)
-	}
-	if msg.Type == "auth_invalid" {
-		return fmt.Errorf("authentication failed: auth_invalid")
-	}
-	if msg.Type != "auth_ok" {
-		return fmt.Errorf("expected auth_ok, got %q", msg.Type)
-	}
 	log.Printf("registry client: authenticated")
 
-	// Step 4: fetch all three registries sequentially.
+	// Fetch all three registries sequentially.
 	areas, err := rc.fetchAreas(conn)
 	if err != nil {
 		return fmt.Errorf("fetch areas: %w", err)
@@ -126,6 +94,60 @@ func (rc *RegistryClient) connect() error {
 			return fmt.Errorf("connection lost: %w", err)
 		}
 	}
+}
+
+// handshakeTimeout bounds each wait for HA during authentication.
+const handshakeTimeout = 10 * time.Second
+
+// dialHA opens an authenticated connection to HA's WebSocket API.
+func dialHA(haURL, token string) (*websocket.Conn, error) {
+	wsURL := toWSURL(haURL) + "/api/websocket"
+	log.Printf("ha websocket: connecting to %s", wsURL)
+
+	conn, _, err := websocket.DefaultDialer.Dial(wsURL, nil)
+	if err != nil {
+		return nil, fmt.Errorf("dial: %w", err)
+	}
+	if err := authenticate(conn, token); err != nil {
+		conn.Close()
+		return nil, err
+	}
+	return conn, nil
+}
+
+func authenticate(conn *websocket.Conn, token string) error {
+	conn.SetReadDeadline(time.Now().Add(handshakeTimeout))
+	defer conn.SetReadDeadline(time.Time{})
+
+	// Step 1: receive auth_required
+	var msg wsMessage
+	if err := conn.ReadJSON(&msg); err != nil {
+		return fmt.Errorf("read auth_required: %w", err)
+	}
+	if msg.Type != "auth_required" {
+		return fmt.Errorf("expected auth_required, got %q", msg.Type)
+	}
+
+	// Step 2: send auth
+	authMsg := map[string]string{
+		"type":         "auth",
+		"access_token": token,
+	}
+	if err := conn.WriteJSON(authMsg); err != nil {
+		return fmt.Errorf("write auth: %w", err)
+	}
+
+	// Step 3: receive auth_ok
+	if err := conn.ReadJSON(&msg); err != nil {
+		return fmt.Errorf("read auth_ok: %w", err)
+	}
+	if msg.Type == "auth_invalid" {
+		return fmt.Errorf("authentication failed: auth_invalid")
+	}
+	if msg.Type != "auth_ok" {
+		return fmt.Errorf("expected auth_ok, got %q", msg.Type)
+	}
+	return nil
 }
 
 // fetchAreas sends the area registry list request and parses the response.
