@@ -116,9 +116,17 @@ class Run:
         self.events = []
         self.calls = []
 
+    def seconds_at(self, moment):
+        """Whole seconds since the start, rounded down.
+
+        Home Assistant fires time triggers up to half a second late, on purpose and at
+        random, so rounding to the nearest second would sometimes report one too many.
+        """
+        return int((moment - self.start).total_seconds())
+
     def log(self, kind, text, context=None):
         if len(self.events) < MAX_EVENTS:
-            seconds = round((dt_util.utcnow() - self.start).total_seconds()) if self.start else 0
+            seconds = self.seconds_at(dt_util.utcnow()) if self.start else 0
             self.events.append({"at": seconds, "kind": kind, "text": text, "context": context})
 
     async def intercept(self, _registry, domain, service, service_data=None, blocking=False,
@@ -234,7 +242,7 @@ class Run:
             for trace in bucket.runs.values():
                 info = trace.as_extended_dict()
                 at = dt_util.parse_datetime(str(info["timestamp"]["start"]))
-                seconds = round((at - self.start).total_seconds())
+                seconds = self.seconds_at(at)
                 result = info.get("script_execution")
                 if result == "failed_conditions":
                     text = f"Triggered by {info.get('trigger')}, but a condition stopped it"
