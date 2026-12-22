@@ -2,6 +2,7 @@ package ha
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -18,6 +19,10 @@ type Client struct {
 	token   string
 	cache   *Cache
 	http    *http.Client
+
+	pollInterval    time.Duration // REST refresh while the event stream is down
+	refreshInterval time.Duration // REST refresh while the event stream is up
+	stream          streamTiming
 }
 
 func NewClient(baseURL, token string, cache *Cache) *Client {
@@ -26,6 +31,10 @@ func NewClient(baseURL, token string, cache *Cache) *Client {
 		token:   token,
 		cache:   cache,
 		http:    &http.Client{Timeout: 10 * time.Second},
+
+		pollInterval:    10 * time.Second,
+		refreshInterval: 5 * time.Minute,
+		stream:          defaultStreamTiming,
 	}
 }
 
@@ -41,28 +50,46 @@ func (c *Client) newRequest(method, path string, body io.Reader) (*http.Request,
 	return req, nil
 }
 
-// Run starts the background loop: fetch entities on start, then refresh on TTL.
-// Also starts the WebSocket connection for registry data.
-// TODO: replace polling with WS push once WS layer is implemented.
+// Run keeps the entity cache current. State changes are pushed over the WebSocket
+// stream; a REST refresh covers for it, slowly while the stream is up and at the
+// polling rate while it is down.
 func (c *Client) Run() {
+	c.run(context.Background())
+}
+
+func (c *Client) run(ctx context.Context) {
+	go c.runStream(ctx)
+
 	c.refresh()
-	ticker := time.NewTicker(10 * time.Second)
+	lastRefresh := time.Now()
+	ticker := time.NewTicker(c.pollInterval)
 	defer ticker.Stop()
-	for range ticker.C {
-		c.refresh()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if c.cache.isLive() && time.Since(lastRefresh) < c.refreshInterval {
+				continue
+			}
+			c.refresh()
+			lastRefresh = time.Now()
+		}
 	}
 }
 
 func (c *Client) refresh() {
-	entities, err := c.fetchStates()
+	snap := c.cache.beginSnapshot()
+	defer c.cache.cancelSnapshot(snap)
+	states, err := c.fetchStates()
 	if err != nil {
 		log.Printf("ha refresh error: %v", err)
 		return
 	}
-	c.cache.Set(entities)
+	c.cache.commitSnapshot(snap, states)
 }
 
-func (c *Client) fetchStates() ([]Entity, error) {
+func (c *Client) fetchStates() ([]stateRecord, error) {
 	req, err := c.newRequest("GET", "/api/states", nil)
 	if err != nil {
 		return nil, err
@@ -78,11 +105,11 @@ func (c *Client) fetchStates() ([]Entity, error) {
 		return nil, fmt.Errorf("HA returned %d", resp.StatusCode)
 	}
 
-	var entities []Entity
-	if err := json.NewDecoder(resp.Body).Decode(&entities); err != nil {
+	var states []stateRecord
+	if err := json.NewDecoder(resp.Body).Decode(&states); err != nil {
 		return nil, err
 	}
-	return entities, nil
+	return states, nil
 }
 
 // FetchVersion returns the running Home Assistant version string (e.g. "2024.4.1").

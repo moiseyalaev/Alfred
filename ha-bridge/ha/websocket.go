@@ -14,8 +14,7 @@ import (
 // and entity registry data. Registry data changes infrequently, so we
 // fetch it once on connect and re-fetch after each reconnect.
 //
-// Does NOT subscribe to state_changed events — entity states continue
-// to be polled via REST in client.go.
+// Entity states come over a separate connection; see state_stream.go.
 type RegistryClient struct {
 	haURL string
 	token string
