@@ -16,7 +16,7 @@ Browser  (React + Vite)
 Backend  (Python, FastAPI)          :8000
    ├─ agent loop with tool use (Anthropic SDK)
    ├─ system prompt built from your live entity list
-   ├─ per-session history and the pending automation
+   ├─ per-session history and the pending automation, saved in SQLite
    └─ the human-confirm gate
    ▼
 HA bridge  (Go)                     :8080
@@ -49,7 +49,7 @@ A request goes like this:
 
 ## The confirm gate
 
-The model is told not to deploy without confirmation, but the system does not rely on that. `create_automation` and `create_script` are rejected in `backend/tools.py` unless the request carries `confirmed: true` from the UI, and the ID must match the pending draft. Editing an existing entry also requires the model to name it explicitly and the entry to exist, so a new draft can never overwrite one by accident. A model that tries to skip ahead gets an error back, and your house is unchanged.
+The model is told not to deploy without confirmation, but the system does not rely on that. `create_automation` and `create_script` are rejected in `backend/tools.py` unless the request carries `confirmed: true` from the UI, and the ID must match the pending draft. Editing an existing entry also requires the model to name it explicitly and the entry to exist, so a new draft can never overwrite one by accident. A model that tries to skip ahead gets an error back, and your house is unchanged. Confirmation is never saved: a draft restored after a restart still needs you to press Confirm.
 
 ## Features
 
@@ -59,6 +59,7 @@ The model is told not to deploy without confirmation, but the system does not re
 - Edit existing automations and scripts: type `/` to pick one, or just ask about it in chat
 - Sensor history analysis, e.g. how often a presence sensor drops out while you're still there
 - Validation before deploy: YAML parsing, required fields, and a check that every referenced entity exists
+- Chats and unconfirmed drafts survive a page reload or a backend restart
 - Voice input and spoken replies through the browser's Web Speech API
 - Connection status banner when the bridge or the registry is unavailable
 - Automations are written as Home Assistant config entries, so they stay editable in the HA UI
@@ -93,6 +94,7 @@ just dev
 | `HA_URL` | bridge | For example `http://homeassistant.local:8123` |
 | `HA_TOKEN` | bridge | Long-lived Home Assistant access token |
 | `BRIDGE_URL` | backend | Bridge address, default `http://localhost:8080` |
+| `SESSION_DB_PATH` | backend | SQLite file for saved chats, default `data/sessions.db` |
 
 The model (`claude-sonnet-4-6`) and the entity domains included in context (lights, switches, climate, covers, media players, scenes, scripts and a few more) are set at the top of `backend/claude_client.py`.
 
@@ -109,6 +111,7 @@ plan.md       original architecture plan
 ## Limitations
 
 - Built for personal use on a home network. There is no authentication on the app itself, so do not expose it to the internet.
-- Sessions live in memory and are lost when the backend restarts.
+- The browser remembers one conversation at a time. Starting a new one, or picking an entry to edit with `/`, deletes the previous one.
+- Chats are stored unencrypted in the SQLite file, including device names and states the agent looked up.
 - The Docker Compose files are a starting point and do not yet build the frontend into the image; use `just run`.
 - Device names and states from your Home Assistant instance are sent to the Anthropic API as part of each request.
