@@ -30,6 +30,7 @@
 }
 
 .headerLeft {
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -364,4 +365,42 @@
 .validateBtn .spinner {
   border-color: rgba(68, 219, 218, 0.3);
   border-top-color: var(--ha-cyan);
+}
+
+@media (max-width: 640px) {
+  .closeBtn,
+  .iconBtn {
+    width: 40px;
+    height: 40px;
+    flex-shrink: 0;
+  }
+  .yamlHeader {
+    padding: 4px 6px 4px 10px;
+  }
+  .yamlBlock {
+    margin: 10px 10px 0;
+  }
+  .editor {
+    max-height: none;
+    min-height: 0;
+    font-size: 13px;
+  }
+  .validResult {
+    margin: 8px 10px 0;
+    max-height: 35%;
+    overflow-y: auto;
+  }
+  .fixBtn {
+    min-height: 36px;
+  }
+  .footer {
+    flex-wrap: wrap;
+    padding: 10px;
+  }
+  .validateBtn,
+  .deployBtn {
+    flex: 1 1 auto;
+    min-height: 44px;
+    font-size: 13px;
+  }
 }

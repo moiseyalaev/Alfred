@@ -17,6 +17,9 @@ just dev
 # Production (serves built frontend from FastAPI at localhost:8000)
 just run
 
+# Docker (UI + backend at :8000, bridge at 127.0.0.1:8080)
+docker compose up --build
+
 # Build only (Go binary + npm run build → frontend-dist/)
 just build
 ```
@@ -100,6 +103,8 @@ Passing `existing_id` to `propose_*` targets an existing entry (checked to exist
 
 When `pendingAutomation` state is non-null, `App.jsx` renders a draggable split pane (left/right or top/bottom). The automation YAML panel stays open during further chat — Claude always receives the current edited YAML via `edited_yaml` in every request body, which the backend syncs into `session["pending_automation"]` before building the system prompt.
 
+At phone width (`PHONE_QUERY` in `hooks/useMediaQuery.js`) the split becomes Chat / Draft YAML tabs. Both panes stay mounted so unsaved YAML edits survive switching.
+
 ### Session state
 
 Sessions are dicts in `backend/session.py`, cached in memory and written through to SQLite. Callers mutate the dict in place, so call `save(session_id)` after every change. `confirmed` is per request and must never be stored. The browser keeps the session id in `localStorage` and restores the chat with `GET /api/session/{id}`. The structure is:
@@ -115,7 +120,7 @@ Sessions are dicts in `backend/session.py`, cached in memory and written through
 | `ANTHROPIC_API_KEY` | backend | Claude API key |
 | `HA_URL` | Go bridge | e.g. `http://homeassistant.local:8123` |
 | `HA_TOKEN` | Go bridge | Long-lived HA access token |
-| `BRIDGE_URL` | backend | Go bridge address, default `http://localhost:8080` |
+| `BRIDGE_URL` | backend | Go bridge address, default `http://localhost:8080`; `docker-compose.yml` overrides it with `http://ha-bridge:8080` |
 | `SESSION_DB_PATH` | backend | SQLite file for saved sessions, default `data/sessions.db` |
 | `VERSION_DB_PATH` | backend | SQLite file for version history, default `data/versions.db` |
 | `VERSION_SYNC_SECONDS` | backend | Seconds between checks for outside edits, default `300`, `0` = off |

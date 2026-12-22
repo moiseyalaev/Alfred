@@ -201,3 +201,17 @@
   vertical-align: text-bottom;
   animation: blink 0.8s step-end infinite;
 }
+
+@media (max-width: 640px) {
+  .row {
+    max-width: 100%;
+  }
+  .bubble {
+    min-width: 0;  /* wide code blocks scroll inside the bubble */
+  }
+  .markdownContent :global(table) {
+    display: block;
+    overflow-x: auto;
+    word-break: normal;
+  }
+}

@@ -96,3 +96,27 @@
   text-align: center;
   margin-top: 8px;
 }
+
+.voiceError {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--ha-orange);
+  margin-top: 8px;
+}
+
+@media (max-width: 640px) {
+  .form {
+    padding: 8px 10px 10px;
+  }
+  .input {
+    font-size: 16px;
+    field-sizing: content;  /* grow with the text; one row is unreadable on a phone */
+  }
+  .btn {
+    width: 40px;
+    height: 40px;
+  }
+  .hint {
+    margin-top: 6px;
+  }
+}

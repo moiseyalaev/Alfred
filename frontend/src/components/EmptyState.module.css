@@ -114,3 +114,12 @@
   font-family: ui-monospace, SFMono-Regular, monospace;
   border: 1px solid #3a3a3a;
 }
+
+@media (max-width: 640px) {
+  .container {
+    padding: 28px 16px;
+  }
+  .suggestion {
+    font-size: 14px;
+  }
+}

@@ -80,3 +80,27 @@
   border-color: var(--ha-blue);
   background: var(--accent-glow);
 }
+
+@media (max-width: 640px) {
+  .header {
+    padding: 8px 12px;
+  }
+  /* Keeps the title on one line next to three buttons at 360px */
+  .left {
+    gap: 8px;
+  }
+  .logo {
+    width: 32px;
+    height: 32px;
+  }
+  .title {
+    font-size: 15px;
+  }
+  .badge {
+    display: none;
+  }
+  .btn {
+    width: 40px;
+    height: 40px;
+  }
+}
