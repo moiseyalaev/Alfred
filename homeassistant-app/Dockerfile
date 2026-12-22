@@ -27,5 +27,5 @@ COPY --from=frontend /app/frontend-dist ./frontend-dist/
 COPY --from=bridge /app/ha-bridge ./
 ENV APP_VERSION=$VERSION PYTHONUNBUFFERED=1
 LABEL io.hass.type="app" io.hass.arch="aarch64" io.hass.version="$VERSION" \
-      org.opencontainers.image.source="https://github.com/moiseyalaev/HomeAssistant-Automation-Assistant"
+      org.opencontainers.image.source="https://github.com/moiseyalaev/Alfred"
 CMD ["python", "start.py"]

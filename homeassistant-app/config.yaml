@@ -3,7 +3,8 @@ name: Alfred
 version: "1.1.0"
 slug: automation_assistant # the old name; a new slug would be a different app, without the data of this one
 description: Control devices, and build and fix automations, by chatting with Claude
-url: https://github.com/moiseyalaev/HomeAssistant-Automation-Assistant
+url: https://github.com/moiseyalaev/Alfred
+# The old name; installed copies look for updates here. The release workflow reads this line, so no comment on it.
 image: ghcr.io/moiseyalaev/homeassistant-automation-assistant
 arch:
   - aarch64
