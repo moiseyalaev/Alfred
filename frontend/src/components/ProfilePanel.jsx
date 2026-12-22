@@ -67,7 +67,7 @@ export default function ProfilePanel({ user, onUserChange, onSignOut, onClose })
             <input name="name" defaultValue={user.name} required maxLength={64} />
           </label>
           <label className={styles.field}>
-            What the assistant should know about you
+            What Alfred should know about you
             <textarea
               name="about" defaultValue={user.about} rows={4} maxLength={1000}
               placeholder="My room is the office. I like the lights warm and dim in the evening."

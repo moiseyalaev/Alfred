@@ -67,7 +67,7 @@ export default function People({ me, Form }) {
                   {user.ha_user_id && !nameInHa(user.ha_user_id) && <option value={user.ha_user_id}>Linked</option>}
                   {haUsers?.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
                 </select>
-                <span className={styles.hint}>Lets the assistant know who “I” is, as in “when I get home”.</span>
+                <span className={styles.hint}>Lets Alfred know who “I” is, as in “when I get home”.</span>
               </label>
               {user.id !== me.id && (
                 <>

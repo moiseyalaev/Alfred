@@ -75,7 +75,7 @@ export default function SignIn({ needsSetup, onSignIn, onSetUp }) {
 
 function Problem({ message, onRetry }) {
   return (
-    <Card title="Can’t open the assistant">
+    <Card title="Can’t open Alfred">
       <p className={styles.note}>{message}</p>
       <button className={styles.submit} onClick={onRetry}>Try again</button>
     </Card>
