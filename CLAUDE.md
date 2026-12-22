@@ -33,6 +33,7 @@ just sandbox  # the app on that virtual home, to try by hand
 just evals    # evals/ with the real model — costs money, so only when asked
 ```
 A change to a tool, the system prompt or device control needs a case in `evals/`.
+Never run the live evals on every PR. Suggest them only when a change could affect how Claude behaves, limited to the affected cases, and get Moisey's yes before a full run.
 
 Running services individually:
 ```bash
