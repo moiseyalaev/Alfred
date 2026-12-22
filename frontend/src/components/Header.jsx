@@ -1,7 +1,7 @@
-import { Zap, History, RotateCcw, Volume2, VolumeX } from 'lucide-react'
+import { Zap, CircleDollarSign, History, RotateCcw, Volume2, VolumeX } from 'lucide-react'
 import styles from './Header.module.css'
 
-export default function Header({ onReset, onOpenHistory, voiceEnabled, onToggleVoice, hasRecognition }) {
+export default function Header({ onReset, onOpenHistory, onOpenSpending, voiceEnabled, onToggleVoice, hasRecognition }) {
   return (
     <header className={styles.header}>
       <div className={styles.left}>
@@ -23,6 +23,9 @@ export default function Header({ onReset, onOpenHistory, voiceEnabled, onToggleV
             {voiceEnabled ? <Volume2 size={16} /> : <VolumeX size={16} />}
           </button>
         )}
+        <button className={styles.btn} onClick={onOpenSpending} title="API spending">
+          <CircleDollarSign size={16} />
+        </button>
         <button className={styles.btn} onClick={onOpenHistory} title="Version history">
           <History size={16} />
         </button>

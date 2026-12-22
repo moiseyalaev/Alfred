@@ -1,9 +1,14 @@
-"""What each Claude API request cost, kept in the sessions database."""
+"""What each Claude API request cost, kept in the sessions database.
+
+Only this app's own requests are counted. An ordinary API key can't read the account's real
+spending or billing dates; Anthropic offers that only to organizations with an admin key.
+"""
 from __future__ import annotations
 
 import logging
 import sqlite3
-from datetime import datetime, timedelta, timezone
+from calendar import monthrange
+from datetime import datetime, timezone
 
 from .session import open_db
 
@@ -22,6 +27,10 @@ PRICES = {
 LONG_PROMPT = 100_000
 LONG_PROMPT_PRICES = {"claude-haiku-5-5": (0.50, 0.625, 0.05, 2.50)}
 
+# Anthropic's monthly spend limits reset at 00:00 UTC on the 1st:
+# https://platform.claude.com/docs/en/api/rate-limits
+DEFAULT_RESET_DAY = 1
+
 
 def cost(model: str, fresh: int, cache_write: int, cache_read: int, output: int) -> float | None:
     """Dollars for one request, or None for a model without a known price."""
@@ -33,12 +42,13 @@ def cost(model: str, fresh: int, cache_write: int, cache_read: int, output: int)
     return sum(n * p for n, p in zip((fresh, cache_write, cache_read, output), prices)) / 1e6
 
 
-def _create_table(conn: sqlite3.Connection) -> None:
+def _create_tables(conn: sqlite3.Connection) -> None:
     conn.execute(
         "CREATE TABLE IF NOT EXISTS usage ("
         "at TEXT NOT NULL, role TEXT NOT NULL, model TEXT NOT NULL, input INTEGER NOT NULL, "
         "cache_write INTEGER NOT NULL, cache_read INTEGER NOT NULL, output INTEGER NOT NULL, cost REAL)"
     )
+    conn.execute("CREATE TABLE IF NOT EXISTS usage_settings (name TEXT PRIMARY KEY, value INTEGER NOT NULL)")
 
 
 def record(role: str, model: str, used) -> None:
@@ -52,7 +62,7 @@ def record(role: str, model: str, used) -> None:
              role, model, *tokens, "unknown" if dollars is None else f"${dollars:.5f}")
     try:
         with open_db() as conn:
-            _create_table(conn)
+            _create_tables(conn)
             conn.execute(
                 "INSERT INTO usage VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 (datetime.now(timezone.utc).isoformat(), role, model, *tokens, dollars),
@@ -61,16 +71,56 @@ def record(role: str, model: str, used) -> None:
         log.exception("could not save usage")
 
 
-def summary(days: int) -> dict:
-    since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+def _clamped(year: int, month: int, day: int) -> datetime:
+    """Midnight UTC on that day, or on the last day of a month that is too short."""
+    return datetime(year, month, min(day, monthrange(year, month)[1]), tzinfo=timezone.utc)
+
+
+def cycle(now: datetime, reset_day: int) -> tuple[datetime, datetime]:
+    """Start of the current billing cycle, and when the next one starts."""
+    this_month = _clamped(now.year, now.month, reset_day)
+    if now >= this_month:
+        year, month = (now.year + 1, 1) if now.month == 12 else (now.year, now.month + 1)
+        return this_month, _clamped(year, month, reset_day)
+    year, month = (now.year - 1, 12) if now.month == 1 else (now.year, now.month - 1)
+    return _clamped(year, month, reset_day), this_month
+
+
+def get_reset_day() -> int:
     with open_db() as conn:
-        _create_table(conn)
+        _create_tables(conn)
+        row = conn.execute("SELECT value FROM usage_settings WHERE name = 'reset_day'").fetchone()
+    return row[0] if row else DEFAULT_RESET_DAY
+
+
+def set_reset_day(day: int) -> None:
+    with open_db() as conn:
+        _create_tables(conn)
+        conn.execute("INSERT OR REPLACE INTO usage_settings VALUES ('reset_day', ?)", (day,))
+
+
+def summary(since: datetime) -> dict:
+    with open_db() as conn:
+        _create_tables(conn)
         rows = conn.execute(
             "SELECT role, model, COUNT(*), SUM(input), SUM(cache_write), SUM(cache_read), "
             "SUM(output), COALESCE(SUM(cost), 0), SUM(cost IS NULL) "
-            "FROM usage WHERE at >= ? GROUP BY role, model ORDER BY 8 DESC", (since,),
+            "FROM usage WHERE at >= ? GROUP BY role, model ORDER BY 8 DESC", (since.isoformat(),),
         ).fetchall()
+        [first] = conn.execute("SELECT MIN(at) FROM usage").fetchone()
     keys = ("role", "model", "requests", "input_tokens", "cache_write_tokens", "cache_read_tokens",
             "output_tokens", "cost_usd", "requests_without_price")
     models = [dict(zip(keys, row)) for row in rows]
-    return {"days": days, "cost_usd": sum(m["cost_usd"] for m in models), "models": models}
+    return {
+        "since": since.isoformat(),
+        "counting_since": first,  # nothing before this was recorded
+        "cost_usd": sum(m["cost_usd"] for m in models),
+        "models": models,
+    }
+
+
+def current_cycle() -> dict:
+    """Spending in this billing cycle, and when it resets."""
+    reset_day = get_reset_day()
+    start, resets_at = cycle(datetime.now(timezone.utc), reset_day)
+    return {**summary(start), "reset_day": reset_day, "resets_at": resets_at.isoformat()}

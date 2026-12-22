@@ -1,11 +1,5 @@
 import { useState, useCallback, useEffect } from 'react'
-
-async function request(url, options) {
-  const resp = await fetch(url, options)
-  const data = await resp.json().catch(() => ({}))
-  if (!resp.ok) throw new Error(data.error || `Server error ${resp.status}`)
-  return data
-}
+import request from './request'
 
 const entryUrl = (entry) => `/api/history/${entry.kind}/${encodeURIComponent(entry.entry_id)}`
 
