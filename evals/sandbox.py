@@ -141,7 +141,7 @@ class Sandbox:
         )
         # The first start downloads Home Assistant.
         self._wait_http(f"{self.ha_url}/api/onboarding", 300, lambda r: r.status_code == 200)
-        token = self._onboard()
+        token = self._token = self._onboard()
         self.ha = httpx.Client(base_url=self.ha_url, headers={"Authorization": f"Bearer {token}"}, timeout=30)
         # Automations ignore triggers until Home Assistant has fully started.
         wait_until(lambda: self.ha.get("/api/config").json()["state"] == "RUNNING", 60, "Home Assistant to start")
@@ -249,6 +249,10 @@ class Sandbox:
         for kind in ("automation", "script", "scene"):
             shutil.copy(HOME / f"{kind}s.yaml", self.dir / "ha" / f"{kind}s.yaml")
             self.call(f"{kind}.reload")
+        # Home Assistant keeps listing automations that an earlier test added
+        gone = [e["entity_id"] for e in self.ha.get("/api/states").json()
+                if e["entity_id"].startswith("automation.") and e["state"] == "unavailable"]
+        self._websocket(self._token, [{"type": "config/entity_registry/remove", "entity_id": e} for e in gone])
         self.call("climate.set_temperature", entity_id="climate.living_room_thermostat", temperature=18)
         for entity_id, value in DEVICES.items():
             data = {"brightness": 200} if entity_id.startswith("light.") and value == "on" else {}

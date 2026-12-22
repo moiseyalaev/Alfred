@@ -259,6 +259,8 @@ func (c *Client) FetchHistory(entityIDs []string, since time.Time) (json.RawMess
 	q.Set("filter_entity_id", strings.Join(entityIDs, ","))
 	q.Set("minimal_response", "")
 	q.Set("no_attributes", "")
+	// Without an end, HA returns only the first day after `since`.
+	q.Set("end_time", time.Now().UTC().Format(time.RFC3339))
 	path := "/api/history/period/" + since.UTC().Format(time.RFC3339) + "?" + q.Encode()
 	req, err := c.newRequest("GET", path, nil)
 	if err != nil {

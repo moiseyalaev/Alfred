@@ -3,6 +3,7 @@
 A fix is judged by what it does: the test applies it, repeats what went wrong and
 looks at the device. How the model words or solves it is up to the model.
 """
+import asyncio
 import re
 import time
 
@@ -163,7 +164,7 @@ def test_fixes_a_missing_sensor(home, chat):
     )],
     ["I recommend the first."], create_draft, ["Done."],
 )
-def test_finds_which_automation_did_it(home, chat):
+def test_finds_which_automation_did_it(home, chat, request):
     def sit_still_during_a_film():
         home.set_sensor("binary_sensor.tv_playing", "on")
         home.set_sensor("binary_sensor.living_room_motion", "on")
@@ -178,6 +179,14 @@ def test_finds_which_automation_did_it(home, chat):
     home.call("light.turn_on", entity_id="light.reading_lamp")
     sit_still_during_a_film()
     assert not home.becomes("light.reading_lamp", "off", timeout=4)
+    if request.config.getoption("--live"):  # skips the clock, to catch a fix that only waits a bit longer
+        from backend import simulator  # needs the API key to import
+        film = {"name": "an hour of film", "expect": [], "steps": [
+            {"wait_seconds": 1, "set": {"binary_sensor.living_room_motion": "off"}}, {"wait_seconds": 3600}]}
+        start = {"binary_sensor.living_room_motion": "on", "binary_sensor.tv_playing": "on", "light.reading_lamp": "on"}
+        [result] = asyncio.run(simulator.run(
+            home.automations()["energy_saver"], [film], states={e: {"state": s} for e, s in start.items()}))
+        assert result["passed"], result
 
 
 @scripted(

@@ -136,5 +136,17 @@ def test_reads_a_sensor(home, chat):
     assert home.changed() == {}
 
 
+def seen_motion(request):
+    history = json.loads(request["messages"][-1]["content"][0]["content"])
+    return ["Yes, there was motion." if history["entities"] else "No motion was recorded."]
+
+
+@scripted([("get_history", {"entity_ids": ["binary_sensor.hallway_motion"], "hours": 48})], seen_motion)
+def test_reads_history_up_to_now(home, chat):
+    home.set_sensor("binary_sensor.hallway_motion", "on")
+    home.set_sensor("binary_sensor.hallway_motion", "off")
+    assert "yes" in chat.say("Has the hallway motion sensor seen anyone in the last two days? Yes or no?").lower()
+
+
 def test_app_knows_the_home_assistant_version(sandbox):
     assert httpx.get(f"{sandbox.app_url}/api/status").json()["ha_version"] == HA_VERSION
