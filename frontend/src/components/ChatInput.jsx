@@ -104,7 +104,7 @@ export default function ChatInput({
               isListening ? 'Listening...'
               : isDeploying ? 'Deploying to Home Assistant — please wait…'
               : disabled ? 'Waiting for response…'
-              : 'Describe an automation, or type / to edit an existing one…'
+              : 'Control a device, describe an automation, or type / to edit one…'
             }
             disabled={disabled}
             rows={1}

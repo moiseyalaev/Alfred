@@ -2,7 +2,7 @@ import { Zap, Lightbulb, Thermometer, Shield } from 'lucide-react'
 import styles from './EmptyState.module.css'
 
 const suggestions = [
-  { icon: Lightbulb, text: 'Turn on the living room lights at sunset' },
+  { icon: Lightbulb, text: 'Turn on the living room lights' },
   { icon: Thermometer, text: 'Set AC to 72 when I get home' },
   { icon: Shield, text: 'Lock doors and arm alarm at midnight' },
 ]
@@ -18,9 +18,9 @@ export default function EmptyState({ onSuggestion }) {
         <div className={styles.orbRing2} />
       </div>
 
-      <h2 className={styles.title}>What would you like to automate?</h2>
+      <h2 className={styles.title}>What would you like to do?</h2>
       <p className={styles.subtitle}>
-        Describe what you want in plain English and I'll build the automation for your Home Assistant.
+        Tell me what to change and I'll do it now, or describe an automation and I'll build it.
       </p>
 
       <div className={styles.suggestions}>

@@ -39,20 +39,24 @@ A request goes like this:
    | `list_existing` / `read_existing` | List your automations and scripts, and read one's full YAML |
    | `resolve_ids` | Turn the hex ids in device triggers into real entity, device and area names |
    | `get_history` | Summarize a sensor's recorded history, including brief false-vacancy dropouts |
+   | `control_device` | Change devices right now, e.g. lights, climate, media, scenes |
    | `propose_automation` / `propose_script` | Show a named YAML draft in the side panel, new or as an edit of an existing entry |
    | `create_automation` / `create_script` | Write the confirmed draft to Home Assistant |
 
    The read tools never change anything.
 
 4. The draft appears in a split pane next to the chat. You can edit the YAML directly; your edits are sent back with every message, so the agent always works from what you see.
-5. Nothing is written until you press Confirm.
+5. No automation or script is written until you press Confirm.
 
 ## The confirm gate
 
 The model is told not to deploy without confirmation, but the system does not rely on that. `create_automation` and `create_script` are rejected in `backend/tools.py` unless the request carries `confirmed: true` from the UI, and the ID must match the pending draft. Editing an existing entry also requires the model to name it explicitly and the entry to exist, so a new draft can never overwrite one by accident. A model that tries to skip ahead gets an error back, and your house is unchanged.
 
+Direct control ("turn off the desk lamp") acts at once, except where a mistake could open up the house or do harm: locks, alarms, garage doors and gates, valves, sirens, and any scene, group or script that reaches them. Those are held in `backend/devices.py` until you press Confirm or answer with a plain "yes". Then exactly the held action runs, without the model in between. Any other message drops it, and it expires after two minutes. A garage opener that shows up as a plain switch is recognized only by words such as "garage" or "door" in its name.
+
 ## Features
 
+- Control devices by typing or speaking, with the resulting state read back from Home Assistant
 - Streaming chat with an agentic tool-use loop
 - Live device context: entity states plus area and device names
 - Side-by-side YAML panel, editable while the conversation continues

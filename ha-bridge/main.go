@@ -34,6 +34,7 @@ func main() {
 	mux.HandleFunc("/entities/", h.EntityByID)
 	mux.HandleFunc("/resolve/", h.Resolve)
 	mux.HandleFunc("/history", h.History)
+	mux.HandleFunc("/services", h.CallService)
 	mux.HandleFunc("/automations", h.WriteAutomation)
 	mux.HandleFunc("/automations/list", h.ListAutomations)
 	mux.HandleFunc("/automations/", h.AutomationByID)

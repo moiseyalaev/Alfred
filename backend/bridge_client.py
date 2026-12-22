@@ -64,6 +64,17 @@ async def get_entity(entity_id: str) -> dict:
     return r.json()
 
 
+async def call_service(domain: str, service: str, entity_ids: list[str], data: dict) -> list[dict]:
+    """Call a Home Assistant service and return the entities' states read back afterwards."""
+    r = await get_client().post(
+        f"{settings.bridge_url}/services",
+        json={"domain": domain, "service": service, "entity_ids": entity_ids, "data": data},
+        timeout=30,
+    )
+    r.raise_for_status()
+    return r.json()["states"] or []
+
+
 async def write_automation(automation_id: str, yaml_content: str) -> None:
     config = yaml.safe_load(yaml_content)
     if not isinstance(config, dict):

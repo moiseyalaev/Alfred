@@ -51,6 +51,7 @@ FastAPI backend (:8000)          Python, .venv/
   ├── claude_client.py           Anthropic SDK agentic loop — streams text, dispatches tools
   ├── context_builder.py         builds system prompt (entity list + pending automation YAML)
   ├── tools.py                   read tools + propose_*/create_* for automations and scripts
+  ├── devices.py                 control_device: allowed services, confirmation gate, execution
   ├── bridge_client.py           httpx calls to Go bridge
   └── main.py                    FastAPI routes + CORS + static file mount (frontend-dist/)
   ▼
@@ -76,6 +77,7 @@ Home Assistant (:8123)
 | Tool | When called | Backend action |
 |------|-------------|----------------|
 | `get_entity_details` | needs device info | `GET /entities/{id}` |
+| `control_device` | user wants something changed now | `POST /services`, or held in `session["pending_action"]` if risky |
 | `propose_automation` | ready to show YAML | stores in session, SSE push to frontend |
 | `create_automation` | only when `confirmed=true` in request | writes YAML to HA via bridge |
 | `propose_script` / `create_script` | same as above, for scripts | same gate, writes via `POST /scripts` |
@@ -87,6 +89,8 @@ Home Assistant (:8123)
 Passing `existing_id` to `propose_*` targets an existing entry (checked to exist first), so confirming overwrites it instead of creating a duplicate.
 
 `create_automation` silently fails if `confirmed` is not set — this is the safety gate and is enforced in `tools.py::dispatch`, not in Claude.
+
+Risky `control_device` calls (locks, alarms, garage doors, valves, sirens, and scenes, groups or scripts that reach them) are held in the session until the next message. `devices.answer_pending` settles them before the model runs: only the Confirm button or a plain "yes" within two minutes executes the stored call, and any other message drops it. New services must be added to `ALLOWED_SERVICES` in `backend/devices.py`.
 
 ### Frontend split-pane design
 
@@ -110,4 +114,4 @@ Sessions are in-memory dicts in `backend/session.py`. Restarting the backend los
 
 ### Model
 
-`claude-sonnet-4-6` — set in `backend/claude_client.py::MODEL`. Domains included in entity context: `light,switch,climate,cover,automation,media_player,scene,script,input_boolean` — set in `CONTEXT_DOMAINS`.
+`claude-sonnet-4-6` — set in `backend/claude_client.py::MODEL`. Domains included in entity context are set in `CONTEXT_DOMAINS`.

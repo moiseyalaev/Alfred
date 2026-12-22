@@ -5,6 +5,7 @@ import Header from './components/Header'
 import EmptyState from './components/EmptyState'
 import ChatMessage from './components/ChatMessage'
 import LoadingIndicator from './components/LoadingIndicator'
+import ActionConfirm from './components/ActionConfirm'
 import DeployBanner from './components/DeployBanner'
 import StatusBanner from './components/StatusBanner'
 import AutomationPanel from './components/AutomationPanel'
@@ -115,6 +116,9 @@ export default function App() {
             {visibleMessages.map((msg, i) => (
               <ChatMessage key={i} {...msg} />
             ))}
+            {chat.pendingAction && !chat.isStreaming && (
+              <ActionConfirm actions={chat.pendingAction.actions} onAnswer={chat.answerAction} />
+            )}
             {chat.isConfirming && <DeployBanner />}
             {chat.isLoading && !chat.isConfirming && <LoadingIndicator />}
             {chat.error && <div className={styles.error}>{chat.error}</div>}
