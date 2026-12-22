@@ -50,7 +50,8 @@ Browser (React/Vite :5173 dev / :8000 prod)
   │  POST /api/validate
   ▼
 FastAPI backend (:8000)          Python, .venv/
-  ├── session.py                 in-memory {history, pending_automation} per session
+  ├── session.py                 {history, pending_automation} per session, saved in SQLite
+  ├── versions.py                version history in SQLite; every HA write goes through deploy()
   ├── claude_client.py           Anthropic SDK agentic loop — streams text, dispatches tools
   ├── context_builder.py         builds system prompt (entity list + pending automation YAML)
   ├── tools.py                   read tools + propose_*/create_* for automations and scripts
@@ -70,7 +71,9 @@ Home Assistant (:8123)
 
 **Chat request:** Browser `POST /api/chat` → backend syncs `edited_yaml` into session → builds system prompt including current pending automation YAML → streams Claude response as SSE → tool calls dispatched inline → `propose_automation` tool stores automation in `session["pending_automation"]` and emits `data: {"automation": ...}` SSE event.
 
-**Confirm/deploy:** Browser sends `confirmed: true` → backend enforces gate in `tools.py` → `create_automation` tool calls `bridge_client.write_automation` → Go bridge parses YAML, POSTs config to HA, triggers reload.
+**Confirm/deploy:** Browser sends `confirmed: true` → backend enforces gate in `tools.py` → `create_automation` tool calls `versions.deploy`, which saves the current HA version, then calls `bridge_client.write_automation` → Go bridge parses YAML, POSTs config to HA, triggers reload.
+
+**Version history:** `backend/versions.py`. Never call `bridge_client.write_*` directly; use `versions.deploy`, which refuses to write if the version being replaced can't be saved. `versions.sync_forever` runs from the lifespan handler to pick up edits made in HA. `GET /api/history`, `GET /api/history/{kind}/{id}` and `GET /api/version/{id}` read; `POST /api/version/restore` writes, after the user confirms in `HistoryPanel.jsx`.
 
 **YAML validation:** Browser `POST /api/validate` → pyyaml parse → field checks → entity ID walk (only under `entity_id`/`entity_ids` keys in parsed structure, not raw regex, to avoid matching service names).
 
@@ -84,6 +87,7 @@ Home Assistant (:8123)
 | `propose_script` / `create_script` | same as above, for scripts | same gate, writes via `POST /scripts` |
 | `list_existing` | needs to see what exists | lists all automations + scripts (read-only) |
 | `read_existing` | before editing an entry | returns that entry's full YAML (read-only) |
+| `list_versions` / `read_version` | user asks what changed or wants a version back | reads saved versions (`list_versions` also saves outside edits first) |
 | `resolve_ids` | YAML has opaque hex ids (device triggers) | bridge `GET /resolve/{id}` → entity id, device, area |
 | `get_history` | judging how a sensor behaves | bridge `GET /history` → summarized by `backend/history.py` |
 
@@ -99,7 +103,7 @@ At phone width (`PHONE_QUERY` in `hooks/useMediaQuery.js`) the split becomes Cha
 
 ### Session state
 
-Sessions are in-memory dicts in `backend/session.py`. Restarting the backend loses all sessions. The structure is:
+Sessions are dicts in `backend/session.py`, cached in memory and written through to SQLite. Callers mutate the dict in place, so call `save(session_id)` after every change. `confirmed` is per request and must never be stored. The browser keeps the session id in `localStorage` and restores the chat with `GET /api/session/{id}`. The structure is:
 ```python
 {"history": [...], "pending_automation": {"id", "name", "description", "yaml"} | None}
 ```
@@ -112,6 +116,9 @@ Sessions are in-memory dicts in `backend/session.py`. Restarting the backend los
 | `HA_URL` | Go bridge | e.g. `http://homeassistant.local:8123` |
 | `HA_TOKEN` | Go bridge | Long-lived HA access token |
 | `BRIDGE_URL` | backend | Go bridge address, default `http://localhost:8080`; `docker-compose.yml` overrides it with `http://ha-bridge:8080` |
+| `SESSION_DB_PATH` | backend | SQLite file for saved sessions, default `data/sessions.db` |
+| `VERSION_DB_PATH` | backend | SQLite file for version history, default `data/versions.db` |
+| `VERSION_SYNC_SECONDS` | backend | Seconds between checks for outside edits, default `300`, `0` = off |
 
 ### Model
 

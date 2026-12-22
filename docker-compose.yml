@@ -22,6 +22,8 @@ services:
       # Overrides .env, where localhost is right for `just run` but would mean
       # this container itself.
       BRIDGE_URL: http://ha-bridge:8080
+    volumes:
+      - ./data:/app/data
     depends_on:
       ha-bridge:
         condition: service_healthy

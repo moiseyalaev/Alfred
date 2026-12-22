@@ -9,3 +9,6 @@
 frontend-dist
 frontend/dist
 ha-bridge
+
+# Saved chats and version history
+data

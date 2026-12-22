@@ -1,0 +1,161 @@
+"""Version history: nothing is overwritten unsaved, and outside edits are picked up."""
+import json
+
+import httpx
+import pytest
+import respx
+import yaml
+
+from backend import versions
+from backend.config import settings
+
+
+class FakeHA:
+    """Automations and scripts behind the bridge's HTTP API."""
+
+    def __init__(self, mock):
+        self.stored = {"automation": {}, "script": {}}
+        self.broken = False
+        self.write_error = None
+        for kind in self.stored:
+            mock.get(f"/{kind}s/list").mock(side_effect=lambda _r, kind=kind: httpx.Response(
+                200, json=[{"id": i, "alias": c.get("alias")} for i, c in self.stored[kind].items()]))
+            mock.get(path__regex=rf"^/{kind}s/(?P<entry_id>[^/]+)$").mock(
+                side_effect=lambda _r, entry_id, kind=kind: self.read(kind, entry_id))
+            mock.post(f"/{kind}s").mock(side_effect=lambda r, kind=kind: self.write(kind, r))
+
+    def read(self, kind, entry_id):
+        if self.broken:
+            return httpx.Response(502, text="HA is down")
+        config = self.stored[kind].get(entry_id)
+        return httpx.Response(200, json={**config, "id": entry_id}) if config else httpx.Response(404)
+
+    def write(self, kind, request):
+        if self.write_error:
+            return httpx.Response(502, text=self.write_error)
+        body = json.loads(request.content)
+        self.stored[kind][body["id"]] = body["config"]
+        return httpx.Response(200, json={"status": "written"})
+
+
+@pytest.fixture
+def ha():
+    with respx.mock(base_url=settings.bridge_url, assert_all_called=False) as mock:
+        yield FakeHA(mock)
+
+
+def sources(kind="automation", entry_id="1"):
+    return [v["source"] for v in versions.list_versions(kind, entry_id)]
+
+
+@pytest.mark.asyncio
+async def test_deploy_saves_the_version_it_replaces(ha):
+    ha.stored["automation"]["1"] = {"alias": "Old", "mode": "single"}
+    await versions.deploy("automation", "1", "alias: New\nmode: single\n")
+    assert sources() == ["app", "baseline"]
+    new, old = versions.list_versions("automation", "1")
+    assert (new["added"], new["removed"]) == (1, 1)
+    assert versions.get(old["id"])["config"] == {"alias": "Old", "mode": "single"}
+
+
+@pytest.mark.asyncio
+async def test_new_entry_has_only_the_written_version(ha):
+    await versions.deploy("script", "hi", "alias: Hi\nsequence: []\n")
+    assert sources("script", "hi") == ["app"]
+
+
+@pytest.mark.asyncio
+async def test_nothing_is_written_when_the_current_version_cannot_be_read(ha):
+    ha.stored["automation"]["1"] = {"alias": "Old"}
+    ha.broken = True
+    with pytest.raises(versions.NotSavedError):
+        await versions.deploy("automation", "1", "alias: New\n")
+    assert ha.stored["automation"]["1"] == {"alias": "Old"}
+
+
+@pytest.mark.asyncio
+async def test_nothing_is_written_when_history_cannot_be_saved(ha, monkeypatch, tmp_path):
+    ha.stored["automation"]["1"] = {"alias": "Old"}
+    (tmp_path / "file").write_text("")
+    monkeypatch.setattr(settings, "version_db_path", str(tmp_path / "file" / "versions.db"))
+    with pytest.raises(versions.NotSavedError):
+        await versions.deploy("automation", "1", "alias: New\n")
+    assert ha.stored["automation"]["1"] == {"alias": "Old"}
+
+
+@pytest.mark.asyncio
+async def test_rejected_write_adds_no_version(ha):
+    ha.stored["automation"]["1"] = {"alias": "Old"}
+    ha.write_error = "bad trigger"
+    with pytest.raises(httpx.HTTPStatusError):
+        await versions.deploy("automation", "1", "alias: New\n")
+    assert sources() == ["baseline"]
+
+
+@pytest.mark.asyncio
+async def test_sync_saves_outside_edits_once(ha):
+    ha.stored["automation"]["1"] = {"alias": "Old"}
+    ha.stored["script"]["hi"] = {"alias": "Hi"}
+    assert await versions.sync() == 2
+    ha.stored["automation"]["1"] = {"alias": "Edited in HA"}
+    await versions.sync()
+    await versions.sync()
+    assert sources() == ["home_assistant", "baseline"]
+    assert sources("script", "hi") == ["baseline"]
+
+
+@pytest.mark.asyncio
+async def test_outside_edit_made_just_before_a_deploy_is_kept(ha):
+    ha.stored["automation"]["1"] = {"alias": "Old"}
+    await versions.sync()
+    ha.stored["automation"]["1"] = {"alias": "Edited in HA"}
+    await versions.deploy("automation", "1", "alias: New\n")
+    assert sources() == ["app", "home_assistant", "baseline"]
+
+
+def test_restore_brings_back_a_deleted_automation(client, ha):
+    ha.stored["automation"]["1"] = {"alias": "Old"}
+    client.get("/api/history/automation/1")
+    del ha.stored["automation"]["1"]
+
+    body = client.get("/api/history/automation/1").json()
+    assert body["status"] == "deleted"
+    [version] = body["versions"]
+    assert client.get("/api/history").json()["entries"][0]["entry_id"] == "1"
+
+    assert client.post("/api/version/restore", json={"version_id": version["id"]}).status_code == 200
+    assert ha.stored["automation"]["1"] == {"alias": "Old"}
+
+
+def test_restore_writes_the_old_version_and_can_be_undone(client, ha):
+    ha.stored["automation"]["1"] = {"alias": "Old"}
+    client.get("/api/history/automation/1")
+    ha.stored["automation"]["1"] = {"alias": "Broken"}
+
+    old = versions.list_versions("automation", "1")[-1]
+    detail = client.get(f"/api/version/{old['id']}").json()
+    assert yaml.safe_load(detail["yaml"]) == {"alias": "Old"}
+    assert detail["restore_diff"][1:] == ["-alias: Broken", "+alias: Old"]
+
+    client.post("/api/version/restore", json={"version_id": old["id"]})
+    assert ha.stored["automation"]["1"] == {"alias": "Old"}
+    assert sources() == ["restore", "home_assistant", "baseline"]
+
+
+def test_restore_reports_why_home_assistant_refused(client, ha):
+    ha.stored["automation"]["1"] = {"alias": "Old"}
+    [version] = client.get("/api/history/automation/1").json()["versions"]
+    ha.write_error = "unknown device"
+    resp = client.post("/api/version/restore", json={"version_id": version["id"]})
+    assert resp.status_code == 502
+    assert resp.json()["error"] == "unknown device"
+
+
+def test_history_still_shows_when_home_assistant_is_down(client, ha):
+    ha.stored["automation"]["1"] = {"alias": "Old"}
+    client.get("/api/history/automation/1")
+    ha.broken = True
+    body = client.get("/api/history/automation/1").json()
+    assert body["status"] == "unknown"
+    assert len(body["versions"]) == 1
+    assert client.get(f"/api/version/{body['versions'][0]['id']}").json()["restore_diff"] is None

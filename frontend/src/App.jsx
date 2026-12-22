@@ -9,6 +9,7 @@ import LoadingIndicator from './components/LoadingIndicator'
 import DeployBanner from './components/DeployBanner'
 import StatusBanner from './components/StatusBanner'
 import AutomationPanel from './components/AutomationPanel'
+import HistoryPanel from './components/HistoryPanel'
 import ChatInput from './components/ChatInput'
 import styles from './App.module.css'
 
@@ -52,6 +53,9 @@ export default function App() {
     setShownAutomation(chat.pendingAutomation)
     setPhoneTab(chat.pendingAutomation ? 'yaml' : 'chat')
   }
+
+  const [showHistory, setShowHistory] = useState(false)
+  const closeHistory = useCallback(() => setShowHistory(false), [])
 
   const voice = useVoice({ onTranscript: chat.send })
 
@@ -171,10 +175,13 @@ export default function App() {
     <>
       <Header
         onReset={chat.reset}
+        onOpenHistory={() => setShowHistory(true)}
         voiceEnabled={voice.voiceEnabled}
         onToggleVoice={() => voice.setVoiceEnabled(v => !v)}
         hasRecognition={voice.hasRecognition}
       />
+
+      {showHistory && <HistoryPanel onClose={closeHistory} />}
 
       {registryAvailable === false && <StatusBanner />}
 

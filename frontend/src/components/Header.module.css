@@ -85,6 +85,17 @@
   .header {
     padding: 8px 12px;
   }
+  /* Keeps the title on one line next to three buttons at 360px */
+  .left {
+    gap: 8px;
+  }
+  .logo {
+    width: 32px;
+    height: 32px;
+  }
+  .title {
+    font-size: 15px;
+  }
   .badge {
     display: none;
   }
