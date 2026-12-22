@@ -11,6 +11,7 @@ All commands assume a `.env` file exists (copy from `.env.example`).
 just setup    # create .env from template
 just install  # Go deps + Python venv + npm install
 just install-simulator  # optional, ~700 MB: Home Assistant engine for simulated test runs
+just install-speech     # optional, ~1 GB: local speech recognition
 
 # Development (hot-reload frontend at localhost:5173, backend at :8000)
 just dev
@@ -92,6 +93,8 @@ Home Assistant (:8123)
 
 **Simulated test runs:** `backend/simulator.py::run(config, scenarios, ...)` starts `simulator/run_scenarios.py` in `.venv-sim` as a separate process and returns one result per scenario. It needs no bridge or HA, so tests and scripts can call it directly. The runner is a pytest file because HA's test harness is a pytest plugin. `run_with_live_home` adds the real home's states and location, read-only. Its tests skip when the simulator isn't installed.
 
+**Local speech:** `useVoice.js` listens with the browser or, when installed and chosen, `localSpeech.js`, which records 16 kHz audio and posts the part being spoken to `POST /api/speech` over and over (`segments.js` cuts long speech to fit the model). `backend/speech.py` keeps `speech/worker.py` running in `.venv-speech`, passes room and device names as hints, and retries without them when the model reads the hints back. Tests use a stand-in worker, so they need no download.
+
 **Version history:** `backend/versions.py`. Never call `bridge_client.write_*` directly; use `versions.deploy`, which refuses to write if the version being replaced can't be saved. `versions.sync_forever` runs from the lifespan handler to pick up edits made in HA. `GET /api/history`, `GET /api/history/{kind}/{id}` and `GET /api/version/{id}` read; `POST /api/version/restore` writes, after the user confirms in `HistoryPanel.jsx`.
 
 **YAML validation:** Browser `POST /api/validate` → pyyaml parse → field checks → entity ID walk (only under `entity_id`/`entity_ids` keys in parsed structure, not raw regex, to avoid matching service names).
@@ -151,6 +154,7 @@ Sessions are dicts in `backend/session.py`, cached in memory and written through
 | `SESSION_DB_PATH` | backend | SQLite file for saved sessions, default `data/sessions.db` |
 | `VERSION_DB_PATH` | backend | SQLite file for version history, default `data/versions.db` |
 | `SIMULATOR_PYTHON` | backend | Python of the simulator venv, default `.venv-sim/bin/python` |
+| `SPEECH_PYTHON` / `SPEECH_MODEL` | backend | Local speech environment and model, default `.venv-speech/bin/python` and `speech/model` |
 | `VERSION_SYNC_SECONDS` | backend | Seconds between checks for outside edits, default `300`, `0` = off |
 
 ### Models

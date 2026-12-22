@@ -1,5 +1,6 @@
 import { useState, useCallback, useRef, useEffect } from 'react'
 import { joinResults } from './transcript'
+import recordLocally, { isLocalSpeechAvailable, warmUp } from './localSpeech'
 
 const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition
 
@@ -19,28 +20,88 @@ const ERROR_MESSAGES = {
   network: 'Speech recognition could not reach its online service.',
 }
 
+// The same problems as reported by getUserMedia
+const MICROPHONE_ERRORS = {
+  NotAllowedError: ERROR_MESSAGES['not-allowed'],
+  NotFoundError: ERROR_MESSAGES['audio-capture'],
+}
+
+const ENGINE_KEY = 'speech_engine' // 'browser' or 'local'
+
 export default function useVoice() {
   const [isListening, setIsListening] = useState(false)
   const [transcript, setTranscript] = useState('') // words heard so far, while listening
   const [voiceEnabled, setVoiceEnabled] = useState(false)
   const [isSpeaking, setIsSpeaking] = useState(false)
   const [voiceError, setVoiceError] = useState(null)
-  const recognitionRef = useRef(null) // { recognition, finish } while listening
+  const [isFinishing, setIsFinishing] = useState(false) // stopped, last words still coming
+  const [localAvailable, setLocalAvailable] = useState(false)
+  const [chosenEngine, setChosenEngine] = useState(() => localStorage.getItem(ENGINE_KEY))
+  const recognitionRef = useRef(null) // { stop, abort } while listening
   const stopTimerRef = useRef(null)
   const synthRef = useRef(window.speechSynthesis)
 
   useEffect(() => {
     return () => {
       if (recognitionRef.current) {
-        recognitionRef.current.recognition.abort()
+        recognitionRef.current.abort()
       }
       synthRef.current.cancel()
     }
   }, [])
 
+  useEffect(() => {
+    isLocalSpeechAvailable().then(setLocalAvailable)
+  }, [])
+
+  const speechEngine = localAvailable && (chosenEngine === 'local' || !SpeechRecognition) ? 'local' : 'browser'
+
+  const setSpeechEngine = useCallback((engine) => {
+    localStorage.setItem(ENGINE_KEY, engine)
+    setChosenEngine(engine)
+    if (engine === 'local') warmUp()
+  }, [])
+
+  const listenLocally = useCallback(async (onDone) => {
+    let recording = null
+    let ending = false
+    const stop = async () => {
+      if (ending) return
+      ending = true
+      setIsFinishing(true)
+      const { text, error } = recording ? await recording.stop() : { text: '' }
+      if (error) setVoiceError(error.message)
+      else if (recording && !text) setVoiceError(ERROR_MESSAGES['no-speech'])
+      recognitionRef.current = null
+      setIsListening(false)
+      setIsFinishing(false)
+      setTranscript('')
+      if (text) onDone(text)
+    }
+    const abort = () => {
+      ending = true
+      recording?.abort()
+    }
+
+    recognitionRef.current = { stop, abort }
+    setTranscript('')
+    setIsListening(true)
+    try {
+      const started = await recordLocally({
+        onText: (text) => { if (recognitionRef.current) setTranscript(text) },
+        onEnded: stop,
+      })
+      if (ending) started.abort() // stopped while the browser was asking for permission
+      else recording = started
+    } catch (error) {
+      setVoiceError(MICROPHONE_ERRORS[error.name] ?? 'The microphone could not be started.')
+      stop()
+    }
+  }, [])
+
   // onDone gets the words once listening ends. Nothing is sent from here.
   const startListening = useCallback((onDone) => {
-    if (!SpeechRecognition || recognitionRef.current) return
+    if (recognitionRef.current || (speechEngine === 'browser' && !SpeechRecognition)) return
     // Over plain HTTP (a phone on http://<LAN IP>:8000) recognition fails without explanation
     if (!window.isSecureContext) {
       setVoiceError(INSECURE_MESSAGE)
@@ -49,6 +110,11 @@ export default function useVoice() {
     setVoiceError(null)
 
     synthRef.current.cancel() // or the microphone picks up the reply being read aloud
+
+    if (speechEngine === 'local') {
+      listenLocally(onDone)
+      return
+    }
 
     const recognition = new SpeechRecognition()
     // Android ends at the first pause whatever this says, and repeats words when it is on
@@ -81,23 +147,25 @@ export default function useVoice() {
 
     recognition.onend = finish
 
-    recognitionRef.current = { recognition, finish }
+    const stop = () => {
+      recognition.stop() // delivers the last words, then onend
+      clearTimeout(stopTimerRef.current)
+      stopTimerRef.current = setTimeout(() => {
+        finish()
+        recognition.abort()
+      }, STOP_TIMEOUT_MS)
+    }
+
+    recognitionRef.current = { stop, abort: () => recognition.abort() }
     recognition.start()
     setTranscript('')
     setIsListening(true)
-  }, [])
+  }, [speechEngine, listenLocally])
 
   const clearVoiceError = useCallback(() => setVoiceError(null), [])
 
   const stopListening = useCallback(() => {
-    if (!recognitionRef.current) return
-    const { recognition, finish } = recognitionRef.current
-    recognition.stop() // delivers the last words, then onend
-    clearTimeout(stopTimerRef.current)
-    stopTimerRef.current = setTimeout(() => {
-      finish()
-      recognition.abort()
-    }, STOP_TIMEOUT_MS)
+    recognitionRef.current?.stop()
   }, [])
 
   const speak = useCallback((text) => {
@@ -120,12 +188,17 @@ export default function useVoice() {
 
   return {
     isListening,
+    isFinishing,
     transcript,
     voiceError,
     clearVoiceError,
     voiceEnabled,
     isSpeaking,
-    hasRecognition: !!SpeechRecognition,
+    hasRecognition: !!SpeechRecognition || localAvailable,
+    // Only worth asking when there is something to choose between
+    canChooseEngine: !!SpeechRecognition && localAvailable,
+    speechEngine,
+    setSpeechEngine,
     setVoiceEnabled,
     startListening,
     stopListening,

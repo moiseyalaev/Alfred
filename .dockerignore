@@ -5,6 +5,9 @@
 .git
 .venv
 .venv-sim
+.venv-speech
+speech/model
+speech/.download-*
 **/node_modules
 **/__pycache__
 frontend-dist

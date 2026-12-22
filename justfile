@@ -37,6 +37,20 @@ install-simulator:
     fi
     echo "✓ Done — simulated test runs are ready"
 
+# Install speech recognition that runs on this computer (about 1 GB), as a choice next to the browser's
+install-speech:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if command -v uv >/dev/null; then
+        uv venv --allow-existing .venv-speech
+        uv pip install --python .venv-speech/bin/python -r speech/requirements.txt
+    else
+        python3 -m venv .venv-speech
+        .venv-speech/bin/pip install -q -r speech/requirements.txt
+    fi
+    .venv-speech/bin/python speech/download_model.py
+    echo "✓ Done — restart the app and pick Local under the message box"
+
 # Build the Go bridge binary + frontend
 build:
     mkdir -p ha-bridge/bin

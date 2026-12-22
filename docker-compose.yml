@@ -14,7 +14,10 @@ services:
     restart: unless-stopped
 
   automation-builder:
-    build: .
+    build:
+      context: .
+      args:
+        SPEECH: ${SPEECH:-false}
     ports:
       - "8000:8000"
     env_file: .env

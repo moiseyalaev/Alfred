@@ -7,16 +7,25 @@ import { appendSpoken } from '../hooks/transcript'
 import useMediaQuery, { TOUCH_QUERY } from '../hooks/useMediaQuery'
 import styles from './ChatInput.module.css'
 
+const SPEECH_ENGINES = [
+  { id: 'browser', label: 'Browser', title: "Your browser's speech recognition" },
+  { id: 'local', label: 'Local', title: 'Runs on the computer that hosts this app and knows your device names' },
+]
+
 export default function ChatInput({
   onSend,
   onLoadForEdit,
   disabled,
   isDeploying,
   isListening,
+  isFinishing,
   transcript,
   onStartListening,
   onStopListening,
   hasRecognition,
+  canChooseEngine,
+  speechEngine,
+  onChooseEngine,
   voiceError,
   onClearVoiceError,
 }) {
@@ -150,6 +159,7 @@ export default function ChatInput({
                 type="button"
                 className={`${styles.btn} ${isListening ? styles.listening : ''}`}
                 onClick={isListening ? onStopListening : startListening}
+                disabled={isFinishing}
                 title={isListening ? 'Stop listening' : 'Voice input'}
               >
                 {isListening ? <Square size={14} /> : <Mic size={14} />}
@@ -166,11 +176,31 @@ export default function ChatInput({
         </div>
         {voiceError && <p className={styles.voiceError} role="alert">{voiceError}</p>}
         <p className={styles.hint}>
-          {isListening ? 'Tap stop when you are done. You can edit before sending.'
+          {isFinishing ? 'Working out the last words…'
+            : isListening ? 'Tap stop when you are done. You can edit before sending.'
             : isDeploying ? 'Writing to Home Assistant and reloading…'
             : isTouch ? 'Type / to edit an existing automation or script'
             : 'Press Enter to send · Shift+Enter for new line · / to edit existing'}
         </p>
+        {canChooseEngine && (
+          <div className={styles.engines} role="radiogroup" aria-label="Speech recognition">
+            <span>Speech:</span>
+            {SPEECH_ENGINES.map(({ id, label, title }) => (
+              <button
+                key={id}
+                type="button"
+                role="radio"
+                aria-checked={speechEngine === id}
+                className={`${styles.engine} ${speechEngine === id ? styles.engineActive : ''}`}
+                onClick={() => onChooseEngine(id)}
+                disabled={isListening}
+                title={title}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
       </form>
 
       <ConfirmModal
