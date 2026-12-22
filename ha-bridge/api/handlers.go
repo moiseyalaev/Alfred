@@ -65,6 +65,7 @@ func (h *Handler) Entities(w http.ResponseWriter, r *http.Request) {
 		areaName, deviceName, manufacturer, model := h.registryCache.Enrich(e.EntityID)
 		enriched = append(enriched, ha.EnrichedEntity{
 			Entity:       e,
+			RegistryID:   h.registryCache.RegistryID(e.EntityID),
 			AreaName:     areaName,
 			DeviceName:   deviceName,
 			Manufacturer: manufacturer,
@@ -96,6 +97,7 @@ func (h *Handler) EntityByID(w http.ResponseWriter, r *http.Request) {
 	areaName, deviceName, manufacturer, model := h.registryCache.Enrich(entity.EntityID)
 	enriched := ha.EnrichedEntity{
 		Entity:       entity,
+		RegistryID:   h.registryCache.RegistryID(entity.EntityID),
 		AreaName:     areaName,
 		DeviceName:   deviceName,
 		Manufacturer: manufacturer,
@@ -155,6 +157,20 @@ func (h *Handler) Home(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, home)
+}
+
+// Users returns the people who can sign in to Home Assistant, and who is an administrator.
+func (h *Handler) Users(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	users, err := h.client.FetchUsers()
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadGateway)
+		return
+	}
+	writeJSON(w, http.StatusOK, users)
 }
 
 func writeJSON(w http.ResponseWriter, code int, v interface{}) {

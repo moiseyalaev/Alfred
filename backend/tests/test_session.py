@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock
 import pytest
 from anthropic.types import TextBlock, ToolUseBlock
 
+from backend.tests.conftest import OWNER
 from backend import claude_client, main, session, tools
 
 PROPOSAL = {"name": "Porch", "description": "Porch light at sunset", "yaml": "alias: Porch 🌅\n"}
@@ -104,31 +105,31 @@ def propose(client, claude):
 
 
 def test_save_and_reload_after_restart():
-    sid, sess = session.get_or_create(None)
+    sid, sess = session.get_or_create(None, OWNER)
     sess["history"].append({"role": "user", "content": "hi"})
     sess["pending_automation"] = {"id": "a1", **PROPOSAL}
     session.save(sid)
 
     restart()
-    reloaded_id, reloaded = session.get_or_create(sid)
+    reloaded_id, reloaded = session.get_or_create(sid, OWNER)
     assert reloaded_id == sid
     assert reloaded is not sess
     assert reloaded == sess
 
 
 def test_unknown_session_gets_a_new_id():
-    sid, sess = session.get_or_create("never-seen")
+    sid, sess = session.get_or_create("never-seen", OWNER)
     assert sid != "never-seen"
-    assert sess == {"history": [], "pending_automation": None}
+    assert sess == {"history": [], "pending_automation": None, "user_id": OWNER}
 
 
 def test_clear_removes_saved_session_and_late_save_does_not_restore_it():
-    sid, _ = session.get_or_create(None)
+    sid, _ = session.get_or_create(None, OWNER)
     session.save(sid)
-    session.clear(sid)
+    session.clear(sid, OWNER)
     session.save(sid)  # a reply that was still streaming
     restart()
-    assert session.get(sid) is None
+    assert session.get(sid, OWNER) is None
 
 
 def test_streamed_reply_and_tool_calls_survive_restart(client, claude):
@@ -136,7 +137,7 @@ def test_streamed_reply_and_tool_calls_survive_restart(client, claude):
     before = session.sessions[sid]
 
     restart()
-    after = session.get(sid)
+    after = session.get(sid, OWNER)
     assert after == before
     assert after["pending_automation"]["yaml"] == PROPOSAL["yaml"]
     assert [m["role"] for m in after["history"]] == ["user", "assistant", "user", "assistant", "user", "assistant"]
@@ -153,7 +154,7 @@ def test_streamed_reply_and_tool_calls_survive_restart(client, claude):
     assert "alias: Edited" in context["text"]
 
     restart()
-    assert session.get(sid)["pending_automation"]["yaml"] == "alias: Edited\n"
+    assert session.get(sid, OWNER)["pending_automation"]["yaml"] == "alias: Edited\n"
 
 
 def test_failure_after_a_tool_call_keeps_the_draft_and_a_valid_history(client, claude):
@@ -167,7 +168,7 @@ def test_failure_after_a_tool_call_keeps_the_draft_and_a_valid_history(client, c
 
     [sid] = session.sessions
     restart()
-    saved = session.get(sid)
+    saved = session.get(sid, OWNER)
     assert saved["pending_automation"]["name"] == "Porch"
     assert saved["history"][3]["content"][0]["type"] == "tool_use"
     assert saved["history"][4]["content"][0]["type"] == "tool_result"
@@ -177,13 +178,13 @@ def test_tool_call_cut_off_by_token_limit_is_not_saved(client, claude):
     claude(("max_tokens", text("Here is"), tool_use("propose_automation", {})))
     sid = chat(client, "porch light at sunset")
     restart()
-    assert session.get(sid)["history"][-1]["content"] == [{"type": "text", "text": "Here is"}]
+    assert session.get(sid, OWNER)["history"][-1]["content"] == [{"type": "text", "text": "Here is"}]
 
 
 def test_restored_draft_still_needs_confirmation(client, claude, write_automation):
     sid = propose(client, claude)
     restart()
-    draft_id = session.get(sid)["pending_automation"]["id"]
+    draft_id = session.get(sid, OWNER)["pending_automation"]["id"]
     create = tool_use("create_automation", {"automation_id": draft_id}, id="toolu_2")
 
     fake = claude(("tool_use", create), ("end_turn", text("Please confirm.")))
@@ -191,16 +192,16 @@ def test_restored_draft_still_needs_confirmation(client, claude, write_automatio
     write_automation.assert_not_awaited()
     assert "not confirmed" in fake.requests[1][-1]["content"][0]["content"]
     restart()
-    assert session.get(sid)["pending_automation"]["id"] == draft_id
+    assert session.get(sid, OWNER)["pending_automation"]["id"] == draft_id
 
     claude(("tool_use", create), ("end_turn", text("Done.")))
     chat(client, session_id=sid, confirmed=True)
     write_automation.assert_awaited_once_with(draft_id, PROPOSAL["yaml"])
     restart()
-    assert session.get(sid)["pending_automation"] is None
+    assert session.get(sid, OWNER)["pending_automation"] is None
 
     # An earlier confirmation does not carry over to a later request.
-    session.get(sid)["pending_automation"] = {"id": draft_id, "kind": "automation", **PROPOSAL}
+    session.get(sid, OWNER)["pending_automation"] = {"id": draft_id, "kind": "automation", **PROPOSAL}
     session.save(sid)
     restart()
     claude(("tool_use", create), ("end_turn", text("Please confirm.")))

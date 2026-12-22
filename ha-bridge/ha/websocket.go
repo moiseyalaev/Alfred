@@ -2,6 +2,7 @@ package ha
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"strings"
@@ -12,7 +13,7 @@ import (
 
 // RegistryClient connects to HA's WebSocket API to fetch area, device,
 // and entity registry data. Registry data changes infrequently, so we
-// fetch it once on connect and re-fetch after each reconnect.
+// fetch it on connect and reconnect when Home Assistant says it changed.
 //
 // Entity states come over a separate connection; see state_stream.go.
 type RegistryClient struct {
@@ -71,18 +72,26 @@ func (rc *RegistryClient) connect() (loaded bool, err error) {
 	defer conn.Close()
 	log.Printf("registry client: authenticated")
 
+	// Subscribe first, so that a change made while the registries are read isn't missed.
+	session := &registrySession{conn: conn}
+	for _, registry := range []string{"area", "device", "entity"} {
+		if _, err := session.request("subscribe_events", registry+"_registry_updated"); err != nil {
+			return false, fmt.Errorf("subscribe: %w", err)
+		}
+	}
+
 	// Fetch all three registries sequentially.
-	areas, err := rc.fetchAreas(conn)
+	areas, err := session.fetchAreas()
 	if err != nil {
 		return false, fmt.Errorf("fetch areas: %w", err)
 	}
 
-	devices, err := rc.fetchDevices(conn)
+	devices, err := session.fetchDevices()
 	if err != nil {
 		return false, fmt.Errorf("fetch devices: %w", err)
 	}
 
-	entities, err := rc.fetchEntities(conn)
+	entities, err := session.fetchEntities()
 	if err != nil {
 		return false, fmt.Errorf("fetch entities: %w", err)
 	}
@@ -91,12 +100,51 @@ func (rc *RegistryClient) connect() (loaded bool, err error) {
 	log.Printf("registry client: registry loaded — %d areas, %d devices, %d entities",
 		len(areas), len(devices), len(entities))
 
-	// Hold the connection open; reconnect if it drops.
-	for {
-		_, _, err := conn.ReadMessage()
-		if err != nil {
+	// Hold the connection open until it drops or something is renamed or moved.
+	// Reconnecting then reads everything again.
+	for !session.changed {
+		if _, err := session.read(); err != nil {
 			return true, fmt.Errorf("connection lost: %w", err)
 		}
+	}
+	return true, errors.New("a registry changed")
+}
+
+// registrySession sends commands on one connection and notes changes that are announced in between.
+type registrySession struct {
+	conn    *websocket.Conn
+	lastID  int
+	changed bool
+}
+
+func (s *registrySession) read() (wsMessage, error) {
+	var msg wsMessage
+	err := s.conn.ReadJSON(&msg)
+	s.changed = s.changed || msg.Type == "event"
+	return msg, err
+}
+
+func (s *registrySession) request(typ, eventType string) (json.RawMessage, error) {
+	s.lastID++
+	command := map[string]any{"id": s.lastID, "type": typ}
+	if eventType != "" {
+		command["event_type"] = eventType
+	}
+	if err := s.conn.WriteJSON(command); err != nil {
+		return nil, err
+	}
+	for {
+		msg, err := s.read()
+		if err != nil {
+			return nil, err
+		}
+		if msg.Type != "result" || msg.ID != s.lastID {
+			continue
+		}
+		if !msg.Success {
+			return nil, fmt.Errorf("%s returned success=false", typ)
+		}
+		return msg.Result, nil
 	}
 }
 
@@ -155,25 +203,17 @@ func authenticate(conn *websocket.Conn, token string) error {
 }
 
 // fetchAreas sends the area registry list request and parses the response.
-func (rc *RegistryClient) fetchAreas(conn *websocket.Conn) ([]Area, error) {
-	req := map[string]interface{}{"id": 1, "type": "config/area_registry/list"}
-	if err := conn.WriteJSON(req); err != nil {
+func (s *registrySession) fetchAreas() ([]Area, error) {
+	result, err := s.request("config/area_registry/list", "")
+	if err != nil {
 		return nil, err
-	}
-
-	var msg wsMessage
-	if err := conn.ReadJSON(&msg); err != nil {
-		return nil, err
-	}
-	if !msg.Success {
-		return nil, fmt.Errorf("area_registry/list returned success=false")
 	}
 
 	var raw []struct {
 		AreaID string `json:"area_id"`
 		Name   string `json:"name"`
 	}
-	if err := json.Unmarshal(msg.Result, &raw); err != nil {
+	if err := json.Unmarshal(result, &raw); err != nil {
 		return nil, err
 	}
 
@@ -185,18 +225,10 @@ func (rc *RegistryClient) fetchAreas(conn *websocket.Conn) ([]Area, error) {
 }
 
 // fetchDevices sends the device registry list request and parses the response.
-func (rc *RegistryClient) fetchDevices(conn *websocket.Conn) ([]Device, error) {
-	req := map[string]interface{}{"id": 2, "type": "config/device_registry/list"}
-	if err := conn.WriteJSON(req); err != nil {
+func (s *registrySession) fetchDevices() ([]Device, error) {
+	result, err := s.request("config/device_registry/list", "")
+	if err != nil {
 		return nil, err
-	}
-
-	var msg wsMessage
-	if err := conn.ReadJSON(&msg); err != nil {
-		return nil, err
-	}
-	if !msg.Success {
-		return nil, fmt.Errorf("device_registry/list returned success=false")
 	}
 
 	var raw []struct {
@@ -206,7 +238,7 @@ func (rc *RegistryClient) fetchDevices(conn *websocket.Conn) ([]Device, error) {
 		Manufacturer *string `json:"manufacturer"`
 		Model        *string `json:"model"`
 	}
-	if err := json.Unmarshal(msg.Result, &raw); err != nil {
+	if err := json.Unmarshal(result, &raw); err != nil {
 		return nil, err
 	}
 
@@ -231,18 +263,10 @@ func (rc *RegistryClient) fetchDevices(conn *websocket.Conn) ([]Device, error) {
 }
 
 // fetchEntities sends the entity registry list request and parses the response.
-func (rc *RegistryClient) fetchEntities(conn *websocket.Conn) ([]EntityMeta, error) {
-	req := map[string]interface{}{"id": 3, "type": "config/entity_registry/list"}
-	if err := conn.WriteJSON(req); err != nil {
+func (s *registrySession) fetchEntities() ([]EntityMeta, error) {
+	result, err := s.request("config/entity_registry/list", "")
+	if err != nil {
 		return nil, err
-	}
-
-	var msg wsMessage
-	if err := conn.ReadJSON(&msg); err != nil {
-		return nil, err
-	}
-	if !msg.Success {
-		return nil, fmt.Errorf("entity_registry/list returned success=false")
 	}
 
 	var raw []struct {
@@ -252,7 +276,7 @@ func (rc *RegistryClient) fetchEntities(conn *websocket.Conn) ([]EntityMeta, err
 		DeviceID *string `json:"device_id"`
 		AreaID   *string `json:"area_id"`
 	}
-	if err := json.Unmarshal(msg.Result, &raw); err != nil {
+	if err := json.Unmarshal(result, &raw); err != nil {
 		return nil, err
 	}
 

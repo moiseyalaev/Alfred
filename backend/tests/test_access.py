@@ -1,8 +1,11 @@
 """Which requests get past backend/access.py."""
+from unittest.mock import AsyncMock
+
 import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
+from backend import bridge_client
 from backend.config import settings
 from backend.main import app
 
@@ -74,10 +77,13 @@ def test_pages_cannot_load_images_from_elsewhere(client):
     assert "img-src 'self' data:;" in client.get("/health").headers["Content-Security-Policy"]
 
 
-INGRESS = {"Host": "home.example:8123", "Origin": "https://home.example:8123"}  # Home Assistant's own address
+ANN = {"id": "ann-id", "name": "Ann", "username": "ann", "is_active": True, "is_admin": True}
+INGRESS = {"Host": "home.example:8123", "Origin": "https://home.example:8123",  # Home Assistant's own address
+           "X-Remote-User-Id": ANN["id"]}
 
 
 def test_only_the_trusted_peer_gets_in(monkeypatch):
+    monkeypatch.setattr(bridge_client, "get_ha_users", AsyncMock(return_value=[ANN]))
     monkeypatch.setattr(settings, "trusted_peer", "172.30.32.2")
     supervisor = TestClient(app, client=("172.30.32.2", 5000))
     assert supervisor.delete("/api/session/none", headers=INGRESS).status_code == 204
@@ -92,6 +98,7 @@ def test_only_the_trusted_peer_gets_in(monkeypatch):
     ("same-origin", 204), ("none", 204), ("same-site", 403), ("cross-site", 403),
 ])
 def test_other_websites_are_refused_behind_the_trusted_peer(monkeypatch, site, status):
+    monkeypatch.setattr(bridge_client, "get_ha_users", AsyncMock(return_value=[ANN]))
     monkeypatch.setattr(settings, "trusted_peer", "172.30.32.2")
     supervisor = TestClient(app, client=("172.30.32.2", 5000))
     assert supervisor.delete("/api/session/none", headers={**INGRESS, "Sec-Fetch-Site": site}).status_code == status

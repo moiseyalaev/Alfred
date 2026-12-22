@@ -23,7 +23,26 @@ APP = Path(__file__).resolve().parent
 BRIDGE = APP / "ha-bridge"
 DATA = Path("/data")
 INBOX = Path("/config")
-DATABASES = ("sessions.db", "versions.db")
+
+# What an import brings in: each column's SQL, as in backend/usage.py and backend/versions.py, and the
+# types it may hold. Other apps can write to the inbox, so accounts, profiles and chats stay out:
+# Home Assistant alone decides who gets in here, and what is in a profile goes to Claude.
+_TEXT, _COUNT = ("TEXT NOT NULL", (str,)), ("INTEGER NOT NULL", (int,))
+IMPORTED = {
+    "sessions.db": {
+        "usage": {
+            "at": _TEXT, "role": _TEXT, "model": _TEXT, "input": _COUNT, "cache_write": _COUNT,
+            "cache_read": _COUNT, "output": _COUNT, "cost": ("REAL", (float, int, type(None))),
+        },
+        "usage_settings": {"name": ("TEXT PRIMARY KEY", (str,)), "value": _COUNT},
+    },
+    "versions.db": {
+        "versions": {
+            "id": ("INTEGER PRIMARY KEY AUTOINCREMENT", (int,)), "kind": _TEXT, "entry_id": _TEXT,
+            "name": _TEXT, "config": _TEXT, "source": _TEXT, "created_at": _TEXT,
+        },
+    },
+}
 
 SUPERVISOR_URL = "http://supervisor"
 SUPERVISOR = "172.30.32.2"  # the same in every installation; all ingress requests come from it
@@ -64,28 +83,56 @@ def copy_in(source: Path, target: Path) -> None:
             shutil.copyfileobj(incoming, copy)
 
 
+def copy_rows(source: Path, target: Path, tables: dict[str, dict[str, tuple]]) -> None:
+    """Make a new database with only the rows of these tables, or raise ValueError or sqlite3.Error.
+
+    The source can hold more than rows: a trigger in it would run as the app later writes.
+    """
+    target.unlink(missing_ok=True)
+    old = sqlite3.connect(f"{source.as_uri()}?mode=ro", uri=True)
+    new = sqlite3.connect(target)
+    try:
+        target.chmod(0o600)
+        old.execute("PRAGMA trusted_schema = OFF")
+        if old.execute("PRAGMA quick_check").fetchone() != ("ok",):
+            raise ValueError("damaged")
+        present = {name for (name,) in old.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+        if not present & tables.keys():
+            raise ValueError("not one of this app's databases")
+        for table, columns in tables.items():
+            definition = ", ".join(f"{name} {sql}" for name, (sql, _) in columns.items())
+            new.execute(f"CREATE TABLE {table} ({definition})")
+            if table not in present:
+                continue
+            for row in old.execute(f"SELECT {', '.join(columns)} FROM {table}"):
+                if not all(type(value) in types for value, (_, types) in zip(row, columns.values(), strict=True)):
+                    raise ValueError(f"unexpected value in {table}")
+                new.execute(f"INSERT INTO {table} VALUES ({', '.join('?' * len(row))})", row)
+        new.commit()
+    finally:
+        old.close()
+        new.close()
+
+
 def import_databases() -> None:
-    """Take over databases the user copied from another computer, keeping the ones they replace."""
-    for name in DATABASES:
-        source, target, copy = INBOX / name, DATA / name, DATA / f"{name}.importing"
+    """Take over data the user copied from another computer, keeping the databases it replaces."""
+    for name, tables in IMPORTED.items():
+        source, target = INBOX / name, DATA / name
+        copy, clean = DATA / f"{name}.importing", DATA / f"{name}.clean"
         if not os.path.lexists(source):
             continue
         try:
             copy_in(source, copy)
-            db = sqlite3.connect(copy)
-            try:
-                healthy = db.execute("PRAGMA quick_check").fetchone() == ("ok",)
-            finally:
-                db.close()
-        except (OSError, sqlite3.DatabaseError):
-            healthy = False
-        if not healthy:
-            copy.unlink(missing_ok=True)
-            print(f"Did not import {name}: it is damaged or not a plain file. Copy it again and restart the app.")
+            copy_rows(copy, clean, tables)
+        except (OSError, ValueError, sqlite3.Error) as exc:
+            clean.unlink(missing_ok=True)
+            print(f"Did not import {name} ({exc}). Copy it again and restart the app.")
             continue
+        finally:
+            copy.unlink(missing_ok=True)
         if target.exists():
             target.replace(target.with_suffix(".db.before-import"))
-        copy.replace(target)
+        clean.replace(target)
         source.unlink()
         print(f"Imported {name}")
 

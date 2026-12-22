@@ -13,6 +13,7 @@ import StatusBanner from './components/StatusBanner'
 import AutomationPanel from './components/AutomationPanel'
 import HistoryPanel from './components/HistoryPanel'
 import SpendingPanel from './components/SpendingPanel'
+import ProfilePanel from './components/ProfilePanel'
 import ChatInput from './components/ChatInput'
 import styles from './App.module.css'
 
@@ -21,8 +22,10 @@ const DEFAULT_RATIO = 55   // percent for the chat pane
 const MIN_RATIO = 25
 const MAX_RATIO = 80
 
-export default function App() {
-  const chat = useChat()
+/** The app itself, for someone who is signed in. */
+export default function App({ user, onUserChange, onSignOut }) {
+  const isAdmin = user.role === 'admin'
+  const chat = useChat(user.id)
   const scrollRef = useRef(null)
   const prevMessageCount = useRef(0)
 
@@ -49,6 +52,9 @@ export default function App() {
   const closeHistory = useCallback(() => setShowHistory(false), [])
   const [showSpending, setShowSpending] = useState(false)
   const closeSpending = useCallback(() => setShowSpending(false), [])
+
+  const [showProfile, setShowProfile] = useState(false)
+  const closeProfile = useCallback(() => setShowProfile(false), [])
 
   const voice = useVoice()
 
@@ -137,7 +143,7 @@ export default function App() {
     <div className={styles.chatPane}>
       <div className={styles.chatScroll} ref={scrollRef}>
         {isEmpty ? (
-          <EmptyState onSuggestion={chat.send} />
+          <EmptyState onSuggestion={chat.send} isAdmin={isAdmin} />
         ) : (
           <div className={styles.messages}>
             {visibleMessages.map((msg, i) => (
@@ -159,7 +165,7 @@ export default function App() {
       </div>
       <ChatInput
         onSend={chat.send}
-        onLoadForEdit={chat.loadExistingForEdit}
+        onLoadForEdit={isAdmin ? chat.loadExistingForEdit : null}
         disabled={chat.isLoading || chat.isStreaming}
         isDeploying={chat.isConfirming}
         isListening={voice.isListening}
@@ -183,6 +189,8 @@ export default function App() {
         onReset={chat.reset}
         onOpenHistory={() => setShowHistory(true)}
         onOpenSpending={() => setShowSpending(true)}
+        onOpenProfile={() => setShowProfile(true)}
+        isAdmin={isAdmin}
         voiceEnabled={voice.voiceEnabled}
         onToggleVoice={() => voice.setVoiceEnabled(v => !v)}
         hasRecognition={voice.hasRecognition}
@@ -190,6 +198,9 @@ export default function App() {
 
       {showHistory && <HistoryPanel onClose={closeHistory} />}
       {showSpending && <SpendingPanel onClose={closeSpending} />}
+      {showProfile && (
+        <ProfilePanel user={user} onUserChange={onUserChange} onSignOut={onSignOut} onClose={closeProfile} />
+      )}
 
       {!registryAvailable && <StatusBanner />}
 

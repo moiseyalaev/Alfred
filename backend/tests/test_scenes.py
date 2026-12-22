@@ -13,7 +13,7 @@ ARRIVE = "name: Arrive\nentities:\n  light.desk: on\n  lock.front: unlocked\n"
 
 
 async def call(tool, session, confirmed=False, **inp):
-    return await tools.dispatch(SimpleNamespace(name=tool, input=inp, id="t"), session, confirmed)
+    return await tools.dispatch(SimpleNamespace(name=tool, input=inp, id="t"), session, confirmed, is_admin=True)
 
 
 async def propose(session, text):

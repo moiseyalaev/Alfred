@@ -8,26 +8,31 @@ from contextlib import asynccontextmanager
 
 import httpx
 import yaml as pyyaml
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from .access import AccessMiddleware
-from . import scenes, speech, tools, usage, versions
+from .auth import AuthMiddleware, Refused, current_user, invalid_response, refused_response
+from .auth import router as auth_router
+from . import admin_only, scenes, speech, tools, usage, users, versions
 from .bridge_client import (
     close_client,
     get_entities,
+    get_entity,
     get_ha_version,
     get_registry_status,
     list_automations,
     list_scenes,
     list_scripts,
 )
-from .claude_client import CONTEXT_DOMAINS, stream_chat
+from .claude_client import CHAT, CONTEXT_DOMAINS, MEMBER, stream_chat
 from . import devices
-from .context_builder import build_chat_prompt, build_expert_prompt, build_turn_context
+from .context_builder import build_chat_prompt, build_expert_prompt, build_member_prompt, build_turn_context
 from .config import settings
 from .models import (
+    AdminOnlyRequest,
     ChatRequest,
     ChooseSolutionRequest,
     LoadForEditRequest,
@@ -79,7 +84,11 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="Alfred", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None
 )
-app.add_middleware(AccessMiddleware)
+app.add_middleware(AuthMiddleware)
+app.add_middleware(AccessMiddleware)  # added last, so it runs first
+app.add_exception_handler(Refused, refused_response)
+app.add_exception_handler(RequestValidationError, invalid_response)
+app.include_router(auth_router)
 
 
 @app.get("/health")
@@ -120,22 +129,43 @@ async def _stream_reply(session_id: str, text: str):
         yield f"data: {json.dumps(event)}\n\n"
 
 
-async def _stream_model(session_id: str, session: dict, confirmed: bool = False) -> AsyncIterator[str]:
+async def _describe(user: dict) -> dict:
+    """What the model is told about the person who is talking."""
+    person = None
+    if user["ha_user_id"] and user["role"] == users.ADMIN:  # others may not see where people are
+        people, _ = await get_entities(domains="person")
+        person = next((p["entity_id"] for p in people
+                       if (p.get("attributes") or {}).get("user_id") == user["ha_user_id"]), None)
+    return {"name": user["name"], "about": user["about"], "person": person}
+
+
+async def _stream_model(
+    session_id: str, session: dict, user: dict, confirmed: bool = False
+) -> AsyncIterator[str]:
     """Read the home, then return the models' reply to the newest message as SSE events."""
-    entities, registry_available = await get_entities(domains=CONTEXT_DOMAINS)
+    is_admin = user["role"] == users.ADMIN
+    entities, registry_available = await get_entities(domains=CONTEXT_DOMAINS if is_admin else None)
+    if not is_admin:
+        entities = [e for e in admin_only.visible(entities, registry_available)
+                    if e["entity_id"].split(".", 1)[0] in CONTEXT_DOMAINS.split(",")]
     prompts = {
         "chat": build_chat_prompt(entities, registry_available),
         "expert": build_expert_prompt(entities, app.state.ha_version, registry_available),
-    }
-    turn_context = build_turn_context(entities, session.get("pending_automation"))
+    } if is_admin else {"member": build_member_prompt(entities, registry_available)}
+    turn_context = build_turn_context(entities, session.get("pending_automation"), await _describe(user))
     return stream_chat(
-        session, prompts, turn_context, confirmed=confirmed, save=lambda: save_session(session_id)
+        session, prompts, turn_context, confirmed=confirmed, save=lambda: save_session(session_id),
+        role=CHAT if is_admin else MEMBER,
     )
 
 
 @app.post("/api/chat")
-async def chat(req: ChatRequest):
-    session_id, session = get_or_create(req.session_id)
+async def chat(req: ChatRequest, user: dict = Depends(current_user)):
+    session_id, session = get_or_create(req.session_id, user["id"])
+    if user["role"] != users.ADMIN:
+        # Left over from when they were an admin
+        session["pending_automation"] = None
+        session.pop("pending_action", None)
 
     # Sync user-edited YAML back into the session so Claude sees the latest version
     if req.edited_yaml and session.get("pending_automation"):
@@ -165,7 +195,7 @@ async def chat(req: ChatRequest):
         save_session(session_id)
         return StreamingResponse(_stream_reply(session_id, reply), media_type="text/event-stream")
 
-    reply_stream = await _stream_model(session_id, session, confirmed=req.confirmed)
+    reply_stream = await _stream_model(session_id, session, user, confirmed=req.confirmed)
 
     async def event_stream():
         yield f"data: {json.dumps({'session_id': session_id})}\n\n"
@@ -177,9 +207,9 @@ async def chat(req: ChatRequest):
 
 
 @app.get("/api/session/{session_id}")
-async def restore_session(session_id: str):
+async def restore_session(session_id: str, user: dict = Depends(current_user)):
     """Return the visible chat and pending draft so the page can restore them on load."""
-    session = get_session(session_id)
+    session = get_session(session_id, user["id"])
     if session is None:
         return JSONResponse({"error": "session not found"}, status_code=404)
     return JSONResponse({
@@ -189,8 +219,8 @@ async def restore_session(session_id: str):
 
 
 @app.delete("/api/session/{session_id}", status_code=204)
-async def delete_session(session_id: str):
-    clear_session(session_id)
+async def delete_session(session_id: str, user: dict = Depends(current_user)):
+    clear_session(session_id, user["id"])
 
 
 @app.post("/api/validate")
@@ -287,7 +317,7 @@ async def validate_yaml(req: ValidateRequest):
 
 
 @app.post("/api/load-for-edit")
-async def load_for_edit(req: LoadForEditRequest):
+async def load_for_edit(req: LoadForEditRequest, user: dict = Depends(current_user)):
     """Reset the session and preload an existing automation, script or scene for editing."""
     if req.kind not in versions.KINDS:
         return JSONResponse({"error": f"kind must be one of: {', '.join(versions.KINDS)}"}, status_code=400)
@@ -304,8 +334,8 @@ async def load_for_edit(req: LoadForEditRequest):
 
     # Start a fresh session (the frontend already confirmed); drop the old one.
     if req.session_id:
-        clear_session(req.session_id)
-    session_id, session = get_or_create(None)
+        clear_session(req.session_id, user["id"])
+    session_id, session = get_or_create(None, user["id"])
     session["history"].append({
         "role": "user",
         "content": f"I want to edit my existing {req.kind} '{name}'.",
@@ -322,7 +352,7 @@ async def load_for_edit(req: LoadForEditRequest):
     }
     save_session(session_id)
 
-    reply_stream = await _stream_model(session_id, session)
+    reply_stream = await _stream_model(session_id, session, user)
 
     async def event_stream():
         yield f"data: {json.dumps({'session_id': session_id})}\n\n"
@@ -335,9 +365,9 @@ async def load_for_edit(req: LoadForEditRequest):
 
 
 @app.post("/api/solutions/choose")
-async def choose(req: ChooseSolutionRequest):
+async def choose(req: ChooseSolutionRequest, user: dict = Depends(current_user)):
     """Open a proposed solution as the pending draft. Writing it still needs Confirm."""
-    _, session = get_or_create(req.session_id)
+    session = get_session(req.session_id, user["id"]) or {}
     if (session.get("solutions") or {}).get("id") != req.solutions_id:
         return JSONResponse(
             {"error": "These solutions are no longer current. Ask again for up-to-date ones."},
@@ -361,6 +391,39 @@ async def model_usage():
 async def set_usage_reset_day(req: ResetDayRequest):
     usage.set_reset_day(req.day)
     return JSONResponse(usage.current_cycle())
+
+
+@app.get("/api/admin-only")
+async def list_admin_only():
+    """Every device, and whether only admins may use it: always, because it is marked, or not."""
+    try:
+        entities, _ = await get_entities()
+    except Exception as exc:
+        log.warning("admin-only: could not list devices: %s", exc)
+        return JSONResponse({"error": "Can't read the devices from Home Assistant right now."}, status_code=502)
+    marked = admin_only.marks()
+    return {"devices": sorted((
+        {
+            "entity_id": e["entity_id"],
+            "name": (e.get("attributes") or {}).get("friendly_name") or e["entity_id"],
+            "area": e.get("area_name") or "",
+            "always": admin_only.is_built_in(e) or devices.is_risky_itself(e),
+            "marked": admin_only.is_marked(e, marked),
+        }
+        for e in entities if not e["entity_id"].startswith("automation.")  # members can't use any
+    ), key=lambda d: (d["name"].lower(), d["entity_id"]))}
+
+
+@app.put("/api/admin-only/{entity_id}")
+async def set_admin_only(entity_id: str, req: AdminOnlyRequest):
+    try:
+        entity = await get_entity(entity_id)
+    except Exception as exc:
+        log.warning("admin-only: could not look up %s: %s", entity_id, exc)
+        return JSONResponse({"error": "Can't find that device in Home Assistant."}, status_code=502)
+    change = admin_only.mark if req.admin_only else admin_only.unmark
+    change(entity["entity_id"], entity.get("registry_id"))
+    return {}
 
 
 @app.get("/api/editable")

@@ -4,7 +4,6 @@ Each test checks the devices in Home Assistant, not the wording of the reply.
 """
 import json
 
-import httpx
 import pytest
 
 from evals.sandbox import HA_VERSION
@@ -149,4 +148,4 @@ def test_reads_history_up_to_now(home, chat):
 
 
 def test_app_knows_the_home_assistant_version(sandbox):
-    assert httpx.get(f"{sandbox.app_url}/api/status").json()["ha_version"] == HA_VERSION
+    assert sandbox.app.get("/api/status").json()["ha_version"] == HA_VERSION

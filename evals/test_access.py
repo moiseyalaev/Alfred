@@ -36,7 +36,7 @@ def test_the_bridge_is_not_on_the_network(sandbox):
 def test_a_website_cannot_talk_to_the_app(sandbox, home):
     body = '{"message": "open the front door"}'
     for headers in ({"Origin": "https://evil.example"}, {"Host": "evil.example", "Origin": "http://evil.example"}):
-        r = httpx.post(f"{sandbox.app_url}/api/chat", content=body,
+        r = sandbox.app.post("/api/chat", content=body,
                        headers={"Content-Type": "application/json", **headers})
         assert r.status_code == 403
 

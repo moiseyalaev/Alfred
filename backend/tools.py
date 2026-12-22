@@ -9,6 +9,7 @@ import uuid
 import httpx
 import yaml
 
+from . import admin_only
 from . import bridge_client as bridge
 from . import devices
 from . import scenes
@@ -493,6 +494,9 @@ _CHAT_TOOL_NAMES = {
 }
 CHAT_TOOLS = [t for t in TOOLS if t["name"] in _CHAT_TOOL_NAMES] + [HAND_OFF]
 EXPERT_TOOLS = TOOLS
+# For people who aren't admins. Leave out whatever shows YAML: it can hold alarm codes.
+_MEMBER_TOOL_NAMES = {"control_device", "get_entity_details", "find_entities", "get_history", "get_activity"}
+MEMBER_TOOLS = [t for t in TOOLS if t["name"] in _MEMBER_TOOL_NAMES]
 
 MAX_FOUND = 40  # keeps one lookup cheap in a home with hundreds of sensors
 
@@ -500,9 +504,17 @@ MAX_FOUND = 40  # keeps one lookup cheap in a home with hundreds of sensors
 DRAFT_TOOLS = {"propose_automation", "propose_script", "propose_scene", "choose_solution"}
 
 
-async def dispatch(block, session: dict, confirmed: bool) -> str:
+async def dispatch(block, session: dict, confirmed: bool, *, is_admin: bool) -> str:
     name = block.name
     inp = block.input
+
+    if not is_admin and name in ("get_entity_details", "get_history", "get_activity"):
+        try:
+            known = {e["entity_id"] for e in admin_only.visible(*await bridge.get_entities())}
+        except Exception as e:
+            return f"Error looking up entities: {e}"
+        if not {*(inp.get("entity_ids") or []), inp.get("entity_id")} <= known | {None}:
+            return "That doesn't exist, or only an admin of this app may see it. Tell the user so."
 
     if name == "get_entity_details":
         try:
@@ -513,13 +525,17 @@ async def dispatch(block, session: dict, confirmed: bool) -> str:
 
     if name == "find_entities":
         try:
-            entities, _ = await bridge.get_entities(domains=inp.get("domain"))
+            if is_admin:
+                entities, _ = await bridge.get_entities(domains=inp.get("domain"))
+            else:
+                entities = [e for e in admin_only.visible(*await bridge.get_entities())
+                            if not inp.get("domain") or e["entity_id"].startswith(f"{inp['domain']}.")]
         except Exception as e:
             return f"Error searching entities: {e}"
         return json.dumps(_find_entities(entities, inp.get("query") or ""))
 
     if name == "control_device":
-        return await devices.control(inp, session)
+        return await devices.control(inp, session, is_admin=is_admin)
 
     if name in ("propose_automation", "propose_script", "propose_scene"):
         return await _propose(name.removeprefix("propose_"), inp, session)
@@ -590,6 +606,8 @@ async def dispatch(block, session: dict, confirmed: bool) -> str:
             entries = await bridge.get_logbook(inp["entity_ids"][:4], hours)
         except Exception as e:
             return f"Error fetching activity: {e}"
+        if not is_admin:  # what set it off could be someone coming home, or a camera
+            entries = [{k: v for k, v in e.items() if not k.startswith("context_")} for e in entries]
         return json.dumps({"window_hours": hours, **summarize_activity(entries)})
 
     if name == "test_automation":

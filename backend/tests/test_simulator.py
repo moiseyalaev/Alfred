@@ -118,7 +118,7 @@ async def test_tool_tests_the_draft_with_live_states_and_resolved_ids(monkeypatc
     session = {"pending_automation": {"yaml": json.dumps(draft), "kind": "automation"}}
     scenarios = [{"name": "s", "steps": [], "expect": []}]
     block = SimpleNamespace(name="test_automation", input={"title": "Draft", "scenarios": scenarios})
-    await tools.dispatch(block, session, confirmed=False)
+    await tools.dispatch(block, session, confirmed=False, is_admin=True)
 
     config, sent, kind, states, entity_ids, home = run.await_args.args
     assert (config, sent, kind) == (draft, scenarios, "automation")

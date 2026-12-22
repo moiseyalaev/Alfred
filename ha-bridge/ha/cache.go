@@ -206,6 +206,7 @@ type EntityMeta struct {
 // EnrichedEntity combines Entity state data with registry metadata.
 type EnrichedEntity struct {
 	Entity
+	RegistryID   string `json:"registry_id,omitempty"` // stays the same when the entity is renamed
 	AreaName     string `json:"area_name,omitempty"`
 	DeviceName   string `json:"device_name,omitempty"`
 	Manufacturer string `json:"manufacturer,omitempty"`
@@ -266,6 +267,13 @@ func (rc *RegistryCache) IsReady() bool {
 	rc.mu.RLock()
 	defer rc.mu.RUnlock()
 	return rc.ready
+}
+
+// RegistryID returns the id an entity keeps when it is renamed, or "" if it has none.
+func (rc *RegistryCache) RegistryID(entityID string) string {
+	rc.mu.RLock()
+	defer rc.mu.RUnlock()
+	return rc.entities[entityID].RegistryID
 }
 
 // Enrich returns area name, device name, manufacturer, and model for an entity.

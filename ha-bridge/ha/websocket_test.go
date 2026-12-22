@@ -1,6 +1,7 @@
 package ha
 
 import (
+	"fmt"
 	"testing"
 	"time"
 )
@@ -31,10 +32,7 @@ func TestRegistry_retryWaitStartsOverAfterLoading(t *testing.T) {
 	}
 
 	conn := next()
-	for id, typ := range []string{"area", "device", "entity"} {
-		conn.expect(id+1, "config/"+typ+"_registry/list")
-		conn.send(`{"type":"result","success":true,"result":[]}`)
-	}
+	conn.sendRegistries("[]")
 	eventually(t, "registry available", cache.IsReady)
 
 	conn.ws.Close()
@@ -42,5 +40,58 @@ func TestRegistry_retryWaitStartsOverAfterLoading(t *testing.T) {
 	next()
 	if waited := time.Since(dropped); waited > time.Second {
 		t.Errorf("reconnected after %s, want about %s", waited, rc.minBackoff)
+	}
+}
+
+// sendRegistries answers what the registry client asks on every connection.
+func (fc *fakeConn) sendRegistries(entities string) {
+	fc.t.Helper()
+	for id, ask := range []string{"subscribe_events", "subscribe_events", "subscribe_events",
+		"config/area_registry/list", "config/device_registry/list", "config/entity_registry/list"} {
+		fc.expect(id+1, ask)
+		result := "[]"
+		if ask == "config/entity_registry/list" {
+			result = entities
+		}
+		fc.send(fmt.Sprintf(`{"id":%d,"type":"result","success":true,"result":%s}`, id+1, result))
+	}
+}
+
+func TestRegistry_readsAgainAfterAChange(t *testing.T) {
+	const changed = `{"id":3,"type":"event","event":{"event_type":"entity_registry_updated"}}`
+	f := newFakeHA(t)
+	cache := NewRegistryCache()
+	rc := NewRegistryClient(f.URL, "token", cache)
+	rc.minBackoff = 10 * time.Millisecond
+	go rc.Run()
+
+	next := func() *fakeConn {
+		t.Helper()
+		select {
+		case conn := <-f.conns:
+			t.Cleanup(func() { conn.ws.Close() })
+			return conn
+		case <-time.After(5 * time.Second):
+			t.Fatal("client did not connect")
+			return nil
+		}
+	}
+	hasID := func(entityID string) func() bool {
+		return func() bool { return cache.RegistryID(entityID) == "abc" }
+	}
+
+	conn := next()
+	conn.sendRegistries(`[{"id":"abc","entity_id":"switch.first"}]`)
+	eventually(t, "the first name", hasID("switch.first"))
+	conn.send(changed)
+
+	conn = next()
+	conn.send(changed) // announced while the registries are still being read
+	conn.sendRegistries(`[{"id":"abc","entity_id":"switch.second"}]`)
+
+	next().sendRegistries(`[{"id":"abc","entity_id":"switch.third"}]`)
+	eventually(t, "the last name", hasID("switch.third"))
+	if hasID("switch.first")() {
+		t.Error("the old name still has a registry id")
 	}
 }

@@ -1,6 +1,6 @@
 name: Alfred
 # Releases the app: on main, CI publishes the image under this number and Home Assistant offers the update
-version: "1.0.1"
+version: "1.1.0"
 slug: automation_assistant # the old name; a new slug would be a different app, without the data of this one
 description: Control devices, and build and fix automations, by chatting with Claude
 url: https://github.com/moiseyalaev/HomeAssistant-Automation-Assistant
@@ -9,7 +9,7 @@ arch:
   - aarch64
 
 # Home Assistant's sidebar is the only way in, and Home Assistant does the login.
-# Don't add `ports`: the app itself has no login.
+# Don't add `ports`: here the app's own login is off, and it believes what the Supervisor says.
 ingress: true
 panel_admin: true # only Home Assistant administrators
 panel_icon: mdi:robot-happy-outline

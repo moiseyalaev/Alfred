@@ -11,6 +11,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -64,6 +65,11 @@ SENSORS = {
 SERVICE_FOR = {
     "on": "turn_on", "off": "turn_off", "locked": "lock", "closed": "close_cover",
 }
+
+
+# For signing in to the app
+USERNAME = "sandbox"
+PASSWORD = "sandbox-password"
 
 
 def wait_until(check, timeout: float, what: str, interval: float = 0.2):
@@ -167,6 +173,8 @@ class Sandbox:
             **self._backend_env,
         })
         self._wait_http(f"{self.app_url}/health", 30)
+        self.ha_user_id = self._websocket(token, [{"type": "auth/current_user"}])[0]["id"]
+        self.app = self._create_account()
 
     def _onboard(self) -> str:
         """Create the owner account and return an access token for it."""
@@ -184,6 +192,16 @@ class Sandbox:
         return self._websocket(r.json()["access_token"], [{
             "type": "auth/long_lived_access_token", "client_name": "sandbox", "lifespan": 1,
         }])[0]
+
+    def _create_account(self) -> httpx.Client:
+        """Set the app up as a new user does, and return a client signed in as its first admin."""
+        app = httpx.Client(base_url=self.app_url, timeout=30)
+        assert app.get("/api/auth/status").json()["needs_setup"]
+        code = re.search(r"in the app: (\w+)", (self.dir / "backend.log").read_text())[1]
+        app.post("/api/auth/setup", json={
+            "code": code, "username": USERNAME, "name": "Sandbox", "password": PASSWORD,
+        }).raise_for_status()
+        return app
 
     def _websocket(self, token: str, commands: list[dict]) -> list:
         results = []
@@ -226,6 +244,18 @@ class Sandbox:
     def set_sensor(self, entity_id: str, value: str) -> None:
         attributes = self.state(entity_id)["attributes"]
         self.ha.post(f"/api/states/{entity_id}", json={"state": value, "attributes": attributes}).raise_for_status()
+
+    def rename(self, entity_id: str, new_id: str) -> None:
+        """Give an entity another id, and wait until the bridge knows."""
+        token = self.ha.headers["Authorization"].removeprefix("Bearer ")
+        self._websocket(token, [
+            {"type": "config/entity_registry/update", "entity_id": entity_id, "new_entity_id": new_id}])
+
+        def known():
+            r = self.bridge.get(f"/entities/{new_id}")
+            return r.status_code == 200 and r.json().get("registry_id")
+
+        wait_until(known, 10, f"{new_id} to reach the bridge")
 
     def automations(self) -> dict[str, dict]:
         """Every automation's full config, by id."""
@@ -274,7 +304,7 @@ def main() -> None:
     args = parser.parse_args()
     print("Starting a virtual home (the first time takes a few minutes)...", flush=True)
     with Sandbox(app_port=args.port) as sandbox:
-        print(f"Ready: {sandbox.app_url}\nLogs: {sandbox.dir}\nCtrl+C stops it and throws it away.", flush=True)
+        print(f"Ready: {sandbox.app_url}\nSign in as {USERNAME} with {PASSWORD}\nLogs: {sandbox.dir}\nCtrl+C stops it and throws it away.", flush=True)
         try:
             while True:
                 time.sleep(3600)
