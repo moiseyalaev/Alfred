@@ -40,7 +40,7 @@ Running services individually:
 HA_URL=... HA_TOKEN=... ./ha-bridge/bin/ha-bridge
 
 # Python backend
-ANTHROPIC_API_KEY=... BRIDGE_URL=http://localhost:8080 \
+ANTHROPIC_API_KEY=... HA_TOKEN=... BRIDGE_URL=http://localhost:8080 \
   .venv/bin/uvicorn backend.main:app --host 0.0.0.0 --port 8000 --reload
 
 # Frontend dev server (proxies /api/* to :8000)
@@ -90,6 +90,8 @@ Home Assistant (:8123)
 **Prompt caching:** `build_chat_prompt` and `build_expert_prompt` must return the same text for every message. Anything that changes (states, the draft, the time) belongs in `build_turn_context`, which goes into the newest user message and is never saved. Thinking blocks are replayed only within one reply and to the same model.
 
 **Confirm/deploy:** Browser sends `confirmed: true` → backend enforces gate in `tools.py` → `create_automation` tool calls `versions.deploy`, which saves the current HA version, then calls `bridge_client.write_automation` → Go bridge parses YAML, POSTs config to HA, triggers reload.
+
+**Bridge access:** the bridge skips every confirm step, so it listens on loopback and requires a key derived from `HA_TOKEN` on everything but `/health`. `api/auth.go` and `bridge_client.bridge_key` must stay in step.
 
 **Simulated test runs:** `backend/simulator.py::run(config, scenarios, ...)` starts `simulator/run_scenarios.py` in `.venv-sim` as a separate process and returns one result per scenario. It needs no bridge or HA, so tests and scripts can call it directly. The runner is a pytest file because HA's test harness is a pytest plugin. `run_with_live_home` adds the real home's states and location, read-only. Its tests skip when the simulator isn't installed.
 
@@ -149,7 +151,8 @@ Sessions are dicts in `backend/session.py`, cached in memory and written through
 | `CHAT_MODEL` | backend | Model that answers first, default `claude-haiku-5-5` |
 | `EXPERT_MODEL` | backend | Model that builds and debugs, default `claude-opus-5-6` |
 | `HA_URL` | Go bridge | e.g. `http://homeassistant.local:8123` |
-| `HA_TOKEN` | Go bridge | Long-lived HA access token |
+| `HA_TOKEN` | Go bridge, backend | Long-lived HA access token; the backend only derives the bridge's key from it |
+| `BRIDGE_HOST` | Go bridge | Listen address, default `127.0.0.1` |
 | `BRIDGE_URL` | backend | Go bridge address, default `http://localhost:8080`; `docker-compose.yml` overrides it with `http://ha-bridge:8080` |
 | `SESSION_DB_PATH` | backend | SQLite file for saved sessions, default `data/sessions.db` |
 | `VERSION_DB_PATH` | backend | SQLite file for version history, default `data/versions.db` |
