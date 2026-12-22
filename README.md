@@ -155,6 +155,13 @@ The checks look at what happened in Home Assistant, not at the wording of a repl
 
 CI runs the free checks on every pull request. The live ones run only when started by hand: Actions, "Live evals", "Run workflow". They need an `ANTHROPIC_API_KEY` repository secret.
 
+A live run ends with the tokens and dollars each model used. To compare models or spend less, choose the model or only some cases:
+
+```bash
+just evals --model claude-haiku-5-5
+just evals -k test_control
+```
+
 ## Configuration
 
 | Variable | Used by | Description |

@@ -9,40 +9,44 @@ import httpx
 import pytest
 
 from evals.fake_claude import FakeClaude
+from evals.live_claude import LiveClaude
 from evals.sandbox import DEVICES, Sandbox, wait_until
 
 
 def pytest_addoption(parser):
     parser.addoption("--live", action="store_true", help="use the real Claude model (needs ANTHROPIC_API_KEY)")
+    parser.addoption("--model", help="with --live: send every request to this model instead of the app's own choice")
 
 
 def pytest_configure(config):
     config.addinivalue_line("markers", "scripted(*turns): the model's replies when not run with --live")
 
 
-@pytest.fixture(scope="session")
-def live(request) -> bool:
-    return request.config.getoption("--live")
+def pytest_terminal_summary(terminalreporter, config):
+    if live := getattr(config, "live_claude", None):
+        terminalreporter.section("model usage")
+        for line in live.summary():
+            terminalreporter.line(line)
 
 
 @pytest.fixture(scope="session")
-def claude(live):
-    if live:
-        yield None
-        return
-    fake = FakeClaude()
-    yield fake
-    fake.close()
+def claude(request):
+    """What the app talks to instead of the Claude API: scripted replies, or a pass-through with --live."""
+    if not request.config.getoption("--live"):
+        server = FakeClaude()
+    elif os.environ.get("ANTHROPIC_API_KEY"):
+        server = request.config.live_claude = LiveClaude(request.config.getoption("--model"))
+    else:
+        pytest.exit("--live needs ANTHROPIC_API_KEY", returncode=2)
+    yield server
+    server.close()
 
 
 @pytest.fixture(scope="session")
 def sandbox(claude):
-    if claude:
-        env = {"ANTHROPIC_API_KEY": "fake", "ANTHROPIC_BASE_URL": claude.url}
-    elif os.environ.get("ANTHROPIC_API_KEY"):
-        env = {}
-    else:
-        pytest.exit("--live needs ANTHROPIC_API_KEY", returncode=2)
+    env = {"ANTHROPIC_BASE_URL": claude.url}
+    if isinstance(claude, FakeClaude):
+        env["ANTHROPIC_API_KEY"] = "fake"
     with Sandbox(backend_env=env) as running:
         yield running
 
@@ -150,12 +154,13 @@ def home(sandbox) -> Home:
 
 @pytest.fixture
 def chat(request, sandbox, home, claude) -> Chat:
-    if claude:
+    scripted = isinstance(claude, FakeClaude)
+    if scripted:
         claude.script = list(request.node.get_closest_marker("scripted").args)
         claude.errors = []
     talk = Chat(sandbox)
     yield talk
     talk.print_transcript()
-    if claude:
+    if scripted:
         assert not claude.errors
         assert not claude.script, f"the app never asked for {len(claude.script)} of the scripted replies"
