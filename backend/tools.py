@@ -9,6 +9,7 @@ import uuid
 import yaml
 
 from . import bridge_client as bridge
+from . import versions
 from .history import summarize
 
 log = logging.getLogger(__name__)
@@ -151,6 +152,37 @@ TOOLS = [
         },
     },
     {
+        "name": "list_versions",
+        "description": (
+            "List the saved versions of an existing automation or script, newest first: when "
+            "each was saved, where the change came from (this app, a restore, or an edit in "
+            "Home Assistant) and how many lines changed. Read-only."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "kind": {"type": "string", "enum": ["automation", "script"]},
+                "id": {"type": "string", "description": "The id from list_existing"},
+            },
+            "required": ["kind", "id"],
+        },
+    },
+    {
+        "name": "read_version",
+        "description": (
+            "Read the full YAML of one saved version. Read-only. To put it back, pass that "
+            "YAML to propose_automation or propose_script with existing_id set, so the user "
+            "can confirm it."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "version_id": {"type": "integer", "description": "The version_id from list_versions"},
+            },
+            "required": ["version_id"],
+        },
+    },
+    {
         "name": "resolve_ids",
         "description": (
             "Turn the opaque ids found in automation YAML (the `entity_id` and `device_id` "
@@ -232,6 +264,27 @@ async def dispatch(block, session: dict, confirmed: bool) -> str:
             return f"Could not read {inp['kind']} '{inp['id']}': {e}"
         return yaml.safe_dump(config, sort_keys=False)
 
+    if name == "list_versions":
+        try:
+            current = await versions.capture(inp["kind"], inp["id"])
+        except Exception as e:
+            return f"Could not check {inp['kind']} '{inp['id']}' in Home Assistant: {e}"
+        saved = versions.list_versions(inp["kind"], inp["id"])
+        return json.dumps({
+            "exists_now": current is not None,
+            "versions": [
+                {"version_id": v["id"], "saved_at": v["created_at"], "source": v["source"],
+                 "name": v["name"], "lines_added": v["added"], "lines_removed": v["removed"]}
+                for v in saved
+            ],
+        })
+
+    if name == "read_version":
+        version = versions.get(inp["version_id"])
+        if version is None:
+            return f"There is no version {inp['version_id']}. Call list_versions to get valid ids."
+        return versions.to_yaml(version["config"])
+
     if name == "resolve_ids":
         resolved = {}
         for opaque_id in inp["ids"]:
@@ -274,7 +327,7 @@ async def dispatch(block, session: dict, confirmed: bool) -> str:
             return f"Automation ID mismatch. Expected {pending['id']}."
         log.info("create_automation: writing id=%s name=%r", pending["id"], pending["name"])
         try:
-            await bridge.write_automation(pending["id"], pending["yaml"])
+            await versions.deploy("automation", pending["id"], pending["yaml"])
             session["pending_automation"] = None
             log.info("create_automation: success")
             return f"Automation '{pending['name']}' successfully written to Home Assistant."
@@ -295,7 +348,7 @@ async def dispatch(block, session: dict, confirmed: bool) -> str:
             return f"Script ID mismatch. Expected {pending['id']}."
         log.info("create_script: writing id=%s name=%r", pending["id"], pending["name"])
         try:
-            await bridge.write_script(pending["id"], pending["yaml"])
+            await versions.deploy("script", pending["id"], pending["yaml"])
             session["pending_automation"] = None
             return f"Script '{pending['name']}' successfully written to Home Assistant."
         except Exception as e:

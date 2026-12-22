@@ -16,6 +16,10 @@ class ValidateRequest(BaseModel):
     yaml: str
 
 
+class RestoreVersionRequest(BaseModel):
+    version_id: int
+
+
 class LoadForEditRequest(BaseModel):
     id: str
     kind: str  # "automation" | "script"
