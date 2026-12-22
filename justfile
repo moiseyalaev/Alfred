@@ -93,3 +93,18 @@ run: build
     echo "▶  Starting backend     → http://localhost:8000"
     ANTHROPIC_API_KEY="$ANTHROPIC_API_KEY" BRIDGE_URL="http://localhost:8080" \
         .venv/bin/uvicorn backend.main:app --host 0.0.0.0 --port 8000
+
+# Run every test, including the whole app on a virtual home. Free: Claude's replies are scripted
+test:
+    .venv/bin/python -m pytest backend/tests -q
+    cd ha-bridge && go vet ./... && go test ./... && go build -o bin/ha-bridge .
+    .venv/bin/python -m pytest evals -q
+
+# Try the app by hand on a virtual home at http://localhost:8000. Never touches your real one
+sandbox: build
+    .venv/bin/python -m evals.sandbox
+
+# Run the virtual home checks with the real Claude model. Costs money
+evals *args:
+    cd ha-bridge && go build -o bin/ha-bridge .
+    .venv/bin/python -m pytest evals --live -rA {{args}}

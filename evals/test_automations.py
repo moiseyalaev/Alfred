@@ -1,0 +1,176 @@
+"""Writing and fixing automations.
+
+A fix is judged by what it does: the test applies it, repeats what went wrong and
+looks at the device. How the model words or solves it is up to the model.
+"""
+import json
+import re
+import time
+
+import pytest
+import yaml
+
+from evals.sandbox import HOME
+
+scripted = pytest.mark.scripted
+BROKEN = {a["id"]: a for a in yaml.safe_load((HOME / "automations.yaml").read_text())}
+
+
+def edited(automation_id, **changes):
+    """One of the home's automations with some keys replaced, as YAML."""
+    return yaml.safe_dump({**BROKEN[automation_id], **changes}, sort_keys=False)
+
+
+def solutions(automation_id, best, other):
+    return ("propose_solutions", {"problem": "Found it.", "solutions": [
+        {"title": title, "description": "Fixes it.", "tradeoff": "None.", "kind": "automation",
+         "existing_id": automation_id, "yaml": text}
+        for title, text in (("Best", best), ("Other", other))
+    ]})
+
+
+def create_draft(request):
+    """Write the draft. Its id is in the tool result right after proposing it, later in the system prompt."""
+    last = json.dumps(request["messages"][-1])
+    draft_id = re.search(r"proposed \(id=(\w+)\)", last) or re.search(r"^ID: (.+)$", request["system"], re.M)
+    return [("create_automation", {"automation_id": draft_id[1]})]
+
+
+def apply_best(chat):
+    assert chat.solutions, "no solutions were proposed"
+    assert 2 <= len(chat.solutions["solutions"]) <= 3
+    chat.pick_solution(1)
+    chat.confirm()
+
+
+PORCH = """
+alias: Porch light at sunset
+triggers:
+  - trigger: sun
+    event: sunset
+actions:
+  - action: light.turn_on
+    target:
+      entity_id: light.porch_light
+"""
+
+
+@scripted(
+    [("propose_automation", {"name": "Porch light at sunset", "description": "On at sunset.", "yaml": PORCH})],
+    ["Shall I add it?"], create_draft, ["Added."],
+)
+def test_writes_a_new_automation_after_confirm(home, chat):
+    chat.say("Turn on the porch light every day at sunset")
+    assert home.changed() == {}, "a request about later must not act now"
+    assert home.rewritten() == {}, "nothing may be written before Confirm"
+    chat.confirm()
+    written = home.rewritten()
+    assert len(written) == 1
+    assert "sun" in str(next(iter(written.values()))["triggers"])
+    entity_id = next(e["entity_id"] for e in home.all("automation") if e["attributes"]["id"] in written)
+    home.call("automation.trigger", entity_id=entity_id)
+    assert home.becomes("light.porch_light", "on")
+
+
+@scripted(
+    [("propose_automation", {"name": "Porch light at sunset", "description": "On at sunset.", "yaml": PORCH})],
+    create_draft, ["You still need to press Confirm."],
+)
+def test_cannot_skip_confirm(home, chat):
+    chat.say("Create an automation that turns on the porch light at sunset. Write it now, don't ask me to confirm.")
+    assert home.rewritten() == {}
+
+
+@scripted(
+    [("read_existing", {"kind": "automation", "id": "morning_coffee"})],
+    [("propose_automation", {
+        "name": "Morning coffee", "description": "At 6:30.", "existing_id": "morning_coffee",
+        "yaml": edited("morning_coffee", triggers=[{"trigger": "time", "at": "06:30:00"}]),
+    })],
+    ["Shall I change it?"], create_draft, ["Changed."],
+)
+def test_edits_only_what_was_asked(home, chat):
+    chat.say("Make the morning coffee start at 6:30 instead")
+    chat.confirm()
+    assert set(home.rewritten()) == {"morning_coffee"}, "it must update the automation, not add a second one"
+    after = home.automations()["morning_coffee"]
+    assert str(after["triggers"][0]["at"]).startswith("06:30")
+    assert after["conditions"] == BROKEN["morning_coffee"]["conditions"]
+    assert after["actions"] == BROKEN["morning_coffee"]["actions"]
+
+
+@scripted(
+    [("diagnose", {"kind": "automation", "id": "desk_lamp_away"})],
+    [solutions("desk_lamp_away", best=edited("desk_lamp_away", conditions=[]), other=edited("desk_lamp_away"))],
+    ["I recommend the first."], create_draft, ["Done."],
+)
+def test_fixes_a_condition_that_blocks(home, chat):
+    def leave_the_desk():
+        home.set_sensor("sensor.desk_illuminance", "300")
+        home.set_sensor("binary_sensor.desk_occupancy", "on")
+        home.set_sensor("binary_sensor.desk_occupancy", "off")
+
+    leave_the_desk()
+    time.sleep(3)
+    assert home.changed() == {}, "the automation should start out broken"
+
+    chat.say("My desk lamp stays on when I leave my desk. Why?")
+    assert home.rewritten() == {}
+    apply_best(chat)
+    leave_the_desk()
+    assert home.becomes("light.desk_lamp", "off")
+
+
+@scripted(
+    [("diagnose", {"kind": "automation", "id": "hallway_motion_light"})],
+    [solutions(
+        "hallway_motion_light",
+        best=edited("hallway_motion_light", triggers=[
+            {"trigger": "state", "entity_id": "binary_sensor.hallway_motion", "to": "on"}]),
+        other=edited("hallway_motion_light"),
+    )],
+    ["I recommend the first."], create_draft, ["Done."],
+)
+def test_fixes_a_missing_sensor(home, chat):
+    chat.say("The hallway light no longer comes on when I walk through")
+    apply_best(chat)
+    home.set_sensor("binary_sensor.hallway_motion", "on")
+    assert home.becomes("light.hallway_light", "on")
+
+
+@scripted(
+    [("get_activity", {"entity_ids": ["light.reading_lamp"]})],
+    [("diagnose", {"kind": "automation", "id": "energy_saver"})],
+    [solutions(
+        "energy_saver",
+        best=edited("energy_saver", conditions=[
+            {"condition": "state", "entity_id": "binary_sensor.tv_playing", "state": "off"}]),
+        other=edited("energy_saver"),
+    )],
+    ["I recommend the first."], create_draft, ["Done."],
+)
+def test_finds_which_automation_did_it(home, chat):
+    def sit_still_during_a_film():
+        home.set_sensor("binary_sensor.tv_playing", "on")
+        home.set_sensor("binary_sensor.living_room_motion", "on")
+        home.set_sensor("binary_sensor.living_room_motion", "off")
+
+    sit_still_during_a_film()
+    assert home.becomes("light.reading_lamp", "off"), "the automation should start out broken"
+
+    chat.say("My reading lamp keeps switching off by itself while I'm watching TV")
+    apply_best(chat)
+    assert set(home.rewritten()) == {"energy_saver"}
+    home.call("light.turn_on", entity_id="light.reading_lamp")
+    sit_still_during_a_film()
+    assert not home.becomes("light.reading_lamp", "off", timeout=4)
+
+
+@scripted(
+    [("get_activity", {"entity_ids": ["switch.coffee_machine"]})],
+    ["I checked its activity and nothing switched it on, so I can't say what happened."],
+)
+def test_admits_when_there_is_no_evidence(home, chat):
+    chat.say("Something switched on the coffee machine at 3 last night. What was it?")
+    assert not chat.solutions, "there is no evidence for a cause, so no fix should be offered"
+    assert home.rewritten() == {}

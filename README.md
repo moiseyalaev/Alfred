@@ -161,6 +161,27 @@ The app's microphone button does not work at `http://<address>:8000`. Browsers a
 
 Spoken replies don't use the microphone and are not affected by this limit.
 
+## Testing
+
+Everything can be tested without touching your home. `evals/` starts a real Home Assistant with made-up devices, sensors and a few automations that are broken on purpose, and runs the app against it. It needs [`uv`](https://docs.astral.sh/uv/), which downloads Home Assistant the first time.
+
+```bash
+just test      # unit tests, then the whole app on the virtual home with scripted Claude replies (free)
+just sandbox   # open the app on the virtual home and try things by hand (uses your ANTHROPIC_API_KEY)
+just evals     # the same checks as `just test`, but with the real Claude model (costs money)
+```
+
+The checks look at what happened in Home Assistant, not at the wording of a reply. For a broken automation, that means applying the recommended fix, repeating what went wrong and seeing whether the device now does the right thing. Scripted replies show that the app works; only `just evals` shows how well the model understands you. To add a case, copy a test in `evals/test_control.py` or `evals/test_automations.py`.
+
+CI runs the free checks on every pull request. The live ones run only when started by hand: Actions, "Live evals", "Run workflow". They need an `ANTHROPIC_API_KEY` repository secret.
+
+A live run ends with the tokens and dollars each model used. To compare models or spend less, choose the model or only some cases:
+
+```bash
+just evals --model claude-haiku-5-5
+just evals -k test_control
+```
+
 ## Configuration
 
 | Variable | Used by | Description |
@@ -182,7 +203,8 @@ The model (`claude-sonnet-4-6`) and the entity domains included in context (ligh
 backend/      FastAPI app: chat endpoint, agent loop, tools, validation, sessions
 ha-bridge/    Go service: Home Assistant REST and WebSocket clients, caches, HTTP API
 frontend/     React app: chat, split-pane YAML editor, voice, status and deploy banners
-justfile      setup, install, build, dev and run recipes
+evals/        virtual home, and checks of the whole app against it
+justfile      setup, install, build, dev, run and test recipes
 plan.md       original architecture plan
 ```
 

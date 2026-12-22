@@ -1,0 +1,35 @@
+name: Live evals
+
+# Runs the checks in evals/ with the real Claude model. Each run costs money, so it only
+# starts by hand: Actions tab, "Live evals", "Run workflow", then pick the branch.
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: Model for every request, e.g. claude-haiku-5-5. Empty uses the app's own choice
+      only:
+        description: Run only some cases, e.g. test_control or "lamp or lock". Empty runs all
+
+permissions:
+  contents: read
+
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/sandbox-setup
+      - name: Run with the real model
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          MODEL: ${{ inputs.model }}
+          ONLY: ${{ inputs.only }}
+        run: |
+          set -o pipefail
+          python -m pytest evals --live --tb=short -rA --show-capture=stdout -p no:warnings \
+            ${MODEL:+--model "$MODEL"} ${ONLY:+-k "$ONLY"} | tee results.txt
+      - name: Show the results on the run page
+        if: always()
+        run: |
+          { echo '```'; grep -E '^(PASSED|FAILED|ERROR) |^claude-.*: |^=+ .*(passed|failed)' results.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"

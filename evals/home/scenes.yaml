@@ -1,0 +1,7 @@
+- id: movie_time
+  name: Movie Time
+  entities:
+    light.living_room_ceiling: "off"
+    light.reading_lamp:
+      state: "on"
+      brightness: 50
