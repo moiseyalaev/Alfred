@@ -3,6 +3,9 @@
 A script is a list of model turns. A turn is a list of blocks: text, or a (tool, input)
 pair. A turn may also be a function that gets the request and returns the blocks, for
 input that is only known while running, such as the id of a new draft.
+
+Scripts leave out the hand-off between models: when the next turn uses a tool that only
+the expert has, the fake first calls hand_off, as the chat model should.
 """
 from __future__ import annotations
 
@@ -44,8 +47,14 @@ class FakeClaude:
             def do_POST(self):
                 request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 try:
-                    turn = fake.script.pop(0)
+                    turn = fake.script[0]
                     blocks = turn(request) if callable(turn) else turn
+                    offered = {t["name"] for t in request["tools"]}
+                    needed = {b[0] for b in blocks if not isinstance(b, str)}
+                    if "hand_off" in offered and not needed <= offered:
+                        blocks = [("hand_off", {"brief": "Needs the expert."})]
+                    else:
+                        fake.script.pop(0)
                 except Exception as exc:
                     # 400, because the SDK would quietly retry a server error or a dropped connection
                     fake.errors.append(f"no scripted reply for this request: {exc!r}")

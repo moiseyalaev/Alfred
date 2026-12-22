@@ -1,18 +1,19 @@
 import asyncio
 import json
 import logging
+from collections.abc import AsyncIterator
 from pathlib import Path
 
 from contextlib import asynccontextmanager
 
 import httpx
 import yaml as pyyaml
-from fastapi import FastAPI
+from fastapi import FastAPI, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import tools, versions
+from . import tools, usage, versions
 from .bridge_client import (
     close_client,
     get_automation_config,
@@ -25,7 +26,7 @@ from .bridge_client import (
 )
 from .claude_client import CONTEXT_DOMAINS, stream_chat
 from . import devices
-from .context_builder import build_system_prompt
+from .context_builder import build_chat_prompt, build_expert_prompt, build_turn_context
 from .config import settings
 from .models import (
     ChatRequest,
@@ -101,6 +102,19 @@ async def _stream_reply(session_id: str, text: str):
         yield f"data: {json.dumps(event)}\n\n"
 
 
+async def _stream_model(session_id: str, session: dict, confirmed: bool = False) -> AsyncIterator[str]:
+    """Read the home, then return the models' reply to the newest message as SSE events."""
+    entities, registry_available = await get_entities(domains=CONTEXT_DOMAINS)
+    prompts = {
+        "chat": build_chat_prompt(entities, registry_available),
+        "expert": build_expert_prompt(entities, app.state.ha_version, registry_available),
+    }
+    turn_context = build_turn_context(entities, session.get("pending_automation"))
+    return stream_chat(
+        session, prompts, turn_context, confirmed=confirmed, save=lambda: save_session(session_id)
+    )
+
+
 @app.post("/api/chat")
 async def chat(req: ChatRequest):
     session_id, session = get_or_create(req.session_id)
@@ -133,19 +147,11 @@ async def chat(req: ChatRequest):
         save_session(session_id)
         return StreamingResponse(_stream_reply(session_id, reply), media_type="text/event-stream")
 
-    entities, registry_available = await get_entities(domains=CONTEXT_DOMAINS)
-    system_prompt = build_system_prompt(
-        entities,
-        ha_version=app.state.ha_version,
-        pending_automation=session.get("pending_automation"),
-        registry_available=registry_available,
-    )
+    reply_stream = await _stream_model(session_id, session, confirmed=req.confirmed)
 
     async def event_stream():
         yield f"data: {json.dumps({'session_id': session_id})}\n\n"
-        async for chunk in stream_chat(
-            session, system_prompt, confirmed=req.confirmed, save=lambda: save_session(session_id)
-        ):
+        async for chunk in reply_stream:
             yield chunk
         yield "data: {\"done\": true}\n\n"
 
@@ -294,20 +300,12 @@ async def load_for_edit(req: LoadForEditRequest):
     }
     save_session(session_id)
 
-    entities, registry_available = await get_entities(domains=CONTEXT_DOMAINS)
-    system_prompt = build_system_prompt(
-        entities,
-        ha_version=app.state.ha_version,
-        pending_automation=session["pending_automation"],
-        registry_available=registry_available,
-    )
+    reply_stream = await _stream_model(session_id, session)
 
     async def event_stream():
         yield f"data: {json.dumps({'session_id': session_id})}\n\n"
         yield f"data: {json.dumps({'automation': session['pending_automation']})}\n\n"
-        async for chunk in stream_chat(
-            session, system_prompt, confirmed=False, save=lambda: save_session(session_id)
-        ):
+        async for chunk in reply_stream:
             yield chunk
         yield "data: {\"done\": true}\n\n"
 
@@ -329,6 +327,12 @@ async def choose(req: ChooseSolutionRequest):
         return JSONResponse({"error": str(exc)}, status_code=400)
     save_session(req.session_id)
     return JSONResponse({"automation": automation})
+
+
+@app.get("/api/usage")
+async def model_usage(days: int = Query(30, ge=1, le=3650)):
+    """What the Claude API cost over the last days, split by model."""
+    return JSONResponse(usage.summary(days))
 
 
 @app.get("/api/editable")

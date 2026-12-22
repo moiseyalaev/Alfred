@@ -23,7 +23,7 @@ sessions: dict[str, dict[str, Any]] = {}
 
 
 @contextmanager
-def _db() -> Iterator[sqlite3.Connection]:
+def open_db() -> Iterator[sqlite3.Connection]:
     path = Path(settings.session_db_path)
     path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(path)
@@ -40,14 +40,14 @@ def _db() -> Iterator[sqlite3.Connection]:
 
 def init() -> None:
     """Create the database, so a bad path fails at startup rather than mid-chat."""
-    with _db():
+    with open_db():
         pass
 
 
 def get(session_id: str) -> Optional[dict]:
     """Return a session from memory or, after a restart, from the database."""
     if session_id not in sessions:
-        with _db() as conn:
+        with open_db() as conn:
             row = conn.execute(
                 "SELECT history, pending_automation FROM sessions WHERE id = ?", (session_id,)
             ).fetchone()
@@ -78,7 +78,7 @@ def save(session_id: str) -> None:
     if session is None:
         return
     try:
-        with _db() as conn:
+        with open_db() as conn:
             conn.execute(
                 "INSERT OR REPLACE INTO sessions (id, history, pending_automation) VALUES (?, ?, ?)",
                 (session_id, json.dumps(session["history"]), json.dumps(session["pending_automation"])),
@@ -90,7 +90,7 @@ def save(session_id: str) -> None:
 
 def clear(session_id: str) -> None:
     sessions.pop(session_id, None)
-    with _db() as conn:
+    with open_db() as conn:
         conn.execute("DELETE FROM sessions WHERE id = ?", (session_id,))
 
 

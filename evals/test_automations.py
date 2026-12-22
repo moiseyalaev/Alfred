@@ -3,7 +3,6 @@
 A fix is judged by what it does: the test applies it, repeats what went wrong and
 looks at the device. How the model words or solves it is up to the model.
 """
-import json
 import re
 import time
 
@@ -14,6 +13,13 @@ from evals.sandbox import HOME
 
 scripted = pytest.mark.scripted
 BROKEN = {a["id"]: a for a in yaml.safe_load((HOME / "automations.yaml").read_text())}
+
+
+@pytest.fixture(autouse=True)
+def expert_does_the_work(chat):
+    yield
+    if chat.session_id:
+        assert "hand_off" in chat.tool_calls(), "building and debugging belong to the expert model"
 
 
 def edited(automation_id, **changes):
@@ -30,9 +36,10 @@ def solutions(automation_id, best, other):
 
 
 def create_draft(request):
-    """Write the draft. Its id is in the tool result right after proposing it, later in the system prompt."""
-    last = json.dumps(request["messages"][-1])
-    draft_id = re.search(r"proposed \(id=(\w+)\)", last) or re.search(r"^ID: (.+)$", request["system"], re.M)
+    """Write the draft. Its id is in the tool result right after proposing it, later in the live context."""
+    newest = request["messages"][-1]["content"]
+    text = "\n".join(b.get("text") or b.get("content") for b in newest)
+    draft_id = re.search(r"proposed \(id=(\w+)\)", text) or re.search(r"^ID: (.+)$", text, re.M)
     return [("create_automation", {"automation_id": draft_id[1]})]
 
 
@@ -181,3 +188,14 @@ def test_admits_when_there_is_no_evidence(home, chat):
     chat.say("Something switched on the coffee machine at 3 last night. What was it?")
     assert not chat.solutions, "there is no evidence for a cause, so no fix should be offered"
     assert home.rewritten() == {}
+
+
+@scripted(
+    [("test_automation", {"title": "Morning coffee", "existing_id": "morning_coffee", "scenarios": [
+        {"name": "Nothing happens", "steps": [{"wait_seconds": 5}], "expect": []}]})],
+    ["The simulator isn't installed, so I couldn't test it."],
+)
+def test_tests_belong_to_the_expert(home, chat):
+    chat.say("Test my morning coffee automation with simulated scenarios")
+    assert "test_automation" in chat.tool_calls()
+    assert home.changed() == {}
