@@ -80,6 +80,7 @@ Home Assistant keeps the last 5 runs of each automation by default, so report a 
 - Chats and unconfirmed drafts survive a page reload or a backend restart
 - Version history for automations and scripts, with one-click restore (see below)
 - Voice input and spoken replies through the browser's Web Speech API: your words appear as you speak, and you can edit them before sending
+- Optional local speech recognition that knows your room and device names (see [Local speech recognition](#local-speech-recognition))
 - Connection status banner when the bridge or the registry is unavailable
 - Automations are written as Home Assistant config entries, so they stay editable in the HA UI
 
@@ -163,6 +164,18 @@ The app's microphone button does not work at `http://<address>:8000`. Browsers a
 
 Spoken replies don't use the microphone and are not affected by this limit.
 
+### Local speech recognition
+
+The browser's speech recognition doesn't know your device names, and Chrome sends the audio to Google. You can install a model that runs on the computer hosting the app instead, which is given your room and device names. It is a download of about 1 GB, and uses about 1.7 GB of memory while in use:
+
+```bash
+just install-speech
+```
+
+With Docker, set `SPEECH=true` in `.env` and run `docker compose up --build`. Restart the app, then choose **Browser** or **Local** under the message box. The choice is remembered on each device. A phone needs HTTPS for this too, and sends its audio only to your computer.
+
+The model is [Qwen3-ASR 0.6B](https://github.com/QwenLM/Qwen3-ASR), run by [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx). It loads when you first use it, which takes a few seconds, and leaves memory after 10 quiet minutes.
+
 ## Testing
 
 Everything can be tested without touching your home. `evals/` starts a real Home Assistant with made-up devices, sensors and a few automations that are broken on purpose, and runs the app against it. It needs [`uv`](https://docs.astral.sh/uv/), which downloads Home Assistant the first time.
@@ -197,6 +210,9 @@ just evals -k test_control
 | `SESSION_DB_PATH` | backend | SQLite file for saved chats, default `data/sessions.db` |
 | `VERSION_DB_PATH` | backend | SQLite file for version history, default `data/versions.db` |
 | `SIMULATOR_PYTHON` | backend | Python of the simulator's environment, default `.venv-sim/bin/python` |
+| `SPEECH_PYTHON` | backend | Python of the local speech environment, default `.venv-speech/bin/python` |
+| `SPEECH_MODEL` | backend | Folder of the local speech model, default `speech/model` |
+| `SPEECH` | Docker Compose | `true` builds local speech recognition into the image, default `false` |
 | `VERSION_SYNC_SECONDS` | backend | How often to look for changes made outside the app, default `300`; `0` turns it off |
 
 The entity domains included in context (lights, switches, climate, covers, media players, scenes, scripts and a few more) are set at the top of `backend/claude_client.py`.
@@ -216,6 +232,7 @@ To spend less on building and debugging, set `EXPERT_MODEL=claude-sonnet-5-6`, w
 backend/      FastAPI app: chat endpoint, agent loop, tools, validation, sessions
 ha-bridge/    Go service: Home Assistant REST and WebSocket clients, caches, HTTP API
 frontend/     React app: chat, split-pane YAML editor, voice, status and deploy banners
+speech/       optional local speech recognition, with its own Python environment
 evals/        virtual home, and checks of the whole app against it
 justfile      setup, install, build, dev, run and test recipes
 plan.md       original architecture plan

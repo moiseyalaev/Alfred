@@ -8,12 +8,12 @@ from contextlib import asynccontextmanager
 
 import httpx
 import yaml as pyyaml
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import tools, usage, versions
+from . import speech, tools, usage, versions
 from .bridge_client import (
     close_client,
     get_automation_config,
@@ -70,6 +70,7 @@ async def lifespan(app: FastAPI):
     yield
     if sync_task:
         sync_task.cancel()
+    speech.stop()
     await close_client()
 
 
@@ -95,6 +96,26 @@ async def status():
     """Proxy bridge registry availability for the frontend."""
     registry_available = await get_registry_status()
     return JSONResponse({"registry_available": registry_available})
+
+
+@app.get("/api/speech")
+async def speech_status():
+    """Whether speech recognition on this computer is installed."""
+    return JSONResponse({"available": speech.is_installed()})
+
+
+@app.post("/api/speech")
+async def transcribe_speech(request: Request):
+    """Transcribe raw 16 kHz, mono, 16-bit audio. Only returns text; it never acts on it."""
+    audio = bytearray()
+    async for chunk in request.stream():
+        audio += chunk
+        if len(audio) > speech.MAX_BYTES:
+            break  # transcribe() refuses it; no need to read the rest
+    try:
+        return JSONResponse({"text": await speech.transcribe(bytes(audio))})
+    except speech.SpeechError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=503)
 
 
 async def _stream_reply(session_id: str, text: str):

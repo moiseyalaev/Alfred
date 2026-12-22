@@ -163,10 +163,14 @@ export default function App() {
         disabled={chat.isLoading || chat.isStreaming}
         isDeploying={chat.isConfirming}
         isListening={voice.isListening}
+        isFinishing={voice.isFinishing}
         transcript={voice.transcript}
         onStartListening={voice.startListening}
         onStopListening={voice.stopListening}
         hasRecognition={voice.hasRecognition}
+        canChooseEngine={voice.canChooseEngine}
+        speechEngine={voice.speechEngine}
+        onChooseEngine={voice.setSpeechEngine}
         voiceError={voice.voiceError}
         onClearVoiceError={voice.clearVoiceError}
       />

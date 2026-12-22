@@ -18,6 +18,14 @@ RUN if [ "$SIMULATOR" = "true" ]; then \
       .venv-sim/bin/pip install --no-cache-dir -r simulator/requirements.txt || \
       { echo "WARNING: simulator not installed; the app works without it"; rm -rf .venv-sim; }; \
     fi
+# Speech recognition on this computer (about 1 GB), only with SPEECH=true in .env
+ARG SPEECH=false
+COPY speech/ ./speech/
+RUN if [ "$SPEECH" = "true" ]; then \
+      python -m venv .venv-speech && \
+      .venv-speech/bin/pip install --no-cache-dir -r speech/requirements.txt && \
+      .venv-speech/bin/python speech/download_model.py; \
+    fi
 COPY backend/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY backend/ ./backend/

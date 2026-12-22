@@ -1,0 +1,4 @@
+# Local speech recognition, in its own environment (`just install-speech`)
+sherpa-onnx==2.0.4
+numpy
+certifi

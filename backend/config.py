@@ -10,6 +10,8 @@ class Settings(BaseSettings):
     version_db_path: str = "data/versions.db"
     version_sync_seconds: float = 300  # how often to look for outside edits; 0 turns it off
     simulator_python: str = ".venv-sim/bin/python"  # relative to the repository root
+    speech_python: str = ".venv-speech/bin/python"
+    speech_model: str = "speech/model"
 
     model_config = {"env_file": ".env", "extra": "ignore"}
 

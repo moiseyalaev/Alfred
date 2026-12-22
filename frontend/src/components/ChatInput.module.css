@@ -103,6 +103,36 @@
   margin-top: 8px;
 }
 
+.engines {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.engine {
+  padding: 3px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-secondary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.engineActive {
+  border-color: var(--border);
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.engine:disabled {
+  cursor: default;
+}
+
 .voiceError {
   font-size: 12px;
   line-height: 1.45;
@@ -120,6 +150,10 @@
   .btn {
     width: 40px;
     height: 40px;
+  }
+  .engine {
+    padding: 8px 14px;
+    font-size: 12px;
   }
   .hint {
     margin-top: 6px;
