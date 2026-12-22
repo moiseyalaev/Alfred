@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react'
 
 export default defineConfig({
   plugins: [react()],
+  base: './', // Home Assistant serves the app under a path of its own
   server: {
     port: 5173,
     proxy: {

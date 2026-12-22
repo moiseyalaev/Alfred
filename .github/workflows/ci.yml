@@ -82,3 +82,12 @@ jobs:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/sandbox-setup
       - run: python -m pytest evals -q --tb=short
+
+  home-assistant-image:
+    name: Image for Home Assistant
+    runs-on: ubuntu-24.04-arm # what Home Assistant Yellow, Green and Raspberry Pi use
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -q -f homeassistant-app/Dockerfile -t app .
+      - run: homeassistant-app/test_image.sh app

@@ -1,7 +1,10 @@
 """Which requests get past backend/access.py."""
 import pytest
+from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
 
 from backend.config import settings
+from backend.main import app
 
 PHONE = "home.tail1234.ts.net"
 
@@ -42,3 +45,35 @@ def test_a_name_can_be_allowed(client, monkeypatch):
 
 def test_pages_cannot_load_images_from_elsewhere(client):
     assert "img-src 'self' data:;" in client.get("/health").headers["Content-Security-Policy"]
+
+
+INGRESS = {"Host": "home.example:8123", "Origin": "https://home.example:8123"}  # Home Assistant's own address
+
+
+def test_only_the_trusted_peer_gets_in(monkeypatch):
+    monkeypatch.setattr(settings, "trusted_peer", "172.30.32.2")
+    supervisor = TestClient(app, client=("172.30.32.2", 5000))
+    assert supervisor.delete("/api/session/none", headers=INGRESS).status_code == 204
+
+    forged = {**INGRESS, "X-Forwarded-For": "172.30.32.2", "X-Ingress-Path": "/x", "X-Remote-User-Name": "admin"}
+    for address in ("172.30.32.1", "172.30.33.5", "127.0.0.1"):
+        other = TestClient(app, client=(address, 5000))
+        assert other.delete("/api/session/none", headers=forged).status_code == 403
+
+
+@pytest.mark.parametrize("site, status", [
+    ("same-origin", 204), ("none", 204), ("same-site", 403), ("cross-site", 403),
+])
+def test_other_websites_are_refused_behind_the_trusted_peer(monkeypatch, site, status):
+    monkeypatch.setattr(settings, "trusted_peer", "172.30.32.2")
+    supervisor = TestClient(app, client=("172.30.32.2", 5000))
+    assert supervisor.delete("/api/session/none", headers={**INGRESS, "Sec-Fetch-Site": site}).status_code == status
+
+
+def test_websockets_are_refused(client):
+    with pytest.raises(WebSocketDisconnect), client.websocket_connect("/health"):
+        pass
+
+
+def test_the_trusted_peers_address_means_nothing_elsewhere(client):
+    assert client.get("/health", headers={**INGRESS, "X-Forwarded-For": "172.30.32.2"}).status_code == 403

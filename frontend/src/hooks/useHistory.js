@@ -1,7 +1,7 @@
 import { useState, useCallback, useEffect } from 'react'
 import request from './request'
 
-const entryUrl = (entry) => `/api/history/${entry.kind}/${encodeURIComponent(entry.entry_id)}`
+const entryUrl = (entry) => `api/history/${entry.kind}/${encodeURIComponent(entry.entry_id)}`
 
 /**
  * Saved versions of automations and scripts.
@@ -20,7 +20,7 @@ export default function useHistory() {
 
   useEffect(() => {
     let current = true
-    request('/api/history')
+    request('api/history')
       .then(data => { if (current) setEntries(data.entries) })
       .catch(err => { if (current) setError(err.message) })
     return () => { current = false }
@@ -55,7 +55,7 @@ export default function useHistory() {
       return
     }
     try {
-      setDetail(await request(`/api/version/${id}`))
+      setDetail(await request(`api/version/${id}`))
     } catch (err) {
       setError(err.message)
     }
@@ -65,7 +65,7 @@ export default function useHistory() {
     setError(null)
     setIsRestoring(true)
     try {
-      await request('/api/version/restore', {
+      await request('api/version/restore', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ version_id: id }),

@@ -130,6 +130,14 @@ For development with hot reload (frontend on `:5173`, backend on `:8000`, bridge
 just dev
 ```
 
+## Run it on Home Assistant
+
+With Home Assistant OS on a 64-bit ARM device, the app can run there instead of on a computer. It opens from the sidebar, behind Home Assistant's login, and works wherever Home Assistant does. See [homeassistant-app/DOCS.md](homeassistant-app/DOCS.md) for installing it, moving your data and what it may access.
+
+`python -m evals.home_assistant_app` runs it on a virtual home with a stand-in for Home Assistant's sidebar (Linux only).
+
+To release a version, change `version` in `homeassistant-app/config.yaml` and add it to `CHANGELOG.md` there. Merging that to `main` publishes the image.
+
 ## Run with Docker
 
 ```bash
@@ -239,9 +247,11 @@ just evals -k test_control
 | `BRIDGE_URL` | backend | Bridge address, default `http://localhost:8080`; set by Compose when using Docker |
 | `APP_HOST` | `just`, Docker Compose | Address the app listens on, default `127.0.0.1` (this computer only); `0.0.0.0` lets in your whole network |
 | `APP_ALLOWED_HOSTS` | backend | Extra names the app is opened under, comma-separated |
+| `TRUSTED_PEER` | backend | Set only by the Home Assistant package: the one address that may connect. It replaces the check for other websites, so leave it empty elsewhere |
 | `SESSION_DB_PATH` | backend | SQLite file for saved chats, default `data/sessions.db` |
 | `VERSION_DB_PATH` | backend | SQLite file for version history, default `data/versions.db` |
 | `SIMULATOR_PYTHON` | backend | Python of the simulator's environment, default `.venv-sim/bin/python` |
+| `SIMULATOR_UID` | backend | User id to run the simulator as. Set only by the Home Assistant package, because it needs root |
 | `SPEECH_PYTHON` | backend | Python of the local speech environment, default `.venv-speech/bin/python` |
 | `SPEECH_MODEL` | backend | Folder of the local speech model, default `speech/model` |
 | `SPEECH` | Docker Compose | `true` builds local speech recognition into the image, default `false` |
@@ -265,6 +275,7 @@ backend/      FastAPI app: chat endpoint, agent loop, tools, validation, session
 ha-bridge/    Go service: Home Assistant REST and WebSocket clients, caches, HTTP API
 frontend/     React app: chat, split-pane YAML editor, voice, status and deploy banners
 speech/       optional local speech recognition, with its own Python environment
+homeassistant-app/  the package for Home Assistant OS
 evals/        virtual home, and checks of the whole app against it
 justfile      setup, install, build, dev, run and test recipes
 plan.md       original architecture plan

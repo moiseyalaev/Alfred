@@ -1,0 +1,12 @@
+configuration:
+  anthropic_api_key:
+    name: Anthropic API key
+    description: From platform.claude.com, under API keys. Claude's replies are billed to it.
+  expert_model:
+    name: Model for building and debugging
+    description: Claude Sonnet costs half as much as Claude Opus. Everyday chat uses a cheaper model either way.
+  simulated_tests:
+    name: Simulated test runs
+    description: >-
+      Try drafts in a simulated home before they go live. Downloads about 700 MB when the app
+      starts, and again after each update of the app.

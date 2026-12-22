@@ -1,0 +1,17 @@
+# Secrets must never reach an image; Compose passes them at run time via env_file
+.env
+**/*.env
+
+.git
+.venv
+.venv-sim
+.venv-speech
+speech/model
+speech/.download-*
+**/node_modules
+**/__pycache__
+frontend-dist
+frontend/dist
+
+# Saved chats and version history
+data

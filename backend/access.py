@@ -3,6 +3,9 @@
 The app has no login: being able to reach it is what counts, so it listens on this
 computer only and Tailscale brings in the phone. A browser on this computer can reach it
 too, though, on behalf of any website it has open. These checks stop that.
+
+On Home Assistant, TRUSTED_PEER takes their place: only Home Assistant's sidebar gets
+through, and Home Assistant does the login and keeps other websites out.
 """
 from __future__ import annotations
 
@@ -35,8 +38,11 @@ class AccessMiddleware:
         self.app = app
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http":
+        if scope["type"] == "lifespan":
             await self.app(scope, receive, send)
+            return
+        if scope["type"] != "http":  # the app has no websockets, and these checks don't cover them
+            await send({"type": "websocket.close", "code": 1008})
             return
 
         async def send_with_headers(message: Message) -> None:
@@ -46,10 +52,26 @@ class AccessMiddleware:
                 headers["X-Content-Type-Options"] = "nosniff"
             await send(message)
 
-        if reason := refusal(Headers(scope=scope)):
+        if settings.trusted_peer:
+            reason = refusal_behind(settings.trusted_peer, scope)
+        else:
+            reason = refusal(Headers(scope=scope))
+        if reason:
             await PlainTextResponse(reason, status_code=403)(scope, receive, send)
         else:
             await self.app(scope, receive, send_with_headers)
+
+
+def refusal_behind(peer: str, scope: Scope) -> Optional[str]:
+    """Like refusal(), when only `peer` may connect and has checked who is asking."""
+    client = scope.get("client")
+    if client is None or client[0] != peer:
+        return "Open this app from Home Assistant's sidebar."
+    # The page's address is Home Assistant's, which can be any name, so Host and Origin say
+    # nothing here. The browser says it itself, except over plain HTTP.
+    if Headers(scope=scope).get("sec-fetch-site", "none") not in ("same-origin", "none"):
+        return "Requests from other websites are not allowed."
+    return None
 
 
 def refusal(headers: Headers) -> Optional[str]:
