@@ -2,8 +2,15 @@ services:
   ha-bridge:
     build: ./ha-bridge
     ports:
-      - "8080:8080"
+      # This machine only: the bridge has no auth and can write to Home Assistant
+      # without the confirm step. Phones only need port 8000.
+      - "127.0.0.1:8080:8080"
     env_file: .env
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
     restart: unless-stopped
 
   automation-builder:
@@ -11,6 +18,11 @@ services:
     ports:
       - "8000:8000"
     env_file: .env
+    environment:
+      # Overrides .env, where localhost is right for `just run` but would mean
+      # this container itself.
+      BRIDGE_URL: http://ha-bridge:8080
     depends_on:
-      - ha-bridge
+      ha-bridge:
+        condition: service_healthy
     restart: unless-stopped

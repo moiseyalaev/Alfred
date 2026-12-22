@@ -80,3 +80,16 @@
   border-color: var(--ha-blue);
   background: var(--accent-glow);
 }
+
+@media (max-width: 640px) {
+  .header {
+    padding: 8px 12px;
+  }
+  .badge {
+    display: none;
+  }
+  .btn {
+    width: 40px;
+    height: 40px;
+  }
+}

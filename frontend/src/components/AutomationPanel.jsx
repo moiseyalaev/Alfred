@@ -33,7 +33,18 @@ export default function AutomationPanel({ automation, onConfirm, onDismiss, onYa
 
   const copyYaml = async () => {
     try {
-      await navigator.clipboard.writeText(yaml)
+      if (navigator.clipboard) {
+        await navigator.clipboard.writeText(yaml)
+      } else {
+        // The Clipboard API doesn't exist over plain HTTP on a LAN address
+        const el = textareaRef.current
+        el.select()
+        const ok = document.execCommand('copy')
+        // Don't leave everything selected: the next keypress would replace the YAML
+        el.setSelectionRange(0, 0)
+        el.blur()
+        if (!ok) return
+      }
       setCopied(true)
       setTimeout(() => setCopied(false), 2000)
     } catch { /* clipboard unavailable — ignore */ }

@@ -67,8 +67,7 @@ The model is told not to deploy without confirmation, but the system does not re
 
 - A running Home Assistant instance and a [long-lived access token](https://www.home-assistant.io/docs/authentication/#your-account-profile)
 - An Anthropic API key
-- Go 1.22+, Python 3.12+, Node 18+
-- [`just`](https://github.com/casey/just)
+- Either Docker with Compose, or Go 1.22+, Python 3.12+, Node 20.19+ (or 22.12+) and [`just`](https://github.com/casey/just)
 
 ## Quick start
 
@@ -85,6 +84,40 @@ For development with hot reload (frontend on `:5173`, backend on `:8000`, bridge
 just dev
 ```
 
+## Run with Docker
+
+```bash
+cp .env.example .env
+# fill in ANTHROPIC_API_KEY, HA_URL and HA_TOKEN in .env
+docker compose up --build
+```
+
+The app is then at http://localhost:8000. In `.env`, set `HA_URL` to Home Assistant's IP address, for example `http://192.168.1.20:8123`. Containers usually can't resolve `homeassistant.local`, and `localhost` would mean the container itself. `BRIDGE_URL` can stay as it is, because Compose sets the right address for the backend container.
+
+## Open it from your phone
+
+This works with both `docker compose up --build` and `just run`.
+
+1. Connect the phone to the same home network as the computer running the app. Guest networks often block access to other devices.
+2. Find the computer's IP address: `hostname -I` on Linux, `ipconfig getifaddr en0` on macOS (Wi-Fi), or `ipconfig` on Windows.
+3. In the phone's browser, open `http://<that address>:8000`, for example `http://192.168.1.10:8000`. Type the `http://` part, since the app has no HTTPS.
+4. Optional: in Chrome's menu, use "Add to Home screen" to get an icon.
+
+If the page doesn't load, allow incoming connections on port 8000 in the computer's firewall. Reserving the computer's address in your router keeps the link from changing.
+
+On a phone, the draft opens in a **Draft YAML** tab next to **Chat** instead of a split pane.
+
+Anyone on your network can open the app and deploy automations with it, so only run it on a network you trust. Compose publishes the bridge (`:8080`) to the computer itself only, because it can write to Home Assistant without the confirm step. `just run` does not restrict it.
+
+### Voice input on a phone
+
+The app's microphone button does not work at `http://<address>:8000`. Browsers allow speech recognition only on secure pages, meaning HTTPS or `localhost`. The button explains this when you tap it. You can:
+
+- tap the message box and use the microphone key on the phone's keyboard, which needs no setup, or
+- put the app behind an HTTPS reverse proxy with a certificate the phone trusts.
+
+Spoken replies don't use the microphone and are not affected by this limit.
+
 ## Configuration
 
 | Variable | Used by | Description |
@@ -92,7 +125,7 @@ just dev
 | `ANTHROPIC_API_KEY` | backend | Claude API key |
 | `HA_URL` | bridge | For example `http://homeassistant.local:8123` |
 | `HA_TOKEN` | bridge | Long-lived Home Assistant access token |
-| `BRIDGE_URL` | backend | Bridge address, default `http://localhost:8080` |
+| `BRIDGE_URL` | backend | Bridge address, default `http://localhost:8080`; set by Compose when using Docker |
 
 The model (`claude-sonnet-4-6`) and the entity domains included in context (lights, switches, climate, covers, media players, scenes, scripts and a few more) are set at the top of `backend/claude_client.py`.
 
@@ -110,5 +143,5 @@ plan.md       original architecture plan
 
 - Built for personal use on a home network. There is no authentication on the app itself, so do not expose it to the internet.
 - Sessions live in memory and are lost when the backend restarts.
-- The Docker Compose files are a starting point and do not yet build the frontend into the image; use `just run`.
+- Voice input needs HTTPS or `localhost`; see [Voice input on a phone](#voice-input-on-a-phone).
 - Device names and states from your Home Assistant instance are sent to the Anthropic API as part of each request.
