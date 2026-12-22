@@ -8,12 +8,19 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"reflect"
 	"time"
 )
 
-// settleDelay is how long to wait before reading back an entity that did not
-// change during the service call, because some devices report late.
-var settleDelay = time.Second
+// Some devices report their new state only after the service call has returned.
+// settleTimeout is how long to wait for one, looking again every settlePoll.
+var (
+	settleTimeout = time.Second
+	settlePoll    = 100 * time.Millisecond
+)
+
+// The state these services lead to. A device already in it has nothing left to report.
+var expectedState = map[string]string{"turn_on": "on", "turn_off": "off"}
 
 // CallService calls a Home Assistant service on the given entities and returns
 // their states read live afterwards, not from the cache.
@@ -64,16 +71,19 @@ func (c *Client) CallService(domain, service string, entityIDs []string, data ma
 	for _, e := range changed {
 		seen[e.EntityID] = true
 	}
-	for _, id := range entityIDs {
-		if !seen[id] {
-			time.Sleep(settleDelay)
-			break
-		}
+	// With options, such as a brightness, the right on/off state doesn't show it is finished.
+	expected := ""
+	if len(data) == 0 {
+		expected = expectedState[service]
 	}
 
+	deadline := time.Now().Add(settleTimeout)
 	states := make([]Entity, 0, len(entityIDs))
 	for _, id := range entityIDs {
 		e, err := c.fetchState(id)
+		if err == nil && !seen[id] {
+			e, err = c.waitForChange(e, expected, deadline)
+		}
 		if err != nil {
 			// The service call itself worked, so don't report it as failed.
 			log.Printf("call service: could not read back %s: %v", id, err)
@@ -82,6 +92,28 @@ func (c *Client) CallService(domain, service string, entityIDs []string, data ma
 		states = append(states, e)
 	}
 	return states, nil
+}
+
+// waitForChange reads an entity until it has settled in a new state or the deadline
+// passes, and returns what it read last. An empty expected state means any change
+// counts; that change may come in steps, so it has settled once two reads agree.
+func (c *Client) waitForChange(before Entity, expected string, deadline time.Time) (Entity, error) {
+	now := before
+	settled := expected != "" && now.State == expected
+	for !settled && time.Now().Before(deadline) {
+		time.Sleep(settlePoll)
+		last := now
+		var err error
+		if now, err = c.fetchState(before.EntityID); err != nil {
+			return now, err
+		}
+		if expected != "" {
+			settled = now.State != before.State
+		} else {
+			settled = !reflect.DeepEqual(now, before) && reflect.DeepEqual(now, last)
+		}
+	}
+	return now, nil
 }
 
 func (c *Client) fetchState(entityID string) (Entity, error) {

@@ -89,6 +89,8 @@ Home Assistant (:8123)
 
 **Prompt caching:** `build_chat_prompt` and `build_expert_prompt` must return the same text for every message. Anything that changes (states, the draft, the time) belongs in `build_turn_context`, which goes into the newest user message and is never saved. Thinking blocks are replayed only within one reply and to the same model.
 
+**One request per command:** `control_device` takes a `reply`, what to tell the user if it works. `devices.finished_reply` ends the turn with it only when every call of that turn is confirmed by the states read back; in any other case the model gets the results and answers itself. The chat model's system prompt is cached for an hour, the expert's for 5 minutes. The backend logs `timing:` and `usage:` lines for every request.
+
 **Confirm/deploy:** Browser sends `confirmed: true` → backend enforces gate in `tools.py` → `create_automation` tool calls `versions.deploy`, which saves the current HA version, then calls `bridge_client.write_automation` → Go bridge parses YAML, POSTs config to HA, triggers reload.
 
 **Simulated test runs:** `backend/simulator.py::run(config, scenarios, ...)` starts `simulator/run_scenarios.py` in `.venv-sim` as a separate process and returns one result per scenario. It needs no bridge or HA, so tests and scripts can call it directly. The runner is a pytest file because HA's test harness is a pytest plugin. `run_with_live_home` adds the real home's states and location, read-only. Its tests skip when the simulator isn't installed.

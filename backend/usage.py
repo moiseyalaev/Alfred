@@ -32,14 +32,20 @@ LONG_PROMPT_PRICES = {"claude-haiku-5-5": (0.50, 0.625, 0.05, 2.50)}
 DEFAULT_RESET_DAY = 1
 
 
-def cost(model: str, fresh: int, cache_write: int, cache_read: int, output: int) -> float | None:
-    """Dollars for one request, or None for a model without a known price."""
+def cost(
+    model: str, fresh: int, cache_write: int, cache_read: int, output: int, hour_write: int = 0
+) -> float | None:
+    """Dollars for one request, or None for a model without a known price.
+
+    `hour_write` is how much of `cache_write` is kept for an hour, which costs twice the input price.
+    """
     prices = PRICES.get(model)
     if fresh + cache_write + cache_read > LONG_PROMPT:
         prices = LONG_PROMPT_PRICES.get(model, prices)
     if prices is None:
         return None
-    return sum(n * p for n, p in zip((fresh, cache_write, cache_read, output), prices)) / 1e6
+    extra = hour_write * (2 * prices[0] - prices[1])
+    return (sum(n * p for n, p in zip((fresh, cache_write, cache_read, output), prices)) + extra) / 1e6
 
 
 def _create_tables(conn: sqlite3.Connection) -> None:
@@ -57,7 +63,8 @@ def record(role: str, model: str, used) -> None:
         used.input_tokens, used.cache_creation_input_tokens or 0,
         used.cache_read_input_tokens or 0, used.output_tokens,
     )
-    dollars = cost(model, *tokens)
+    by_duration = getattr(used, "cache_creation", None)
+    dollars = cost(model, *tokens, by_duration.ephemeral_1h_input_tokens if by_duration else 0)
     log.info("usage: %s %s fresh=%d cache_write=%d cache_read=%d output=%d cost=%s",
              role, model, *tokens, "unknown" if dollars is None else f"${dollars:.5f}")
     try:

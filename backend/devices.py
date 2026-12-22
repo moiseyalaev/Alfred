@@ -122,6 +122,16 @@ TOOL = {
                     "{\"hvac_mode\": \"cool\"}, {\"volume_level\": 0.3}. Never a target."
                 ),
             },
+            "reply": {
+                "type": "string",
+                "description": (
+                    "Your whole answer to the user for when this works, in one short plain "
+                    "sentence, e.g. \"The desk lamp is off.\" It is shown only once the devices "
+                    "confirm the change; otherwise you get the result and answer yourself. With "
+                    "several calls, put it on the last one and cover them all. Leave it out if "
+                    "anything else is left to do or say, or the answer depends on the result."
+                ),
+            },
         },
         "required": ["entity_ids", "service"],
     },
@@ -186,7 +196,49 @@ async def control(inp: dict, session: dict) -> str:
 
     ok, message, states = await _run(call)
     _emit(session, {"device_action": {"text": call["text"] if ok else message, "ok": ok}})
-    return json.dumps({"ok": ok, "result": message, "states": states})
+    return json.dumps({"ok": ok, "confirmed": ok and _is_confirmed(call, states),
+                       "result": message, "states": states})
+
+
+def finished_reply(calls: list[dict], results: list[str]) -> Optional[str]:
+    """The reply the model wrote in advance, if every call of its turn is confirmed.
+
+    It saves asking the model again just to hear that the lamp is off. None means the
+    model has to see the results: something failed, waits for a yes or can't be checked.
+    """
+    for call, result in zip(calls, results, strict=True):
+        if call["name"] != TOOL["name"]:
+            return None
+        try:
+            if not json.loads(result)["confirmed"]:
+                return None
+        except ValueError:
+            return None  # refused or held, which is explained in plain text
+    reply = calls[-1]["input"].get("reply")
+    return reply.strip() or None if isinstance(reply, str) else None
+
+
+def _is_confirmed(call: dict, states: list[dict]) -> bool:
+    """Whether the states read back show everything that was asked for."""
+    if call["domain"] in _STATELESS_DOMAINS - {"automation"} or call["service"] == "trigger":
+        return True  # there is nothing to read back
+    expected = _EXPECTED_STATE.get(call["service"])
+    if not expected and not call["data"] or len(states) != len(call["entity_ids"]):
+        return False
+    return all(
+        expected in (None, s["state"]) and all(_shows(s, k, v) for k, v in call["data"].items())
+        for s in states
+    )
+
+
+def _shows(state: dict, option: str, value: Any) -> bool:
+    attributes = state["attributes"]
+    if option == "hvac_mode":
+        return state["state"] == value
+    if option == "brightness_pct":
+        brightness = attributes.get("brightness")
+        return isinstance(value, (int, float)) and brightness is not None and abs(brightness - value * 2.55) <= 3
+    return option in attributes and attributes[option] == value
 
 
 def drain_events(session: dict) -> list[dict]:

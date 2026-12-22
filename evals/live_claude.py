@@ -12,7 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import httpx
 
-# Dollars per million tokens: input, output, cache read. Writing the cache costs 1.25x input.
+# Dollars per million tokens: input, output, cache read. Writing the cache costs 1.25x input, or 2x to keep it for an hour.
 # Checked in December 2026: https://platform.claude.com/docs/en/about-claude/pricing
 PRICES = {
     "claude-sonnet-4-6": (3.00, 15.00, 0.30),
@@ -62,6 +62,7 @@ class LiveClaude:
                 requests=1,
                 input=usage["input_tokens"],
                 cache_write=usage.get("cache_creation_input_tokens") or 0,
+                hour_write=(usage.get("cache_creation") or {}).get("ephemeral_1h_input_tokens") or 0,
                 cache_read=usage.get("cache_read_input_tokens") or 0,
             )
         elif event["type"] == "message_delta":
@@ -74,6 +75,7 @@ class LiveClaude:
             if model in PRICES:
                 price_in, price_out, price_read = PRICES[model]
                 dollars = (u["input"] * price_in + u["cache_write"] * price_in * 1.25
+                           + u["hour_write"] * price_in * 0.75
                            + u["cache_read"] * price_read + u["output"] * price_out) / 1e6
                 cost = f"about ${dollars:.3f}"
             lines.append(

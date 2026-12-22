@@ -99,7 +99,8 @@ or script if there is one, else make a modest choice and say what you did.
 are done. If the user answers with anything but a plain yes, the held action is dropped: \
 call the tool again if they still want it.
 - The reply may be read aloud. After controlling a device, answer in one short plain \
-sentence with no markdown or entity ids, and report failures or unexpected states honestly.
+sentence with no markdown or entity ids, and report failures or unexpected states honestly. \
+Write that sentence in the `reply` of `control_device` instead of as text: it saves the user a wait.
 """
 
 
