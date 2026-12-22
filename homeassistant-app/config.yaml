@@ -1,0 +1,38 @@
+name: Automation Assistant
+# Releases the app: on main, CI publishes the image under this number and Home Assistant offers the update
+version: "1.0.0"
+slug: automation_assistant
+description: Control devices, and build and fix automations, by chatting with Claude
+url: https://github.com/moiseyalaev/HomeAssistant-Automation-Assistant
+image: ghcr.io/moiseyalaev/homeassistant-automation-assistant
+arch:
+  - aarch64
+
+# Home Assistant's sidebar is the only way in, and Home Assistant does the login.
+# Don't add `ports`: the app itself has no login.
+ingress: true
+panel_admin: true # only Home Assistant administrators
+panel_icon: mdi:robot-happy-outline
+panel_title: Assistant
+
+# A token for Home Assistant itself. No access to the Supervisor, the host or Home Assistant's files.
+homeassistant_api: true
+
+# Only the app's own folder, to bring in databases from another computer; see DOCS.md
+map:
+  - type: app_config
+    read_only: false
+
+# Stopped during a backup, so the databases are copied whole
+backup: cold
+backup_exclude:
+  - "*/simulator-*"
+
+options:
+  anthropic_api_key: null
+  expert_model: claude-opus-5-6
+  simulated_tests: false
+schema:
+  anthropic_api_key: password
+  expert_model: list(claude-opus-5-6|claude-sonnet-5-6)
+  simulated_tests: bool

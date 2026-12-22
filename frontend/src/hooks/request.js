@@ -1,5 +1,5 @@
 const UNREACHABLE =
-  "Can't reach the assistant. Check that the computer it runs on is on and awake, and that Tailscale is connected if you use it."
+  "Can't reach the assistant. Check that the computer or Home Assistant it runs on is on, and that Tailscale is connected if you use it."
 
 /** `fetch`, with a clear error when the backend itself can't be reached. */
 export async function reach(url, options) {

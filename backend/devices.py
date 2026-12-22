@@ -76,6 +76,13 @@ _RISKY_CONFIG = re.compile(
     re.IGNORECASE,
 )
 
+# What a script or automation may call without a yes. Everything else might reach a risky
+# device in a way that can't be seen here, such as by starting an automation.
+_ORDINARY_ACTIONS = {
+    "light", "switch", "input_boolean", "fan", "climate", "humidifier", "water_heater", "media_player",
+    "vacuum", "input_number", "input_select", "input_button", "button", "notify", "tts", "persistent_notification",
+}
+
 _EXPECTED_STATE = {"turn_on": "on", "turn_off": "off"}
 _VERIFIED_DOMAINS = {"light", "switch", "input_boolean", "fan", "siren"}
 
@@ -353,8 +360,7 @@ async def _entity_is_risky(entity: dict, seen: set[str]) -> bool:
     if domain == "cover" and attributes.get("device_class") in _ENTRY_COVERS:
         return True
     if domain in _NAMED_DOMAINS:
-        words = set(re.findall(r"[a-z]+", f"{entity_id} {_name(entity)}".lower()))
-        if words & _RISKY_WORDS and not words & _LIGHT_WORDS:
+        if _sounds_risky(f"{entity_id} {_name(entity)}"):
             return True
 
     # Groups and scenes list the entities they change.
@@ -372,6 +378,33 @@ async def _entity_is_risky(entity: dict, seen: set[str]) -> bool:
     return False
 
 
+def _sounds_risky(text: str) -> bool:
+    words = set(re.findall(r"[a-z]+", text.lower()))
+    return bool(words & _RISKY_WORDS and not words & _LIGHT_WORDS)
+
+
+def _step_is_risky(node: Any) -> bool:
+    """Whether a step, or one inside it, does more than ordinary actions on devices it names."""
+    if isinstance(node, list):
+        return any(map(_step_is_risky, node))
+    if not isinstance(node, dict):
+        return False
+    if "event" in node and not node.keys() & {"trigger", "platform"}:
+        return True  # any automation may be waiting for it
+    if (action := node.get("action") or node.get("service")) is not None:
+        domain = str(action).split(".", 1)[0]
+        if domain not in _ORDINARY_ACTIONS:
+            return True
+        if domain in _NAMED_DOMAINS:
+            # Relays are told apart by name, so they have to be named here
+            text = json.dumps(node)
+            if re.search(r"\{\{|area_id|floor_id|label_id", text) or any(
+                map(_sounds_risky, re.findall(r"\b[a-z_]+\.\w+", text))
+            ):
+                return True
+    return any(map(_step_is_risky, node.values()))
+
+
 async def _config_is_risky(domain: str, entity: dict) -> bool:
     try:
         if domain == "automation":
@@ -382,4 +415,4 @@ async def _config_is_risky(domain: str, entity: dict) -> bool:
         return True  # can't read it, so can't tell what it does
     # Only what it does counts, not its name or triggers.
     steps = config.get("sequence") or config.get("actions") or config.get("action")
-    return not steps or bool(_RISKY_CONFIG.search(json.dumps(steps)))
+    return not steps or bool(_RISKY_CONFIG.search(json.dumps(steps))) or _step_is_risky(steps)

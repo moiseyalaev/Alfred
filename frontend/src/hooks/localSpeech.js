@@ -2,7 +2,7 @@ import SegmentedTranscriber, { SAMPLE_RATE, toPcm16 } from './segments'
 
 export async function isLocalSpeechAvailable() {
   try {
-    const response = await fetch('/api/speech')
+    const response = await fetch('api/speech')
     return response.ok && (await response.json()).available
   } catch {
     return false
@@ -13,7 +13,7 @@ export async function isLocalSpeechAvailable() {
 const TAIL_MS = 250
 
 async function transcribe(samples) {
-  const response = await fetch('/api/speech', {
+  const response = await fetch('api/speech', {
     method: 'POST',
     headers: { 'Content-Type': 'application/octet-stream' },
     body: toPcm16(samples),
@@ -37,7 +37,7 @@ export default async function recordLocally({ onText, onEnded }) {
   let stream
   try {
     stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1 } })
-    await context.audioWorklet.addModule('/recorder-worklet.js')
+    await context.audioWorklet.addModule('recorder-worklet.js')
     await context.resume()
   } catch (error) {
     stream?.getTracks().forEach((track) => track.stop())

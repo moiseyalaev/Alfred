@@ -55,7 +55,7 @@ export default function AutomationPanel({ automation, onConfirm, onDismiss, onYa
     setIsValidating(true)
     setValidation(null)
     try {
-      const resp = await fetch('/api/validate', {
+      const resp = await fetch('api/validate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ yaml, kind }),

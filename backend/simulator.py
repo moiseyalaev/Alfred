@@ -61,7 +61,10 @@ async def run(
     "problems", "events": [{"at", "kind", "text"}], "ha_version"}.
     """
     if not is_installed():
-        raise SimulatorError("The simulator isn't installed. Run `just install-simulator` once, then try again.")
+        raise SimulatorError(
+            "The simulator isn't installed. On Home Assistant, turn on 'Simulated test runs' in this app's "
+            "configuration. Elsewhere, run `just install-simulator` once. Then try again."
+        )
     if not 1 <= len(scenarios) <= MAX_SCENARIOS:
         raise SimulatorError(f"Give between 1 and {MAX_SCENARIOS} scenarios.")
 
@@ -73,6 +76,10 @@ async def run(
         with tempfile.TemporaryDirectory(prefix="ha-sim-") as tmp:
             job_file, result_file = Path(tmp, "job.json"), Path(tmp, "results.jsonl")
             job_file.write_text(json.dumps(job, default=str))
+            user = {}
+            if (uid := settings.simulator_uid) is not None:
+                os.chown(tmp, uid, uid)
+                user = {"user": uid, "group": uid, "extra_groups": []}
             process = await asyncio.create_subprocess_exec(
                 str(_python()), "-m", "pytest", str(_RUNNER), "-q", "-c", os.devnull, "--rootdir", tmp,
                 "-p", "no:cacheprovider", "--asyncio-mode=auto",
@@ -83,6 +90,7 @@ async def run(
                 },
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.STDOUT,
+                **user,
             )
             try:
                 output, _ = await asyncio.wait_for(process.communicate(), TIMEOUT_SECONDS)

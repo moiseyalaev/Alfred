@@ -60,7 +60,7 @@ A request goes like this:
 
 The model is told not to deploy without confirmation, but the system does not rely on that. `create_automation`, `create_script` and `create_scene` are rejected in `backend/tools.py` unless the request carries `confirmed: true` from the UI, and the ID must match the pending draft. Confirm covers only the draft that was open when you pressed it: if the model replaces the draft during that reply, you have to confirm again. Editing an existing entry also requires the model to name it explicitly and the entry to exist, so a new draft can never overwrite one by accident. A model that tries to skip ahead gets an error back, and your house is unchanged. Confirmation is never saved: a draft restored after a restart still needs you to press Confirm.
 
-Direct control ("turn off the desk lamp") acts at once, except where a mistake could open up the house or do harm: locks, alarms, garage doors and gates, valves, sirens, and any scene, group or script that reaches them. Those are held in `backend/devices.py` until you press Confirm or answer with a plain "yes". Then exactly the held action runs, without the model in between. Any other message drops it, and it expires after two minutes. A garage opener that shows up as a plain switch is recognized only by words such as "garage" or "door" in its name.
+Direct control ("turn off the desk lamp") acts at once, except where a mistake could open up the house or do harm: locks, alarms, garage doors and gates, valves, sirens, and any scene, group or script that reaches them or does something the app can't follow, such as starting an automation. Those are held in `backend/devices.py` until you press Confirm or answer with a plain "yes". Then exactly the held action runs, without the model in between. Any other message drops it, and it expires after two minutes. A garage opener that shows up as a plain switch is recognized only by words such as "garage" or "door" in its name.
 
 Saving a scene never turns it on. If a scene draft includes one of those devices, the draft says so, because the question above only comes from this app: a dashboard button, voice assistant or automation that uses the scene runs it without asking.
 
@@ -132,6 +132,14 @@ For development with hot reload (frontend on `:5173`, backend on `:8000`, bridge
 ```bash
 just dev
 ```
+
+## Run it on Home Assistant
+
+With Home Assistant OS on a 64-bit ARM device, the app can run there instead of on a computer. It opens from the sidebar, behind Home Assistant's login, and works wherever Home Assistant does. See [homeassistant-app/DOCS.md](homeassistant-app/DOCS.md) for installing it, moving your data and what it may access.
+
+`python -m evals.home_assistant_app` runs it on a virtual home with a stand-in for Home Assistant's sidebar (Linux only).
+
+To release a version, change `version` in `homeassistant-app/config.yaml` and add it to `CHANGELOG.md` there. Merging that to `main` publishes the image.
 
 ## Run with Docker
 
@@ -242,9 +250,11 @@ just evals -k test_control
 | `BRIDGE_URL` | backend | Bridge address, default `http://localhost:8080`; set by Compose when using Docker |
 | `APP_HOST` | `just`, Docker Compose | Address the app listens on, default `127.0.0.1` (this computer only); `0.0.0.0` lets in your whole network |
 | `APP_ALLOWED_HOSTS` | backend | Extra names the app is opened under, comma-separated |
+| `TRUSTED_PEER` | backend | Set only by the Home Assistant package: the one address that may connect. It replaces the check for other websites, so leave it empty elsewhere |
 | `SESSION_DB_PATH` | backend | SQLite file for saved chats, default `data/sessions.db` |
 | `VERSION_DB_PATH` | backend | SQLite file for version history, default `data/versions.db` |
 | `SIMULATOR_PYTHON` | backend | Python of the simulator's environment, default `.venv-sim/bin/python` |
+| `SIMULATOR_UID` | backend | User id to run the simulator as. Set only by the Home Assistant package, because it needs root |
 | `SPEECH_PYTHON` | backend | Python of the local speech environment, default `.venv-speech/bin/python` |
 | `SPEECH_MODEL` | backend | Folder of the local speech model, default `speech/model` |
 | `SPEECH` | Docker Compose | `true` builds local speech recognition into the image, default `false` |
@@ -270,6 +280,7 @@ backend/      FastAPI app: chat endpoint, agent loop, tools, validation, session
 ha-bridge/    Go service: Home Assistant REST and WebSocket clients, caches, HTTP API
 frontend/     React app: chat, split-pane YAML editor, voice, status and deploy banners
 speech/       optional local speech recognition, with its own Python environment
+homeassistant-app/  the package for Home Assistant OS
 evals/        virtual home, and checks of the whole app against it
 justfile      setup, install, build, dev, run and test recipes
 plan.md       original architecture plan

@@ -103,6 +103,28 @@ async def test_risky_actions_wait_for_confirmation(bridge, entity_id, service):
     assert session["pending_action"]["calls"][0]["entity_ids"] == [entity_id]
 
 
+@pytest.mark.parametrize("step", [
+    {"action": "automation.trigger", "target": {"entity_id": "automation.let_me_in"}},
+    {"event": "let_me_in"},
+    {"if": [], "then": [{"service": "mqtt.publish", "data": {"topic": "x"}}]},
+    {"action": "{{ what }}"},
+    {"action": "switch.turn_on", "target": {"entity_id": "switch.front_door_relay"}},
+    {"action": "switch.turn_on", "target": {"area_id": "hall"}},
+])
+def test_steps_that_could_open_something(step):
+    assert devices._step_is_risky([{"delay": 1}, step])
+
+
+@pytest.mark.parametrize("step", [
+    {"action": "light.turn_off", "target": {"area_id": "hall"}},
+    {"action": "switch.turn_on", "target": {"entity_id": ["switch.fan", "switch.door_light"]}},
+    {"wait_for_trigger": [{"trigger": "sun", "event": "sunset"}]},
+    {"action": "notify.phone", "data": {"message": "The door is open"}},
+])
+def test_ordinary_steps(step):
+    assert not devices._step_is_risky([step])
+
+
 @pytest.mark.asyncio
 async def test_script_variables_need_confirmation(bridge):
     session = {}

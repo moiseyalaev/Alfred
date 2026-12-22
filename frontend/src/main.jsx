@@ -9,7 +9,8 @@ createRoot(document.getElementById('root')).render(
   </StrictMode>,
 )
 
-// Only over HTTPS or on localhost; browsers leave it out elsewhere
-if (import.meta.env.PROD && 'serviceWorker' in navigator) {
-  navigator.serviceWorker.register('/sw.js').catch(err => console.warn('Service worker not installed:', err))
+// Only over HTTPS or on localhost; browsers leave it out elsewhere.
+// Not inside Home Assistant's page, which can't be installed as this app.
+if (import.meta.env.PROD && 'serviceWorker' in navigator && window.self === window.top) {
+  navigator.serviceWorker.register('sw.js').catch(err => console.warn('Service worker not installed:', err))
 }

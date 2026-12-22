@@ -1,0 +1,64 @@
+name: Release for Home Assistant
+
+# Publishes the image when `version` in homeassistant-app/config.yaml is new.
+# A published version is never replaced.
+on:
+  push:
+    branches: [main]
+    paths: [homeassistant-app/config.yaml]
+  workflow_dispatch: # to try again after a failure
+
+permissions: {}
+
+concurrency: release-home-assistant-app
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: See whether this version is already published
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          image=$(sed -n 's/^image: //p' homeassistant-app/config.yaml)
+          version=$(sed -n 's/^version: "\(.*\)"$/\1/p' homeassistant-app/config.yaml)
+          echo "tag=$image:$version" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          # Any error but "no such package" stops here, or an outage could replace a version
+          if ! gh api --paginate "users/$GITHUB_REPOSITORY_OWNER/packages/container/${image##*/}/versions" \
+              --jq '.[].metadata.container.tags[]' > tags.txt 2> error.txt; then
+            cat error.txt
+            grep -q "HTTP 404" error.txt
+            : > tags.txt
+          fi
+          if grep -qxF "$version" tags.txt; then
+            echo "$version is already published"
+          else
+            echo "new=true" >> "$GITHUB_OUTPUT"
+          fi
+          rm tags.txt error.txt
+      - name: Build and check
+        if: steps.version.outputs.new
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          docker build -q -f homeassistant-app/Dockerfile --build-arg VERSION="$VERSION" -t "$TAG" .
+          homeassistant-app/test_image.sh "$TAG"
+      - name: Publish
+        if: steps.version.outputs.new
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+          TOKEN: ${{ github.token }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push -q "$TAG"

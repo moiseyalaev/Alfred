@@ -16,7 +16,7 @@ export default function useEditableList() {
     setLoading(true)
     setError(null)
     try {
-      const resp = await fetch('/api/editable')
+      const resp = await fetch('api/editable')
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`)
       const data = await resp.json()
       const merged = [

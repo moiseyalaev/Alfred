@@ -14,7 +14,7 @@ export default function useRegistryStatus() {
     const check = async () => {
       let ready = false
       try {
-        const response = await fetch('/api/status')
+        const response = await fetch('api/status')
         const data = await response.json()
         ready = data.registry_available === true
         if (!cancelled) setAvailable(data.registry_available !== false)
