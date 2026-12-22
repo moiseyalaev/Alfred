@@ -1,22 +1,120 @@
-"""In-memory session store. Swap dict → SQLite later if persistence needed."""
+"""Session store: live dicts in memory, written through to SQLite.
+
+Callers mutate the session dict in place, so they must call save() after each
+change. Only the history and the pending draft are stored. Confirmation belongs
+to a single request and is never saved, so a restored draft still needs it.
+"""
 from __future__ import annotations
 
+import json
+import logging
+import sqlite3
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
 from typing import Any, Optional, Tuple
 
+from .config import settings
+
+log = logging.getLogger(__name__)
 
 sessions: dict[str, dict[str, Any]] = {}
 
 
-def get_or_create(session_id: Optional[str]) -> Tuple[str, dict]:
-    if session_id is None or session_id not in sessions:
-        session_id = str(uuid.uuid4())
+@contextmanager
+def _db() -> Iterator[sqlite3.Connection]:
+    path = Path(settings.session_db_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(path)
+    try:
+        with conn:  # commit on success, roll back on error
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS sessions ("
+                "id TEXT PRIMARY KEY, history TEXT NOT NULL, pending_automation TEXT NOT NULL)"
+            )
+            yield conn
+    finally:
+        conn.close()
+
+
+def init() -> None:
+    """Create the database, so a bad path fails at startup rather than mid-chat."""
+    with _db():
+        pass
+
+
+def get(session_id: str) -> Optional[dict]:
+    """Return a session from memory or, after a restart, from the database."""
+    if session_id not in sessions:
+        with _db() as conn:
+            row = conn.execute(
+                "SELECT history, pending_automation FROM sessions WHERE id = ?", (session_id,)
+            ).fetchone()
+        if row is None:
+            return None
         sessions[session_id] = {
-            "history": [],
-            "pending_automation": None,
+            "history": json.loads(row[0]),
+            "pending_automation": json.loads(row[1]),
         }
-    return session_id, sessions[session_id]
+    return sessions[session_id]
+
+
+def get_or_create(session_id: Optional[str]) -> Tuple[str, dict]:
+    session = get(session_id) if session_id else None
+    if session is None:
+        session_id = str(uuid.uuid4())
+        session = sessions[session_id] = {"history": [], "pending_automation": None}
+    return session_id, session
+
+
+def save(session_id: str) -> None:
+    """Write a session to the database.
+
+    Does nothing for a cleared session, so a reply that is still streaming can't
+    bring it back.
+    """
+    session = sessions.get(session_id)
+    if session is None:
+        return
+    try:
+        with _db() as conn:
+            conn.execute(
+                "INSERT OR REPLACE INTO sessions (id, history, pending_automation) VALUES (?, ?, ?)",
+                (session_id, json.dumps(session["history"]), json.dumps(session["pending_automation"])),
+            )
+    except (sqlite3.Error, OSError):
+        # The live session still works; losing the chat over a full disk would be worse.
+        log.exception("could not save session %s", session_id)
 
 
 def clear(session_id: str) -> None:
     sessions.pop(session_id, None)
+    with _db() as conn:
+        conn.execute("DELETE FROM sessions WHERE id = ?", (session_id,))
+
+
+def visible_messages(session: dict) -> list[dict]:
+    """Rebuild the chat bubbles the browser showed: no tool traffic or hidden messages.
+
+    Text from every step of one agent turn goes in a single bubble, as when streaming.
+    """
+    messages: list[dict] = []
+    new_turn = True
+    for msg in session["history"]:
+        content = msg["content"]
+        if msg["role"] == "user":
+            if isinstance(content, str):  # a list holds tool results, mid-turn
+                new_turn = True
+                if not msg.get("hidden"):
+                    messages.append({"role": "user", "content": content})
+            continue
+        text = "".join(b["text"] for b in content if b["type"] == "text")
+        if not text:
+            continue
+        if new_turn:
+            messages.append({"role": "assistant", "content": text})
+            new_turn = False
+        else:
+            messages[-1]["content"] += text
+    return messages

@@ -1,7 +1,7 @@
-import { Zap, RotateCcw, Volume2, VolumeX } from 'lucide-react'
+import { Zap, History, RotateCcw, Volume2, VolumeX } from 'lucide-react'
 import styles from './Header.module.css'
 
-export default function Header({ onReset, voiceEnabled, onToggleVoice, hasRecognition }) {
+export default function Header({ onReset, onOpenHistory, voiceEnabled, onToggleVoice, hasRecognition }) {
   return (
     <header className={styles.header}>
       <div className={styles.left}>
@@ -23,6 +23,9 @@ export default function Header({ onReset, voiceEnabled, onToggleVoice, hasRecogn
             {voiceEnabled ? <Volume2 size={16} /> : <VolumeX size={16} />}
           </button>
         )}
+        <button className={styles.btn} onClick={onOpenHistory} title="Version history">
+          <History size={16} />
+        </button>
         <button className={styles.btn} onClick={onReset} title="New conversation">
           <RotateCcw size={16} />
         </button>

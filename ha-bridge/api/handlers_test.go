@@ -178,3 +178,23 @@ func TestListScripts_usesRegistryUniqueID(t *testing.T) {
 		t.Errorf("got %v", got)
 	}
 }
+
+func TestTraces_rejectsOtherDomains(t *testing.T) {
+	h := newTestHandler(nil)
+	for _, q := range []string{"", "?domain=light&id=1", "?domain=automation"} {
+		rec := httptest.NewRecorder()
+		h.Traces(rec, httptest.NewRequest("GET", "/traces"+q, nil))
+		if rec.Code != http.StatusBadRequest {
+			t.Errorf("%q: expected 400, got %d", q, rec.Code)
+		}
+	}
+}
+
+func TestLogbook_requiresEntityID(t *testing.T) {
+	h := newTestHandler(nil)
+	rec := httptest.NewRecorder()
+	h.Logbook(rec, httptest.NewRequest("GET", "/logbook?hours=24", nil))
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("expected 400, got %d", rec.Code)
+	}
+}

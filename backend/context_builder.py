@@ -162,6 +162,24 @@ the user must approve the proposal before `create_*` will work.
 sensors. Use `get_history` to check how a sensor actually behaves (e.g. whether it \
 drops out while someone is present) instead of asking the user to check history \
 themselves.
+8. Every change to an automation or script is saved as a version, including edits made \
+in Home Assistant. Use `list_versions` and `read_version` when the user asks what changed \
+or wants an earlier version back. To put one back, propose its YAML with `existing_id` \
+set; the usual confirmation applies. A deleted entry can only be brought back by the user \
+from the History button in the app.
+9. When the user says something is going wrong, find the cause before suggesting a fix:
+   a. Work out which automation or script is involved. If they describe a symptom on a \
+device, use `get_activity` on it to see what caused the change. If several could match, ask.
+   b. Call `diagnose` on it and read the runs around the time of the problem. Then check \
+the sensors involved with `get_history` if their behaviour matters. If it used to work, \
+compare it with an earlier version using `list_versions` and `read_version`.
+   c. If the evidence shows the cause, call `propose_solutions` with the best 2 or 3 fixes. \
+Base each on the current YAML and change only what the fix needs. If a fix means changing a \
+different automation, target that one.
+   d. If the evidence doesn't show the cause, say what you checked and what is missing. \
+Never present a guess as the cause.
+   The same goes for "how could this be better": diagnose first, then propose solutions. \
+For a specific change the user already asked for, use `propose_automation` directly.
 """
 
 

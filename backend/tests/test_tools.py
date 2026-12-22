@@ -41,7 +41,8 @@ async def test_create_script_dispatches_to_bridge_write_script():
         "id": "say_hi", "kind": "script", "name": "Say Hi", "description": "", "yaml": "alias: Say Hi\n", "is_existing": True,
     }}
     block = make_block("create_script", {"automation_id": "say_hi"})
-    with patch.object(tools.bridge, "write_script", new=AsyncMock(return_value=None)) as mock_write:
+    with patch.object(tools.bridge, "get_script_config", new=AsyncMock(return_value={"alias": "Say hi"})), \
+         patch.object(tools.bridge, "write_script", new=AsyncMock(return_value=None)) as mock_write:
         result = await tools.dispatch(block, session, confirmed=True)
     mock_write.assert_awaited_once_with("say_hi", "alias: Say Hi\n")
     assert "successfully" in result.lower() or "written" in result.lower()

@@ -10,6 +10,8 @@ import yaml
 
 from . import bridge_client as bridge
 from . import devices
+from . import versions
+from .diagnose import build_report, find_references, summarize_activity
 from .history import summarize
 
 log = logging.getLogger(__name__)
@@ -153,6 +155,37 @@ TOOLS = [
         },
     },
     {
+        "name": "list_versions",
+        "description": (
+            "List the saved versions of an existing automation or script, newest first: when "
+            "each was saved, where the change came from (this app, a restore, or an edit in "
+            "Home Assistant) and how many lines changed. Read-only."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "kind": {"type": "string", "enum": ["automation", "script"]},
+                "id": {"type": "string", "description": "The id from list_existing"},
+            },
+            "required": ["kind", "id"],
+        },
+    },
+    {
+        "name": "read_version",
+        "description": (
+            "Read the full YAML of one saved version. Read-only. To put it back, pass that "
+            "YAML to propose_automation or propose_script with existing_id set, so the user "
+            "can confirm it."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "version_id": {"type": "integer", "description": "The version_id from list_versions"},
+            },
+            "required": ["version_id"],
+        },
+    },
+    {
         "name": "resolve_ids",
         "description": (
             "Turn the opaque ids found in automation YAML (the `entity_id` and `device_id` "
@@ -200,7 +233,105 @@ TOOLS = [
             "required": ["entity_ids"],
         },
     },
+    {
+        "name": "diagnose",
+        "description": (
+            "Start here when an automation or script misbehaves. Returns its YAML, whether it is "
+            "enabled, the current state of every entity it uses (flagging ones that don't exist), "
+            "and its last few runs from Home Assistant's traces: what triggered each, which "
+            "conditions passed or failed with the actual values, which actions ran, and any "
+            "error. Read-only."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "kind": {"type": "string", "enum": ["automation", "script"]},
+                "id": {"type": "string", "description": "The id from list_existing"},
+            },
+            "required": ["kind", "id"],
+        },
+    },
+    {
+        "name": "get_activity",
+        "description": (
+            "List recent state changes of up to 4 entities with what caused each one: which "
+            "automation or script, a person, or the device itself. Use it when the user describes "
+            "a symptom on a device ('the light turned off by itself') to find the automation "
+            "responsible. Read-only."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "entity_ids": {"type": "array", "items": {"type": "string"}, "maxItems": 4},
+                "hours": {"type": "integer", "description": "Look-back window, 1-168. Default 24."},
+            },
+            "required": ["entity_ids"],
+        },
+    },
+    {
+        "name": "propose_solutions",
+        "description": (
+            "Show the user the best 2 or 3 ways to fix a problem, as cards they can pick from. "
+            "Use it after diagnosing, instead of propose_automation. Put your recommendation "
+            "first. The solutions must differ in approach, not just in a number. Nothing is "
+            "written: a picked solution opens as a draft the user still has to confirm."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "problem": {
+                    "type": "string",
+                    "description": "The cause you found and the evidence for it, in one or two plain sentences",
+                },
+                "solutions": {
+                    "type": "array",
+                    "minItems": 2,
+                    "maxItems": 3,
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "title": {"type": "string", "description": "What it does, in a few words"},
+                            "description": {
+                                "type": "string",
+                                "description": "What changes and why that fixes the problem, in plain English",
+                            },
+                            "tradeoff": {"type": "string", "description": "The downside or risk, in one sentence"},
+                            "kind": {"type": "string", "enum": ["automation", "script"]},
+                            "yaml": {
+                                "type": "string",
+                                "description": (
+                                    "The complete updated YAML, keeping everything unrelated to the fix. "
+                                    "Leave out only if the fix is not a YAML change, e.g. moving a sensor."
+                                ),
+                            },
+                            "existing_id": {
+                                "type": "string",
+                                "description": "The id of the entry the YAML replaces. Leave out to create a new one.",
+                            },
+                        },
+                        "required": ["title", "description", "tradeoff"],
+                    },
+                },
+            },
+            "required": ["problem", "solutions"],
+        },
+    },
+    {
+        "name": "choose_solution",
+        "description": (
+            "Open one of the solutions you last proposed as a draft, when the user picks it in "
+            "words ('the second one'). They still have to confirm the draft."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {"number": {"type": "integer", "description": "1 for the first solution"}},
+            "required": ["number"],
+        },
+    },
 ]
+
+# Tools that change the draft in the side panel, so the frontend needs the new one.
+DRAFT_TOOLS = {"propose_automation", "propose_script", "choose_solution"}
 
 
 async def dispatch(block, session: dict, confirmed: bool) -> str:
@@ -237,14 +368,29 @@ async def dispatch(block, session: dict, confirmed: bool) -> str:
             return f"Could not read {inp['kind']} '{inp['id']}': {e}"
         return yaml.safe_dump(config, sort_keys=False)
 
+    if name == "list_versions":
+        try:
+            current = await versions.capture(inp["kind"], inp["id"])
+        except Exception as e:
+            return f"Could not check {inp['kind']} '{inp['id']}' in Home Assistant: {e}"
+        saved = versions.list_versions(inp["kind"], inp["id"])
+        return json.dumps({
+            "exists_now": current is not None,
+            "versions": [
+                {"version_id": v["id"], "saved_at": v["created_at"], "source": v["source"],
+                 "name": v["name"], "lines_added": v["added"], "lines_removed": v["removed"]}
+                for v in saved
+            ],
+        })
+
+    if name == "read_version":
+        version = versions.get(inp["version_id"])
+        if version is None:
+            return f"There is no version {inp['version_id']}. Call list_versions to get valid ids."
+        return versions.to_yaml(version["config"])
+
     if name == "resolve_ids":
-        resolved = {}
-        for opaque_id in inp["ids"]:
-            try:
-                resolved[opaque_id] = await bridge.resolve_id(opaque_id)
-            except Exception:
-                resolved[opaque_id] = "not found in the entity or device registry"
-        return json.dumps(resolved)
+        return json.dumps({i: await _resolve(i) for i in inp["ids"]})
 
     if name == "get_history":
         entity_ids = inp["entity_ids"][:4]
@@ -259,6 +405,30 @@ async def dispatch(block, session: dict, confirmed: bool) -> str:
             "window_hours": hours,
             **summarize(raw, max_dropout_min=max_dropout, trigger_delay_min=trigger_delay),
         })
+
+    if name == "diagnose":
+        return await _diagnose(inp["kind"], inp["id"])
+
+    if name == "get_activity":
+        hours = max(1, min(int(inp.get("hours") or 24), 168))
+        try:
+            entries = await bridge.get_logbook(inp["entity_ids"][:4], hours)
+        except Exception as e:
+            return f"Error fetching activity: {e}"
+        return json.dumps({"window_hours": hours, **summarize_activity(entries)})
+
+    if name == "propose_solutions":
+        return await _propose_solutions(inp, session)
+
+    if name == "choose_solution":
+        try:
+            pending = choose_solution(session, inp["number"])
+        except ValueError as e:
+            return str(e)
+        return (
+            f"Opened as a draft (id={pending['id']}). The user now sees a preview with "
+            "Confirm/Cancel. Nothing has been written yet."
+        )
 
     if name == "create_automation":
         log.info("create_automation: called — confirmed=%s input=%s", confirmed, inp)
@@ -279,7 +449,7 @@ async def dispatch(block, session: dict, confirmed: bool) -> str:
             return f"Automation ID mismatch. Expected {pending['id']}."
         log.info("create_automation: writing id=%s name=%r", pending["id"], pending["name"])
         try:
-            await bridge.write_automation(pending["id"], pending["yaml"])
+            await versions.deploy("automation", pending["id"], pending["yaml"])
             session["pending_automation"] = None
             log.info("create_automation: success")
             return f"Automation '{pending['name']}' successfully written to Home Assistant."
@@ -300,7 +470,7 @@ async def dispatch(block, session: dict, confirmed: bool) -> str:
             return f"Script ID mismatch. Expected {pending['id']}."
         log.info("create_script: writing id=%s name=%r", pending["id"], pending["name"])
         try:
-            await bridge.write_script(pending["id"], pending["yaml"])
+            await versions.deploy("script", pending["id"], pending["yaml"])
             session["pending_automation"] = None
             return f"Script '{pending['name']}' successfully written to Home Assistant."
         except Exception as e:
@@ -318,6 +488,86 @@ async def _fetch_config(kind: str, entry_id: str) -> dict:
     raise ValueError("kind must be 'automation' or 'script'")
 
 
+async def _diagnose(kind: str, entry_id: str) -> str:
+    try:
+        config = await _fetch_config(kind, entry_id)
+        entities, _ = await bridge.get_entities()
+    except Exception as e:
+        return f"Could not read {kind} '{entry_id}': {e}. Call list_existing to get valid ids."
+
+    _, opaque = find_references(config, set())
+    resolved = {i: await _resolve(i) for i in sorted(opaque)}
+    try:
+        traces = await bridge.get_traces(kind, entry_id)
+    except Exception as e:
+        log.warning("diagnose: could not read traces for %s/%s: %s", kind, entry_id, e)
+        traces = None
+    return json.dumps(build_report(kind, entry_id, config, entities, resolved, traces), default=str)
+
+
+async def _resolve(opaque_id: str) -> dict | str:
+    try:
+        return await bridge.resolve_id(opaque_id)
+    except Exception:
+        return "not found in the entity or device registry"
+
+
+async def _propose_solutions(inp: dict, session: dict) -> str:
+    """Store the options for the UI. Bad ones are sent back so the user never sees a broken card."""
+    solutions = inp["solutions"]
+    if not 2 <= len(solutions) <= 3:
+        return "Propose 2 or 3 solutions. Nothing was shown to the user."
+    for n, s in enumerate(solutions, 1):
+        if not s.get("yaml"):
+            continue
+        kind = s.get("kind", "automation")
+        try:
+            parsed = yaml.safe_load(s["yaml"])
+        except yaml.YAMLError as e:
+            return f"Solution {n} has invalid YAML: {e}. Nothing was shown to the user."
+        if not isinstance(parsed, dict):
+            return f"Solution {n}: the YAML must be a mapping. Nothing was shown to the user."
+        if s.get("existing_id"):
+            try:
+                await _fetch_config(kind, s["existing_id"])
+            except Exception as e:
+                return (f"Solution {n}: could not find existing {kind} '{s['existing_id']}' ({e}). "
+                        "Call list_existing to get valid ids. Nothing was shown to the user.")
+    # A new id each time, so a click on an old card can't open a newer card's solution.
+    session["solutions"] = {"id": str(uuid.uuid4())[:8], "problem": inp["problem"], "solutions": solutions}
+    return (
+        "The user now sees the problem and the solutions as cards. Don't repeat them. "
+        "Say in one sentence which you recommend and why, and ask which they want."
+    )
+
+
+def choose_solution(session: dict, number: int) -> dict:
+    """Stage one of the last proposed solutions as the pending draft, unconfirmed."""
+    solutions = (session.get("solutions") or {}).get("solutions") or []
+    if not 1 <= number <= len(solutions):
+        raise ValueError(f"There is no solution {number} to open.")
+    chosen = solutions[number - 1]
+    if not chosen.get("yaml"):
+        raise ValueError("That solution is something to do by hand, so there is no draft to open.")
+    return _stage(
+        chosen.get("kind", "automation"), chosen.get("existing_id"),
+        yaml.safe_load(chosen["yaml"]).get("alias") or chosen["title"],
+        chosen["description"], chosen["yaml"], session,
+    )
+
+
+def _stage(kind: str, existing_id: str | None, name: str, description: str, yaml_text: str, session: dict) -> dict:
+    session["pending_automation"] = {
+        "id": existing_id or str(uuid.uuid4())[:8],
+        "name": name,
+        "description": description,
+        "yaml": yaml_text,
+        "kind": kind,
+        "is_existing": bool(existing_id),
+    }
+    return session["pending_automation"]
+
+
 async def _propose(kind: str, inp: dict, session: dict) -> str:
     """Stage a proposal in the session. Nothing is written until the user confirms."""
     # Only an explicit existing_id targets an existing entry. Never infer it from the
@@ -329,18 +579,9 @@ async def _propose(kind: str, inp: dict, session: dict) -> str:
         except Exception as e:
             return (f"Could not find existing {kind} '{existing_id}' ({e}). "
                     f"Call list_existing to get valid ids. Nothing was proposed.")
-        entry_id, is_existing = existing_id, True
-    else:
-        entry_id, is_existing = str(uuid.uuid4())[:8], False
 
-    session["pending_automation"] = {
-        "id": entry_id,
-        "name": inp["name"],
-        "description": inp["description"],
-        "yaml": inp["yaml"],
-        "kind": kind,
-        "is_existing": is_existing,
-    }
+    pending = _stage(kind, existing_id, inp["name"], inp["description"], inp["yaml"], session)
+    entry_id, is_existing = pending["id"], pending["is_existing"]
     log.info("propose_%s: stored id=%s name=%r is_existing=%s", kind, entry_id, inp["name"], is_existing)
     action = f"update the existing {kind}" if is_existing else f"create a new {kind}"
     return (

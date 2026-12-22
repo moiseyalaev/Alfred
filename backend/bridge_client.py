@@ -146,3 +146,23 @@ async def get_history(entity_ids: list[str], hours: int) -> list[list[dict]]:
     )
     r.raise_for_status()
     return r.json()
+
+
+async def get_traces(kind: str, entry_id: str) -> list[dict]:
+    """HA's stored execution traces for one automation or script."""
+    r = await get_client().get(
+        f"{settings.bridge_url}/traces", params={"domain": kind, "id": entry_id}, timeout=30
+    )
+    r.raise_for_status()
+    return r.json()
+
+
+async def get_logbook(entity_ids: list[str], hours: int) -> list[dict]:
+    """HA's logbook for the last `hours` hours: state changes and what caused them."""
+    r = await get_client().get(
+        f"{settings.bridge_url}/logbook",
+        params={"entity_id": ",".join(entity_ids), "hours": hours},
+        timeout=30,
+    )
+    r.raise_for_status()
+    return r.json()

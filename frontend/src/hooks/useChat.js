@@ -1,18 +1,68 @@
-import { useState, useCallback, useRef } from 'react'
+import { useState, useCallback, useEffect, useRef } from 'react'
+
+// The backend stores the conversation; the browser only remembers which one it was
+// and whether its draft was dismissed.
+const SESSION_KEY = 'ha-assistant-session'
+const DISMISSED_KEY = 'ha-assistant-draft-dismissed'
 
 export default function useChat() {
   const [messages, setMessages] = useState([])
-  const [isLoading, setIsLoading] = useState(false)
+  const [isLoading, setIsLoading] = useState(() => !!localStorage.getItem(SESSION_KEY))
   const [isStreaming, setIsStreaming] = useState(false)
   const [pendingAutomation, setPendingAutomation] = useState(null)
   const [isConfirming, setIsConfirming] = useState(false)
   // Device action waiting for a yes: { id, actions: [text] }
   const [pendingAction, setPendingAction] = useState(null)
   const [error, setError] = useState(null)
-  const sessionIdRef = useRef(null)
+  const sessionIdRef = useRef(localStorage.getItem(SESSION_KEY))
   const abortRef = useRef(null)
   // Tracks user edits to the YAML panel — separate from the LLM-proposed version
   const editedYamlRef = useRef(null)
+
+  const rememberSession = useCallback((id) => {
+    sessionIdRef.current = id
+    if (id) localStorage.setItem(SESSION_KEY, id)
+    else localStorage.removeItem(SESSION_KEY)
+  }, [])
+
+  const showAutomation = useCallback((automation) => {
+    // New proposal from LLM — reset edited YAML to the fresh proposal
+    editedYamlRef.current = null
+    localStorage.removeItem(DISMISSED_KEY)
+    setPendingAutomation(automation)
+  }, [])
+
+  // Restore the previous conversation after a page reload
+  useEffect(() => {
+    const id = sessionIdRef.current
+    if (!id) return
+    const controller = new AbortController()
+    abortRef.current = controller
+
+    const restore = async () => {
+      try {
+        const resp = await fetch(`/api/session/${id}`, { signal: controller.signal })
+        if (sessionIdRef.current !== id) return // reset while loading
+        if (resp.status === 404) {
+          rememberSession(null)
+          return
+        }
+        if (!resp.ok) throw new Error(`Server error ${resp.status}`)
+        const data = await resp.json()
+        if (sessionIdRef.current !== id) return
+        setMessages(prev => prev.length ? prev : data.messages)
+        if (!localStorage.getItem(DISMISSED_KEY)) setPendingAutomation(data.automation)
+      } catch (err) {
+        // Keep the id: the backend may only be restarting
+        if (err.name !== 'AbortError') console.warn('Could not restore the conversation:', err)
+      } finally {
+        if (!controller.signal.aborted) setIsLoading(false)
+        if (abortRef.current === controller) abortRef.current = null
+      }
+    }
+    restore()
+    return () => controller.abort()
+  }, [rememberSession])
 
   const send = useCallback(async (message, confirmed = false, actionDecision = null) => {
     setError(null)
@@ -71,7 +121,7 @@ export default function useChat() {
           try {
             const data = JSON.parse(line.slice(6))
 
-            if (data.session_id) sessionIdRef.current = data.session_id
+            if (data.session_id) rememberSession(data.session_id)
 
             if (data.text) {
               assistantText += data.text
@@ -98,9 +148,15 @@ export default function useChat() {
             if (data.pending_action) setPendingAction(data.pending_action)
 
             if (data.automation) {
-              // New proposal from LLM — reset edited YAML to the fresh proposal
-              editedYamlRef.current = null
-              setPendingAutomation(data.automation)
+              showAutomation(data.automation)
+            }
+
+            if (data.solutions) {
+              setMessages(prev => {
+                const updated = [...prev]
+                updated[updated.length - 1] = { ...updated[updated.length - 1], solutions: data.solutions }
+                return updated
+              })
             }
 
             if (data.done) {
@@ -132,7 +188,7 @@ export default function useChat() {
       setIsConfirming(false)
       if (abortRef.current === controller) abortRef.current = null
     }
-  }, [])
+  }, [rememberSession, showAutomation])
 
   // Called by AutomationPanel when user edits the YAML textarea
   const updateEditedYaml = useCallback((yaml) => {
@@ -150,7 +206,7 @@ export default function useChat() {
     setMessages([])
     setPendingAction(null)
     setPendingAutomation(null)
-    sessionIdRef.current = null
+    rememberSession(null)
     editedYamlRef.current = null
 
     const controller = new AbortController()
@@ -187,10 +243,9 @@ export default function useChat() {
           if (!line.startsWith('data: ')) continue
           try {
             const data = JSON.parse(line.slice(6))
-            if (data.session_id) sessionIdRef.current = data.session_id
+            if (data.session_id) rememberSession(data.session_id)
             if (data.automation) {
-              editedYamlRef.current = null
-              setPendingAutomation(data.automation)
+              showAutomation(data.automation)
             }
             if (data.text) {
               assistantText += data.text
@@ -223,7 +278,24 @@ export default function useChat() {
       setIsStreaming(false)
       if (abortRef.current === controller) abortRef.current = null
     }
-  }, [])
+  }, [rememberSession, showAutomation])
+
+  // Opens a proposed solution in the YAML panel. Nothing is written until Confirm.
+  const chooseSolution = useCallback(async (solutionsId, number) => {
+    setError(null)
+    try {
+      const resp = await fetch('/api/solutions/choose', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ session_id: sessionIdRef.current, solutions_id: solutionsId, number }),
+      })
+      const data = await resp.json()
+      if (!resp.ok) throw new Error(data.error || `Server error ${resp.status}`)
+      showAutomation(data.automation)
+    } catch (err) {
+      setError(err.message)
+    }
+  }, [showAutomation])
 
   const confirm = useCallback(() => {
     send('', true)
@@ -237,6 +309,7 @@ export default function useChat() {
   const dismissAutomation = useCallback(() => {
     setPendingAutomation(null)
     editedYamlRef.current = null
+    localStorage.setItem(DISMISSED_KEY, '1')
   }, [])
 
   const reset = useCallback(() => {
@@ -245,9 +318,12 @@ export default function useChat() {
     setPendingAutomation(null)
     setIsConfirming(false)
     setError(null)
-    sessionIdRef.current = null
+    if (sessionIdRef.current) {
+      fetch(`/api/session/${sessionIdRef.current}`, { method: 'DELETE' }).catch(() => {})
+    }
+    rememberSession(null)
     editedYamlRef.current = null
-  }, [])
+  }, [rememberSession])
 
   return {
     messages,
@@ -260,6 +336,7 @@ export default function useChat() {
     send,
     confirm,
     answerAction,
+    chooseSolution,
     dismissAutomation,
     updateEditedYaml,
     reset,

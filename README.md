@@ -16,7 +16,7 @@ Browser  (React + Vite)
 Backend  (Python, FastAPI)          :8000
    ├─ agent loop with tool use (Anthropic SDK)
    ├─ system prompt built from your live entity list
-   ├─ per-session history and the pending automation
+   ├─ per-session history and the pending automation, saved in SQLite
    └─ the human-confirm gate
    ▼
 HA bridge  (Go)                     :8080
@@ -40,6 +40,10 @@ A request goes like this:
    | `resolve_ids` | Turn the hex ids in device triggers into real entity, device and area names |
    | `get_history` | Summarize a sensor's recorded history, including brief false-vacancy dropouts |
    | `control_device` | Change devices right now, e.g. lights, climate, media, scenes |
+   | `list_versions` / `read_version` | List the saved versions of an automation or script, and read one |
+   | `diagnose` | Explain why an automation did or didn't run, from Home Assistant's traces |
+   | `get_activity` | List a device's recent changes and what caused each one |
+   | `propose_solutions` / `choose_solution` | Show the best 2-3 fixes as cards, and open the picked one as a draft |
    | `propose_automation` / `propose_script` | Show a named YAML draft in the side panel, new or as an edit of an existing entry |
    | `create_automation` / `create_script` | Write the confirmed draft to Home Assistant |
 
@@ -50,9 +54,15 @@ A request goes like this:
 
 ## The confirm gate
 
-The model is told not to deploy without confirmation, but the system does not rely on that. `create_automation` and `create_script` are rejected in `backend/tools.py` unless the request carries `confirmed: true` from the UI, and the ID must match the pending draft. Editing an existing entry also requires the model to name it explicitly and the entry to exist, so a new draft can never overwrite one by accident. A model that tries to skip ahead gets an error back, and your house is unchanged.
+The model is told not to deploy without confirmation, but the system does not rely on that. `create_automation` and `create_script` are rejected in `backend/tools.py` unless the request carries `confirmed: true` from the UI, and the ID must match the pending draft. Editing an existing entry also requires the model to name it explicitly and the entry to exist, so a new draft can never overwrite one by accident. A model that tries to skip ahead gets an error back, and your house is unchanged. Confirmation is never saved: a draft restored after a restart still needs you to press Confirm.
 
 Direct control ("turn off the desk lamp") acts at once, except where a mistake could open up the house or do harm: locks, alarms, garage doors and gates, valves, sirens, and any scene, group or script that reaches them. Those are held in `backend/devices.py` until you press Confirm or answer with a plain "yes". Then exactly the held action runs, without the model in between. Any other message drops it, and it expires after two minutes. A garage opener that shows up as a plain switch is recognized only by words such as "garage" or "door" in its name.
+
+## Fixing an automation
+
+Say what is going wrong, for example "my room light stays on when I leave". The agent finds the automation involved, reads its last runs (what triggered each one, which condition blocked it and with what value, which action failed), and shows the cause with 2-3 ways to fix it. Picking one opens it in the YAML panel, where it still needs Confirm.
+
+Home Assistant keeps the last 5 runs of each automation by default, so report a problem soon after it happens, or raise [`stored_traces`](https://www.home-assistant.io/docs/automation/yaml/) on a busy automation. Reading runs needs a token from an admin user.
 
 ## Features
 
@@ -63,9 +73,17 @@ Direct control ("turn off the desk lamp") acts at once, except where a mistake c
 - Edit existing automations and scripts: type `/` to pick one, or just ask about it in chat
 - Sensor history analysis, e.g. how often a presence sensor drops out while you're still there
 - Validation before deploy: YAML parsing, required fields, and a check that every referenced entity exists
+- Chats and unconfirmed drafts survive a page reload or a backend restart
+- Version history for automations and scripts, with one-click restore (see below)
 - Voice input and spoken replies through the browser's Web Speech API
 - Connection status banner when the bridge or the registry is unavailable
 - Automations are written as Home Assistant config entries, so they stay editable in the HA UI
+
+## Version history
+
+Before anything is written to Home Assistant, the version being replaced is saved. If it can't be saved, nothing is written. The app also checks for outside changes every 5 minutes, and again whenever you open an entry's history, so edits made in Home Assistant's own editor are kept too.
+
+Press the clock button in the header to see each automation's and script's versions, what restoring one would change, and to restore it. Restoring adds a new version, so it can be undone the same way, and it can bring back an entry that was deleted. You can also ask in chat, for example "put the desk lamp automation back to how it was yesterday".
 
 ## Requirements
 
@@ -97,6 +115,9 @@ just dev
 | `HA_URL` | bridge | For example `http://homeassistant.local:8123` |
 | `HA_TOKEN` | bridge | Long-lived Home Assistant access token |
 | `BRIDGE_URL` | backend | Bridge address, default `http://localhost:8080` |
+| `SESSION_DB_PATH` | backend | SQLite file for saved chats, default `data/sessions.db` |
+| `VERSION_DB_PATH` | backend | SQLite file for version history, default `data/versions.db` |
+| `VERSION_SYNC_SECONDS` | backend | How often to look for changes made outside the app, default `300`; `0` turns it off |
 
 The model (`claude-sonnet-4-6`) and the entity domains included in context (lights, switches, climate, covers, media players, scenes, scripts and a few more) are set at the top of `backend/claude_client.py`.
 
@@ -113,6 +134,9 @@ plan.md       original architecture plan
 ## Limitations
 
 - Built for personal use on a home network. There is no authentication on the app itself, so do not expose it to the internet.
-- Sessions live in memory and are lost when the backend restarts.
+- The browser remembers one conversation at a time. Starting a new one, or picking an entry to edit with `/`, deletes the previous one.
+- Chats are stored unencrypted in the SQLite file, including device names and states the agent looked up.
+- Version history starts when the app first connects. If an entry is edited twice in Home Assistant between two checks, only the later edit is saved.
+- Version history covers what Home Assistant lets the app read and write: automations with an `id` and scripts stored in its own files. It does not cover helpers, scenes, dashboards or devices.
 - The Docker Compose files are a starting point and do not yet build the frontend into the image; use `just run`.
 - Device names and states from your Home Assistant instance are sent to the Anthropic API as part of each request.

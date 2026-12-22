@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 
 import anthropic
 
@@ -22,6 +22,7 @@ def _block_to_dict(block) -> dict:
     return {"type": block.type}
 
 MODEL = "claude-sonnet-4-6"
+MAX_TOKENS = 16000  # propose_solutions carries up to three complete automations
 CONTEXT_DOMAINS = (
     "light,switch,climate,cover,automation,media_player,scene,script,input_boolean,"
     "fan,lock,alarm_control_panel,humidifier,water_heater,vacuum,lawn_mower,valve,siren,"
@@ -33,20 +34,22 @@ async def stream_chat(
     session: dict,
     system_prompt: str,
     confirmed: bool = False,
+    save: Callable[[], None] = lambda: None,
 ) -> AsyncIterator[str]:
     """
     Run the agentic loop: stream text, dispatch tool calls, loop until end_turn.
-    Yields SSE data lines. Appends all new messages to session['history'] when done.
+    Yields SSE data lines. Calls save() after every change to
+    the session. A tool call joins the history only together with its result, because
+    the API rejects a history that has one without the other.
     """
     messages = [{k: v for k, v in m.items() if k != "hidden"} for m in session["history"]]
-    new_messages: list[dict] = []
 
     said_something = False
 
     while True:
         async with client.messages.stream(
             model=MODEL,
-            max_tokens=2048,
+            max_tokens=MAX_TOKENS,
             system=system_prompt,
             messages=messages,
             tools=tool_module.TOOLS,
@@ -64,11 +67,13 @@ async def stream_chat(
         # Serialize content to dicts for storage and replay.
         # Only include fields the API accepts — model_dump() adds internal fields that cause 400s.
         content_dicts = [_block_to_dict(b) for b in final.content]
-        assistant_msg = {"role": "assistant", "content": content_dicts}
-        messages.append(assistant_msg)
-        new_messages.append(assistant_msg)
 
         if final.stop_reason != "tool_use":
+            # A reply cut off at max_tokens can hold a tool call that will never run.
+            content_dicts = [b for b in content_dicts if b["type"] != "tool_use"]
+            if content_dicts:
+                session["history"].append({"role": "assistant", "content": content_dicts})
+                save()
             break
 
         # Dispatch all tool calls in this turn
@@ -77,11 +82,15 @@ async def stream_chat(
             if block.type != "tool_use":
                 continue
 
+            solutions_before = session.get("solutions")
             result_str = await tool_module.dispatch(block, session, confirmed)
+            save()
 
             # Notify frontend when an automation or script is proposed
-            if block.name in ("propose_automation", "propose_script") and session.get("pending_automation"):
+            if block.name in tool_module.DRAFT_TOOLS and session.get("pending_automation"):
                 yield f"data: {json.dumps({'automation': session['pending_automation']})}\n\n"
+            if session.get("solutions") is not solutions_before:
+                yield f"data: {json.dumps({'solutions': session['solutions']})}\n\n"
 
             for event in devices.drain_events(session):
                 yield f"data: {json.dumps(event)}\n\n"
@@ -92,9 +101,10 @@ async def stream_chat(
                 "content": result_str,
             })
 
-        tool_msg = {"role": "user", "content": tool_results}
-        messages.append(tool_msg)
-        new_messages.append(tool_msg)
-
-    # Persist everything added this turn to session history
-    session["history"].extend(new_messages)
+        step = [
+            {"role": "assistant", "content": content_dicts},
+            {"role": "user", "content": tool_results},
+        ]
+        messages.extend(step)
+        session["history"].extend(step)
+        save()

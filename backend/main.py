@@ -5,12 +5,14 @@ from pathlib import Path
 
 from contextlib import asynccontextmanager
 
+import httpx
 import yaml as pyyaml
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
+from . import tools, versions
 from .bridge_client import (
     close_client,
     get_automation_config,
@@ -24,9 +26,19 @@ from .bridge_client import (
 from .claude_client import CONTEXT_DOMAINS, stream_chat
 from . import devices
 from .context_builder import build_system_prompt
-from .models import ChatRequest, LoadForEditRequest, ValidateRequest
+from .config import settings
+from .models import (
+    ChatRequest,
+    ChooseSolutionRequest,
+    LoadForEditRequest,
+    RestoreVersionRequest,
+    ValidateRequest,
+)
 from .session import clear as clear_session
-from .session import get_or_create
+from .session import get as get_session
+from .session import get_or_create, visible_messages
+from .session import init as init_sessions
+from .session import save as save_session
 
 log = logging.getLogger(__name__)
 
@@ -45,10 +57,17 @@ _ENTITY_KEYS = {"entity_id", "entity_ids", "entities"}
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    init_sessions()
+    versions.init()
     version = await get_ha_version()
     app.state.ha_version = version
     log.info("Home Assistant version detected: %s", version)
+    sync_task = None
+    if settings.version_sync_seconds > 0:
+        sync_task = asyncio.create_task(versions.sync_forever(settings.version_sync_seconds))
     yield
+    if sync_task:
+        sync_task.cancel()
     await close_client()
 
 
@@ -101,11 +120,17 @@ async def chat(req: ChatRequest):
         session["history"].append({"role": "user", "content": req.message})
     elif req.confirmed:
         session["history"].append(
-            {"role": "user", "content": "Yes, I confirm. Please write it to Home Assistant."}
+            {
+                "role": "user",
+                "content": "Yes, I confirm. Please write it to Home Assistant.",
+                "hidden": True,  # the UI never shows it as a user message
+            }
         )
+    save_session(session_id)
 
     if reply is not None:
         session["history"].append({"role": "assistant", "content": [{"type": "text", "text": reply}]})
+        save_session(session_id)
         return StreamingResponse(_stream_reply(session_id, reply), media_type="text/event-stream")
 
     entities, registry_available = await get_entities(domains=CONTEXT_DOMAINS)
@@ -118,11 +143,30 @@ async def chat(req: ChatRequest):
 
     async def event_stream():
         yield f"data: {json.dumps({'session_id': session_id})}\n\n"
-        async for chunk in stream_chat(session, system_prompt, confirmed=req.confirmed):
+        async for chunk in stream_chat(
+            session, system_prompt, confirmed=req.confirmed, save=lambda: save_session(session_id)
+        ):
             yield chunk
         yield "data: {\"done\": true}\n\n"
 
     return StreamingResponse(event_stream(), media_type="text/event-stream")
+
+
+@app.get("/api/session/{session_id}")
+async def restore_session(session_id: str):
+    """Return the visible chat and pending draft so the page can restore them on load."""
+    session = get_session(session_id)
+    if session is None:
+        return JSONResponse({"error": "session not found"}, status_code=404)
+    return JSONResponse({
+        "messages": visible_messages(session),
+        "automation": session["pending_automation"],
+    })
+
+
+@app.delete("/api/session/{session_id}", status_code=204)
+async def delete_session(session_id: str):
+    clear_session(session_id)
 
 
 @app.post("/api/validate")
@@ -248,6 +292,7 @@ async def load_for_edit(req: LoadForEditRequest):
         "kind": req.kind,
         "is_existing": True,
     }
+    save_session(session_id)
 
     entities, registry_available = await get_entities(domains=CONTEXT_DOMAINS)
     system_prompt = build_system_prompt(
@@ -260,11 +305,30 @@ async def load_for_edit(req: LoadForEditRequest):
     async def event_stream():
         yield f"data: {json.dumps({'session_id': session_id})}\n\n"
         yield f"data: {json.dumps({'automation': session['pending_automation']})}\n\n"
-        async for chunk in stream_chat(session, system_prompt, confirmed=False):
+        async for chunk in stream_chat(
+            session, system_prompt, confirmed=False, save=lambda: save_session(session_id)
+        ):
             yield chunk
         yield "data: {\"done\": true}\n\n"
 
     return StreamingResponse(event_stream(), media_type="text/event-stream")
+
+
+@app.post("/api/solutions/choose")
+async def choose(req: ChooseSolutionRequest):
+    """Open a proposed solution as the pending draft. Writing it still needs Confirm."""
+    _, session = get_or_create(req.session_id)
+    if (session.get("solutions") or {}).get("id") != req.solutions_id:
+        return JSONResponse(
+            {"error": "These solutions are no longer current. Ask again for up-to-date ones."},
+            status_code=409,
+        )
+    try:
+        automation = tools.choose_solution(session, req.number)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    save_session(req.session_id)
+    return JSONResponse({"automation": automation})
 
 
 @app.get("/api/editable")
@@ -280,6 +344,62 @@ async def editable():
         log.warning("editable: failed to list scripts: %s", scripts)
         scripts = []
     return JSONResponse({"automations": automations, "scripts": scripts})
+
+
+@app.get("/api/history")
+async def history_entries():
+    """Every automation and script with saved versions, including ones since deleted."""
+    return JSONResponse({"entries": versions.list_entries()})
+
+
+@app.get("/api/history/{kind}/{entry_id}")
+async def history_versions(kind: str, entry_id: str):
+    """One entry's versions, newest first, after picking up any change made in HA."""
+    if kind not in versions.KINDS:
+        return JSONResponse({"error": "kind must be 'automation' or 'script'"}, status_code=400)
+    status = "live"
+    try:
+        if await versions.capture(kind, entry_id) is None:
+            status = "deleted"
+    except Exception as exc:
+        log.warning("history: could not check %s %s in HA: %s", kind, entry_id, exc)
+        status = "unknown"
+    return JSONResponse({"status": status, "versions": versions.list_versions(kind, entry_id)})
+
+
+@app.get("/api/version/{version_id}")
+async def version_detail(version_id: int):
+    """A version's YAML, and what restoring it would change in HA right now."""
+    version = versions.get(version_id)
+    if version is None:
+        return JSONResponse({"error": "version not found"}, status_code=404)
+    config = version.pop("config")
+    try:
+        current = await versions.capture(version["kind"], version["entry_id"])
+        restore_diff = versions.diff(current, config)
+    except Exception as exc:
+        log.warning("version: could not compare %s with HA: %s", version_id, exc)
+        restore_diff = None
+    return JSONResponse({**version, "yaml": versions.to_yaml(config), "restore_diff": restore_diff})
+
+
+@app.post("/api/version/restore")
+async def restore_version(req: RestoreVersionRequest):
+    """Write a saved version back to HA. The user confirms this in the browser."""
+    version = versions.get(req.version_id)
+    if version is None:
+        return JSONResponse({"error": "version not found"}, status_code=404)
+    try:
+        await versions.deploy(
+            version["kind"], version["entry_id"], versions.to_yaml(version["config"]), source=versions.RESTORE
+        )
+    except httpx.HTTPStatusError as exc:
+        log.error("restore: HA rejected version %s: %s", req.version_id, exc.response.text)
+        return JSONResponse({"error": exc.response.text.strip() or str(exc)}, status_code=502)
+    except Exception as exc:
+        log.error("restore: version %s failed: %s", req.version_id, exc)
+        return JSONResponse({"error": str(exc)}, status_code=502)
+    return JSONResponse({"status": "restored"})
 
 
 # Serve built frontend — must come last so API routes take priority
