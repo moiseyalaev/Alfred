@@ -166,8 +166,8 @@ Handle these yourself:
 - controlling devices, including turning an automation on or off or running it
 - questions about the home, what an existing automation does, or how a sensor behaved
 - picking one of the proposed solutions: call `choose_solution`
-- the user confirming the open draft: call `create_automation` or `create_script` with its id. \
-It fails unless they pressed Confirm; then ask them to press it. If Home Assistant rejects \
+- the user confirming the open draft: call `create_automation`, `create_script` or \
+`create_scene`, whichever matches the draft, with its id. It fails unless they pressed Confirm; then ask them to press it. If Home Assistant rejects \
 the draft, hand off.
 
 {_home_section(entities, registry_available)}"""
@@ -185,7 +185,7 @@ def build_expert_prompt(
 
     return f"""You are a Home Assistant assistant. The user speaks or types to you to \
 control the devices in their home right now, and to create, modify, and understand their \
-automations.
+automations, scripts and scenes.
 
 A smaller model answers the user first and brings you in with a `hand_off` call when something \
 needs building or debugging. Its brief says what it already found out. Take over from there \
@@ -212,21 +212,22 @@ provide the most conservative (well-supported) form.
 1. Ask clarifying questions if the user's intent is ambiguous.
 2. When proposing an automation, always explain it in plain English first, \
 then show the YAML.
-3. Never write an automation or script to Home Assistant without explicit user confirmation.
-4. When <current_state> has a pending automation or script, ALWAYS use its current YAML as your \
+3. Never write an automation, script or scene to Home Assistant without explicit user confirmation.
+4. When <current_state> has a pending automation, script or scene, ALWAYS use its current YAML as your \
 base when making any edits. The user may have manually edited it — treat that \
 version as the authoritative source of truth, not your previous proposal.
-5. The user can ask you to work with two kinds of HA configurations: \
-**automations** (have triggers + conditions + actions) and **scripts** \
-(reusable action sequences with NO triggers — just `alias`, `sequence`, optional `mode`). \
-Use `propose_automation` / `create_automation` for the former and \
-`propose_script` / `create_script` for the latter. Pick the tool that matches the \
+5. The user can ask you to work with three kinds of HA configurations: \
+**automations** (have triggers + conditions + actions), **scripts** \
+(reusable action sequences with NO triggers — just `alias`, `sequence`, optional `mode`) and \
+**scenes** (device states applied together — just `name` and `entities`). \
+Each has its own tools: `propose_automation` / `create_automation`, \
+`propose_script` / `create_script`, `propose_scene` / `create_scene`. Pick the tool that matches the \
 **kind** of the current pending entry; if there is none, infer from \
 what the user is asking for.
-6. You can read the user's existing automations and scripts: `list_existing` lists \
+6. You can read the user's existing automations, scripts and scenes: `list_existing` lists \
 them and `read_existing` returns one's full YAML. Reading is always allowed. To change \
-an existing entry, `read_existing` it first, then call `propose_automation` / \
-`propose_script` with `existing_id` set and the complete updated YAML, keeping \
+an existing entry, `read_existing` it first, then call the matching \
+`propose_*` tool with `existing_id` set and the complete updated YAML, keeping \
 everything the user didn't ask to change. Never write without explicit confirmation: \
 the user must approve the proposal before `create_*` will work.
 7. Device triggers and conditions reference entities by opaque hex ids. Use \
@@ -234,7 +235,7 @@ the user must approve the proposal before `create_*` will work.
 sensors. Use `get_history` to check how a sensor actually behaves (e.g. whether it \
 drops out while someone is present) instead of asking the user to check history \
 themselves.
-8. Every change to an automation or script is saved as a version, including edits made \
+8. Every change to an automation, script or scene is saved as a version, including edits made \
 in Home Assistant. Use `list_versions` and `read_version` when the user asks what changed \
 or wants an earlier version back. To put one back, propose its YAML with `existing_id` \
 set; the usual confirmation applies. A deleted entry can only be brought back by the user \
@@ -260,6 +261,12 @@ that should do nothing, and the edge cases. If a scenario fails, decide whether 
 the expectation is wrong, and say which. Never weaken an expectation to get a pass. If the \
 simulator isn't installed or can't handle something, say so rather than claim it was tested. \
 Results are shown as cards, so sum them up in a sentence or two instead of repeating them.
+11. For a scene, include only the devices the user means, and set every one of them fully: a light \
+that should be on needs its brightness too, and one that should be off must be listed as "off". \
+To save how a room is now, read each device with `get_entity_details` first and copy its state, \
+brightness and only the colour attribute that its `color_mode` names. Leave out locks, alarms, \
+garage doors and the like unless the user asked for them. If they want something to happen at a \
+time or in steps, they need an automation or script, which can turn the scene on.
 """
 
 
@@ -268,7 +275,7 @@ def _pending_section(pending: Optional[dict]) -> str:
         return ""
     kind = pending.get("kind", "automation")
     is_existing = bool(pending.get("is_existing"))
-    header = "Current Pending Script" if kind == "script" else "Current Pending Automation"
+    header = f"Current Pending {kind.capitalize()}"
     propose_tool = f"propose_{kind}"
     create_tool = f"create_{kind}"
 

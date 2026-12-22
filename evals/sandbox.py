@@ -7,6 +7,8 @@ so it can't reach your real home.
 from __future__ import annotations
 
 import argparse
+import hashlib
+import hmac
 import json
 import os
 import shutil
@@ -146,6 +148,10 @@ class Sandbox:
         self._assign_areas(token)
         self.reset()
 
+        # The same key as backend/bridge_client.py, which can't be imported without the app's settings
+        key = hmac.new(token.encode(), b"ha-bridge", hashlib.sha256).hexdigest()
+        self.bridge = httpx.Client(
+            base_url=self.bridge_url, headers={"Authorization": f"Bearer {key}"}, timeout=10)
         self._spawn("bridge", [str(ROOT / "ha-bridge/bin/ha-bridge")], {
             "HA_URL": self.ha_url, "HA_TOKEN": token, "BRIDGE_PORT": self.bridge_url.rsplit(":", 1)[1],
         })
@@ -154,6 +160,7 @@ class Sandbox:
             sys.executable, "-m", "uvicorn", "backend.main:app", "--port", self.app_url.rsplit(":", 1)[1],
         ], {
             "BRIDGE_URL": self.bridge_url,
+            "HA_TOKEN": token,
             "SESSION_DB_PATH": str(self.dir / "sessions.db"),
             "VERSION_DB_PATH": str(self.dir / "versions.db"),
             "VERSION_SYNC_SECONDS": "0",
@@ -222,16 +229,24 @@ class Sandbox:
 
     def automations(self) -> dict[str, dict]:
         """Every automation's full config, by id."""
+        return self._configs("automation")
+
+    def scenes(self) -> dict[str, dict]:
+        """Every scene's full config, by id."""
+        return self._configs("scene")
+
+    def _configs(self, kind: str) -> dict[str, dict]:
+        # A deleted scene stays behind as an unavailable entity without an id.
         ids = [e["attributes"]["id"] for e in self.ha.get("/api/states").json()
-               if e["entity_id"].startswith("automation.")]
-        return {i: self.ha.get(f"/api/config/automation/config/{i}").json() for i in ids}
+               if e["entity_id"].startswith(f"{kind}.") and "id" in e["attributes"]]
+        return {i: self.ha.get(f"/api/config/{kind}/config/{i}").json() for i in ids}
 
     def reset(self) -> None:
-        """Put every device, sensor, automation and script back to how it started."""
+        """Put every device, sensor, automation, script and scene back to how it started."""
         # Sensors first: their change could still set off an automation from the last case.
         for entity_id, value in SENSORS.items():
             self.set_sensor(entity_id, value)
-        for kind in ("automation", "script"):
+        for kind in ("automation", "script", "scene"):
             shutil.copy(HOME / f"{kind}s.yaml", self.dir / "ha" / f"{kind}s.yaml")
             self.call(f"{kind}.reload")
         self.call("climate.set_temperature", entity_id="climate.living_room_thermostat", temperature=18)
@@ -242,7 +257,7 @@ class Sandbox:
     def wait_for_bridge(self) -> None:
         """Wait until the bridge has caught up, so the model isn't told about old states."""
         def caught_up():
-            entities = httpx.get(f"{self.bridge_url}/entities", timeout=10).json()["entities"]
+            entities = self.bridge.get("/entities").json()["entities"]
             return {e["entity_id"]: e["state"] for e in entities}.items() >= {
                 k: v for k, v in self.states().items() if k in DEVICES or k in SENSORS
             }.items()

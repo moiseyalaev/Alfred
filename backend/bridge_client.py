@@ -1,6 +1,8 @@
 """HTTP client for the Go HA bridge."""
 from __future__ import annotations
 
+import hashlib
+import hmac
 from typing import Optional
 
 import httpx
@@ -13,10 +15,15 @@ from .config import settings
 _client: httpx.AsyncClient | None = None
 
 
+def bridge_key(ha_token: str) -> str:
+    """What the bridge asks for on every request; see ha-bridge/api/auth.go."""
+    return hmac.new(ha_token.encode(), b"ha-bridge", hashlib.sha256).hexdigest()
+
+
 def get_client() -> httpx.AsyncClient:
     global _client
     if _client is None or _client.is_closed:
-        _client = httpx.AsyncClient()
+        _client = httpx.AsyncClient(headers={"Authorization": f"Bearer {bridge_key(settings.ha_token)}"})
     return _client
 
 
@@ -133,6 +140,33 @@ async def write_script(script_id: str, yaml_content: str) -> None:
     r = await get_client().post(
         f"{settings.bridge_url}/scripts",
         json={"id": script_id, "config": config},
+    )
+    r.raise_for_status()
+
+
+async def list_scenes() -> list[dict]:
+    """Return [{id, alias, last_modified}] for the scenes that can be edited."""
+    r = await get_client().get(f"{settings.bridge_url}/scenes/list")
+    r.raise_for_status()
+    return r.json()
+
+
+async def get_scene_config(scene_id: str) -> dict:
+    """Return the parsed YAML config for one scene."""
+    r = await get_client().get(f"{settings.bridge_url}/scenes/{scene_id}")
+    r.raise_for_status()
+    return r.json()
+
+
+async def write_scene(scene_id: str, yaml_content: str) -> None:
+    config = yaml.safe_load(yaml_content)
+    if not isinstance(config, dict):
+        raise ValueError("Scene YAML must be a mapping")
+    config.pop("id", None)
+    r = await get_client().post(
+        f"{settings.bridge_url}/scenes",
+        json={"id": scene_id, "config": config},
+        timeout=30,  # the bridge also waits for Home Assistant to load it
     )
     r.raise_for_status()
 

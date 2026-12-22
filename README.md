@@ -39,28 +39,30 @@ A request goes like this:
    | `hand_off` | Bring in the stronger model, which finishes the reply |
    | `get_entity_details` | Look up the state and attributes of one device |
    | `find_entities` | Search all entities, including sensors, by name, id or area |
-   | `list_existing` / `read_existing` | List your automations and scripts, and read one's full YAML |
+   | `list_existing` / `read_existing` | List your automations, scripts and scenes, and read one's full YAML |
    | `resolve_ids` | Turn the hex ids in device triggers into real entity, device and area names |
    | `get_history` | Summarize a sensor's recorded history, including brief false-vacancy dropouts |
    | `control_device` | Change devices right now, e.g. lights, climate, media, scenes |
-   | `list_versions` / `read_version` | List the saved versions of an automation or script, and read one |
+   | `list_versions` / `read_version` | List the saved versions of an automation, script or scene, and read one |
    | `test_automation` | Play made-up scenarios against an automation or script in a simulated home |
    | `diagnose` | Explain why an automation did or didn't run, from Home Assistant's traces |
    | `get_activity` | List a device's recent changes and what caused each one |
    | `propose_solutions` / `choose_solution` | Show the best 2-3 fixes as cards, and open the picked one as a draft |
-   | `propose_automation` / `propose_script` | Show a named YAML draft in the side panel, new or as an edit of an existing entry |
-   | `create_automation` / `create_script` | Write the confirmed draft to Home Assistant |
+   | `propose_automation` / `propose_script` / `propose_scene` | Show a named YAML draft in the side panel, new or as an edit of an existing entry |
+   | `create_automation` / `create_script` / `create_scene` | Write the confirmed draft to Home Assistant |
 
    The read tools never change anything.
 
 4. The draft appears in a split pane next to the chat. You can edit the YAML directly; your edits are sent back with every message, so the agent always works from what you see.
-5. No automation or script is written until you press Confirm.
+5. No automation, script or scene is written until you press Confirm.
 
 ## The confirm gate
 
-The model is told not to deploy without confirmation, but the system does not rely on that. `create_automation` and `create_script` are rejected in `backend/tools.py` unless the request carries `confirmed: true` from the UI, and the ID must match the pending draft. Editing an existing entry also requires the model to name it explicitly and the entry to exist, so a new draft can never overwrite one by accident. A model that tries to skip ahead gets an error back, and your house is unchanged. Confirmation is never saved: a draft restored after a restart still needs you to press Confirm.
+The model is told not to deploy without confirmation, but the system does not rely on that. `create_automation`, `create_script` and `create_scene` are rejected in `backend/tools.py` unless the request carries `confirmed: true` from the UI, and the ID must match the pending draft. Confirm covers only the draft that was open when you pressed it: if the model replaces the draft during that reply, you have to confirm again. Editing an existing entry also requires the model to name it explicitly and the entry to exist, so a new draft can never overwrite one by accident. A model that tries to skip ahead gets an error back, and your house is unchanged. Confirmation is never saved: a draft restored after a restart still needs you to press Confirm.
 
 Direct control ("turn off the desk lamp") acts at once, except where a mistake could open up the house or do harm: locks, alarms, garage doors and gates, valves, sirens, and any scene, group or script that reaches them. Those are held in `backend/devices.py` until you press Confirm or answer with a plain "yes". Then exactly the held action runs, without the model in between. Any other message drops it, and it expires after two minutes. A garage opener that shows up as a plain switch is recognized only by words such as "garage" or "door" in its name.
+
+Saving a scene never turns it on. If a scene draft includes one of those devices, the draft says so, because the question above only comes from this app: a dashboard button, voice assistant or automation that uses the scene runs it without asking.
 
 ## Fixing an automation
 
@@ -74,11 +76,12 @@ Home Assistant keeps the last 5 runs of each automation by default, so report a 
 - Streaming chat with an agentic tool-use loop
 - Live device context: entity states plus area and device names
 - Side-by-side YAML panel, editable while the conversation continues
-- Edit existing automations and scripts: type `/` to pick one, or just ask about it in chat
+- Edit existing automations, scripts and scenes: type `/` to pick one, or just ask about it in chat
+- Scenes: describe one, or set the room how you like it and ask to save it
 - Sensor history analysis, e.g. how often a presence sensor drops out while you're still there
 - Validation before deploy: YAML parsing, required fields, and a check that every referenced entity exists
 - Chats and unconfirmed drafts survive a page reload or a backend restart
-- Version history for automations and scripts, with one-click restore (see below)
+- Version history for automations, scripts and scenes, with one-click restore (see below)
 - Voice input and spoken replies through the browser's Web Speech API: your words appear as you speak, and you can edit them before sending
 - Optional local speech recognition that knows your room and device names (see [Local speech recognition](#local-speech-recognition))
 - Connection status banner when the bridge or the registry is unavailable
@@ -107,7 +110,7 @@ What it can't tell you:
 
 Before anything is written to Home Assistant, the version being replaced is saved. If it can't be saved, nothing is written. The app also checks for outside changes every 5 minutes, and again whenever you open an entry's history, so edits made in Home Assistant's own editor are kept too.
 
-Press the clock button in the header to see each automation's and script's versions, what restoring one would change, and to restore it. Restoring adds a new version, so it can be undone the same way, and it can bring back an entry that was deleted. You can also ask in chat, for example "put the desk lamp automation back to how it was yesterday".
+Press the clock button in the header to see the versions of each automation, script and scene, what restoring one would change, and to restore it. Restoring adds a new version, so it can be undone the same way, and it can bring back an entry that was deleted. You can also ask in chat, for example "put the desk lamp automation back to how it was yesterday".
 
 ## Requirements
 
@@ -142,7 +145,23 @@ The app is then at http://localhost:8000. In `.env`, set `HA_URL` to Home Assist
 
 ## Open it from your phone
 
-This works with both `docker compose up --build` and `just run`.
+The app has no login, so only the computer running it can open it. There are two ways to let a phone in. Both work with `docker compose up --build` and `just run`.
+
+### With Tailscale (recommended)
+
+[Tailscale](https://tailscale.com/) connects your own devices privately, at home and away, and gives the app an HTTPS address, which voice input needs.
+
+1. Install Tailscale on the computer and the phone, and sign in to the same account on both.
+2. On the computer, run `tailscale serve --bg 8000`.
+3. On the phone, open the `https://….ts.net` address it prints.
+
+Everyone in your Tailscale network can then use the app. Don't use Tailscale Funnel, which would put it on the public internet; the app refuses requests that arrive that way.
+
+### Over your Wi-Fi
+
+This lets in **every** device on your network, including guests' phones and smart devices: they could control your home, deploy automations and spend your API credit.
+
+Set `APP_HOST=0.0.0.0` in `.env` and restart the app. Then:
 
 1. Connect the phone to the same home network as the computer running the app. Guest networks often block access to other devices.
 2. Find the computer's IP address: `hostname -I` on Linux, `ipconfig getifaddr en0` on macOS (Wi-Fi), or `ipconfig` on Windows.
@@ -153,7 +172,11 @@ If the page doesn't load, allow incoming connections on port 8000 in the compute
 
 On a phone, the draft opens in a **Draft YAML** tab next to **Chat** instead of a split pane.
 
-Anyone on your network can open the app and deploy automations with it, so only run it on a network you trust. Compose publishes the bridge (`:8080`) to the computer itself only, because it can write to Home Assistant without the confirm step. `just run` does not restrict it.
+The bridge (`:8080`) can write to Home Assistant without the confirm step, so it only accepts connections from the computer itself, and only with a key that the backend derives from `HA_TOKEN`.
+
+### Requests from other websites
+
+A website you visit can make your browser send requests to `localhost`. The app refuses requests that come from another site, or that use an address it doesn't know. It knows `localhost`, IP addresses and `*.ts.net`. If you open it under another name, for example behind a reverse proxy, add that name to `APP_ALLOWED_HOSTS` in `.env`.
 
 ### Install it as an app
 
@@ -214,8 +237,11 @@ just evals -k test_control
 | `CHAT_MODEL` | backend | Answers every message first, default `claude-haiku-5-5` |
 | `EXPERT_MODEL` | backend | Builds and debugs, default `claude-opus-5-6` |
 | `HA_URL` | bridge | For example `http://homeassistant.local:8123` |
-| `HA_TOKEN` | bridge | Long-lived Home Assistant access token |
+| `HA_TOKEN` | bridge, backend | Long-lived Home Assistant access token. The backend only derives the bridge's key from it |
+| `BRIDGE_HOST` | bridge | Address the bridge listens on, default `127.0.0.1`; the Docker image sets `0.0.0.0` inside its container |
 | `BRIDGE_URL` | backend | Bridge address, default `http://localhost:8080`; set by Compose when using Docker |
+| `APP_HOST` | `just`, Docker Compose | Address the app listens on, default `127.0.0.1` (this computer only); `0.0.0.0` lets in your whole network |
+| `APP_ALLOWED_HOSTS` | backend | Extra names the app is opened under, comma-separated |
 | `SESSION_DB_PATH` | backend | SQLite file for saved chats, default `data/sessions.db` |
 | `VERSION_DB_PATH` | backend | SQLite file for version history, default `data/versions.db` |
 | `SIMULATOR_PYTHON` | backend | Python of the simulator's environment, default `.venv-sim/bin/python` |
@@ -251,10 +277,10 @@ plan.md       original architecture plan
 
 ## Limitations
 
-- Built for personal use on a home network. There is no authentication on the app itself, so do not expose it to the internet.
+- Built for personal use on a home network. There is no login on the app itself: whoever can reach it can use it, so do not expose it to the internet.
 - The browser remembers one conversation at a time. Starting a new one, or picking an entry to edit with `/`, deletes the previous one.
-- Chats are stored unencrypted in the SQLite file, including device names and states the agent looked up.
+- Chats are stored unencrypted in the SQLite file, including device names and states the agent looked up. Only your user account on the computer can read the file.
 - Version history starts when the app first connects. If an entry is edited twice in Home Assistant between two checks, only the later edit is saved.
-- Version history covers what Home Assistant lets the app read and write: automations with an `id` and scripts stored in its own files. It does not cover helpers, scenes, dashboards or devices.
+- Version history covers what Home Assistant lets the app read and write: automations and scenes with an `id`, and scripts, stored in its own files. It does not cover scenes from a device's own app (such as Hue), helpers, dashboards or devices.
 - Voice input needs HTTPS or `localhost`; see [Voice input on a phone](#voice-input-on-a-phone).
 - Device names and states from your Home Assistant instance are sent to the Anthropic API as part of each request.

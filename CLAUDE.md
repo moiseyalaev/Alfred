@@ -40,8 +40,8 @@ Running services individually:
 HA_URL=... HA_TOKEN=... ./ha-bridge/bin/ha-bridge
 
 # Python backend
-ANTHROPIC_API_KEY=... BRIDGE_URL=http://localhost:8080 \
-  .venv/bin/uvicorn backend.main:app --host 0.0.0.0 --port 8000 --reload
+ANTHROPIC_API_KEY=... HA_TOKEN=... BRIDGE_URL=http://localhost:8080 \
+  .venv/bin/uvicorn backend.main:app --port 8000 --reload
 
 # Frontend dev server (proxies /api/* to :8000)
 cd frontend && npm run dev
@@ -60,22 +60,24 @@ Browser (React/Vite :5173 dev / :8000 prod)
   │  POST /api/validate
   ▼
 FastAPI backend (:8000)          Python, .venv/
+  ├── access.py                  who may talk to the app: host and origin checks, CSP
   ├── session.py                 {history, pending_automation} per session, saved in SQLite
   ├── versions.py                version history in SQLite; every HA write goes through deploy()
   ├── claude_client.py           Anthropic SDK agentic loop — streams text, dispatches tools
   ├── context_builder.py         one stable system prompt per model, plus the live context of each message
   ├── usage.py                   tokens and dollars per API request, in the sessions database
-  ├── tools.py                   read tools + propose_*/create_* for automations and scripts
+  ├── tools.py                   read tools + propose_*/create_* for automations, scripts and scenes
+  ├── scenes.py                  scene checks, and the warning when one reaches a lock or similar
   ├── devices.py                 control_device: allowed services, confirmation gate, execution
   ├── bridge_client.py           httpx calls to Go bridge
-  └── main.py                    FastAPI routes + CORS + static file mount (frontend-dist/)
+  └── main.py                    FastAPI routes + static file mount (frontend-dist/)
   ▼
 Go bridge (:8080)                ha-bridge/
   ├── ha/state_stream.go         WebSocket state_changed subscription; full resync on (re)connect
   ├── ha/client.go               HA REST calls; refreshes /api/states every 5 min, every 10s while the stream is down
   ├── ha/websocket.go            area/device/entity registries over WebSocket
   ├── ha/cache.go                RWMutex entity cache; merges snapshots with events that arrive meanwhile
-  └── api/handlers.go            entities, resolve, history, automations/scripts read+write, health
+  └── api/handlers.go            entities, resolve, history, automations/scripts/scenes read+write, health
   ▼
 Home Assistant (:8123)
   └── REST API — read states, write automations via /api/config/automation/config/{id}
@@ -92,6 +94,10 @@ Home Assistant (:8123)
 **One request per command:** `control_device` takes a `reply`, what to tell the user if it works. `devices.finished_reply` ends the turn with it only when every call of that turn is confirmed by the states read back; in any other case the model gets the results and answers itself. The chat model's system prompt is cached for an hour, the expert's for 5 minutes. The backend logs `timing:` and `usage:` lines for every request.
 
 **Confirm/deploy:** Browser sends `confirmed: true` → backend enforces gate in `tools.py` → `create_automation` tool calls `versions.deploy`, which saves the current HA version, then calls `bridge_client.write_automation` → Go bridge parses YAML, POSTs config to HA, triggers reload.
+
+**Bridge access:** the bridge skips every confirm step, so it listens on loopback and requires a key derived from `HA_TOKEN` on everything but `/health`. `api/auth.go` and `bridge_client.bridge_key` must stay in step.
+
+**Access:** there is no login, so `APP_HOST` defaults to loopback and `backend/access.py` refuses unknown hosts, other sites' origins and Tailscale Funnel, and sets the CSP. A page resource from a new host needs a CSP change there. Confirm covers only the draft that was pending when the request started (`approved` in `stream_chat`).
 
 **Simulated test runs:** `backend/simulator.py::run(config, scenarios, ...)` starts `simulator/run_scenarios.py` in `.venv-sim` as a separate process and returns one result per scenario. It needs no bridge or HA, so tests and scripts can call it directly. The runner is a pytest file because HA's test harness is a pytest plugin. `run_with_live_home` adds the real home's states and location, read-only. Its tests skip when the simulator isn't installed.
 
@@ -112,7 +118,8 @@ Home Assistant (:8123)
 | `propose_automation` | ready to show YAML | stores in session, SSE push to frontend |
 | `create_automation` | only when `confirmed=true` in request | writes YAML to HA via bridge |
 | `propose_script` / `create_script` | same as above, for scripts | same gate, writes via `POST /scripts` |
-| `list_existing` | needs to see what exists | lists all automations + scripts (read-only) |
+| `propose_scene` / `create_scene` | same, for scenes | same gate, writes via `POST /scenes`; the draft carries a `warning` if it reaches a lock, garage door or similar |
+| `list_existing` | needs to see what exists | lists all automations, scripts and editable scenes (read-only) |
 | `read_existing` | before editing an entry | returns that entry's full YAML (read-only) |
 | `list_versions` / `read_version` | user asks what changed or wants a version back | reads saved versions (`list_versions` also saves outside edits first) |
 | `resolve_ids` | YAML has opaque hex ids (device triggers) | bridge `GET /resolve/{id}` → entity id, device, area |
@@ -151,8 +158,11 @@ Sessions are dicts in `backend/session.py`, cached in memory and written through
 | `CHAT_MODEL` | backend | Model that answers first, default `claude-haiku-5-5` |
 | `EXPERT_MODEL` | backend | Model that builds and debugs, default `claude-opus-5-6` |
 | `HA_URL` | Go bridge | e.g. `http://homeassistant.local:8123` |
-| `HA_TOKEN` | Go bridge | Long-lived HA access token |
+| `HA_TOKEN` | Go bridge, backend | Long-lived HA access token; the backend only derives the bridge's key from it |
+| `BRIDGE_HOST` | Go bridge | Listen address, default `127.0.0.1` |
 | `BRIDGE_URL` | backend | Go bridge address, default `http://localhost:8080`; `docker-compose.yml` overrides it with `http://ha-bridge:8080` |
+| `APP_HOST` | justfile, Compose | Listen address, default `127.0.0.1` |
+| `APP_ALLOWED_HOSTS` | backend | Extra host names `access.py` accepts, comma-separated |
 | `SESSION_DB_PATH` | backend | SQLite file for saved sessions, default `data/sessions.db` |
 | `VERSION_DB_PATH` | backend | SQLite file for version history, default `data/versions.db` |
 | `SIMULATOR_PYTHON` | backend | Python of the simulator venv, default `.venv-sim/bin/python` |

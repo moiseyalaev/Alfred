@@ -3,6 +3,7 @@ import { Cog, X, Copy, Check, Rocket, ShieldCheck, AlertTriangle, AlertCircle, C
 import styles from './AutomationPanel.module.css'
 
 export default function AutomationPanel({ automation, onConfirm, onDismiss, onYamlChange, onFixWithAI, isConfirming, isBusy }) {
+  const kind = automation.kind || 'automation'
   const [yaml, setYaml] = useState(automation.yaml)
   const [copied, setCopied] = useState(false)
   const [validation, setValidation] = useState(null)   // null | { valid, errors, warnings, missing_entities }
@@ -57,7 +58,7 @@ export default function AutomationPanel({ automation, onConfirm, onDismiss, onYa
       const resp = await fetch('/api/validate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ yaml }),
+        body: JSON.stringify({ yaml, kind }),
       })
       const result = await resp.json()
       setValidation(result)
@@ -86,15 +87,14 @@ export default function AutomationPanel({ automation, onConfirm, onDismiss, onYa
 
   const isDirty = yaml !== automation.yaml
 
-  const kind = automation.kind || 'automation'
   const isExisting = !!automation.is_existing
   const titleLabel = isExisting
     ? `Editing · ${automation.name || automation.id}`
-    : (automation.name || (kind === 'script' ? 'Proposed Script' : 'Proposed Automation'))
+    : (automation.name || `Proposed ${kind[0].toUpperCase()}${kind.slice(1)}`)
   const badgeLabel = isExisting
     ? (isDirty ? 'Editing existing · unsaved' : 'Editing existing')
     : (isDirty ? 'Edited locally' : 'Ready to deploy')
-  const filenameLabel = kind === 'script' ? 'script.yaml' : 'automation.yaml'
+  const filenameLabel = `${kind}.yaml`
   const deployLabel = isExisting
     ? `Update ${kind} in Home Assistant`
     : `Deploy ${kind} to Home Assistant`
@@ -127,6 +127,11 @@ export default function AutomationPanel({ automation, onConfirm, onDismiss, onYa
 
       {automation.description && (
         <p className={styles.description}>{automation.description}</p>
+      )}
+      {automation.warning && (
+        <p className={styles.riskNote} role="note">
+          <AlertTriangle size={14} /> <span>{automation.warning}</span>
+        </p>
       )}
 
       <div className={styles.yamlBlock}>
@@ -207,14 +212,16 @@ export default function AutomationPanel({ automation, onConfirm, onDismiss, onYa
             : <><ShieldCheck size={14} /> Validate YAML</>
           }
         </button>
-        <button
-          className={styles.validateBtn}
-          onClick={() => onFixWithAI(`Test this ${kind} with simulated scenarios and tell me if it does what it should.`)}
-          disabled={isBusy}
-          title="Try it on fake devices; nothing real is touched"
-        >
-          <FlaskConical size={14} /> Test
-        </button>
+        {kind !== 'scene' && (  // a scene has no logic to simulate
+          <button
+            className={styles.validateBtn}
+            onClick={() => onFixWithAI(`Test this ${kind} with simulated scenarios and tell me if it does what it should.`)}
+            disabled={isBusy}
+            title="Try it on fake devices; nothing real is touched"
+          >
+            <FlaskConical size={14} /> Test
+          </button>
+        )}
         <button
           className={styles.deployBtn}
           onClick={onConfirm}

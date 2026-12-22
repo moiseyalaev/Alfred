@@ -11,6 +11,7 @@ setup:
     @test -f .env \
         && echo ".env already exists — skipping" \
         || (cp .env.example .env && echo "Created .env — fill in HA_URL, HA_TOKEN, and ANTHROPIC_API_KEY")
+    @chmod 600 .env
 
 # Install all dependencies
 install:
@@ -68,7 +69,7 @@ dev: build
 
     echo "▶  Starting backend     → http://localhost:8000"
     ANTHROPIC_API_KEY="$ANTHROPIC_API_KEY" BRIDGE_URL="http://localhost:8080" \
-        .venv/bin/uvicorn backend.main:app --host 0.0.0.0 --port 8000 &
+        .venv/bin/uvicorn backend.main:app --host "${APP_HOST:-127.0.0.1}" --port 8000 &
     BACKEND_PID=$!
 
     echo "▶  Starting Vite dev    → http://localhost:5173"
@@ -106,7 +107,7 @@ run: build
 
     echo "▶  Starting backend     → http://localhost:8000"
     ANTHROPIC_API_KEY="$ANTHROPIC_API_KEY" BRIDGE_URL="http://localhost:8080" \
-        .venv/bin/uvicorn backend.main:app --host 0.0.0.0 --port 8000
+        .venv/bin/uvicorn backend.main:app --host "${APP_HOST:-127.0.0.1}" --port 8000
 
 # Run every test, including the whole app on a virtual home. Free: Claude's replies are scripted
 test:
