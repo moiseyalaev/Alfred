@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react'
-import { ArrowLeft, ChevronRight, FileText, RotateCcw, X, Zap } from 'lucide-react'
+import { ArrowLeft, ChevronRight, RotateCcw, X } from 'lucide-react'
 import useHistory from '../hooks/useHistory'
 import ConfirmModal from './ConfirmModal'
+import KindIcon from './KindIcon'
 import styles from './HistoryPanel.module.css'
 
 const SOURCES = {
@@ -22,7 +23,7 @@ function lineClass(line) {
   return undefined
 }
 
-/** Full-screen browser for saved versions of automations and scripts. */
+/** Full-screen browser for saved versions of automations, scripts and scenes. */
 export default function HistoryPanel({ onClose }) {
   const history = useHistory()
   const { entry, versions, detail } = history
@@ -70,8 +71,8 @@ export default function HistoryPanel({ onClose }) {
                 className={styles.search}
                 value={query}
                 onChange={e => setQuery(e.target.value)}
-                placeholder="Search automations and scripts"
-                aria-label="Search automations and scripts"
+                placeholder="Search automations, scripts and scenes"
+                aria-label="Search automations, scripts and scenes"
               />
             )}
             {entries.length === 0 && (
@@ -81,7 +82,7 @@ export default function HistoryPanel({ onClose }) {
             )}
             {entries.map(e => (
               <button key={`${e.kind}-${e.entry_id}`} className={styles.row} onClick={() => history.open(e)}>
-                {e.kind === 'script' ? <FileText size={15} /> : <Zap size={15} />}
+                <KindIcon kind={e.kind} size={15} />
                 <span className={styles.rowMain}>
                   <span className={styles.rowName}>{e.name}</span>
                   <span className={styles.rowMeta}>

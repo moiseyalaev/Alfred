@@ -33,6 +33,7 @@ just sandbox  # the app on that virtual home, to try by hand
 just evals    # evals/ with the real model — costs money, so only when asked
 ```
 A change to a tool, the system prompt or device control needs a case in `evals/`.
+Never run the live evals on every PR. Suggest them only when a change could affect how Claude behaves, limited to the affected cases, and get Moisey's yes before a full run.
 
 Running services individually:
 ```bash
@@ -69,7 +70,8 @@ FastAPI backend (:8000)          Python, .venv/
   ├── claude_client.py           Anthropic SDK agentic loop — streams text, dispatches tools
   ├── context_builder.py         one stable system prompt per model, plus the live context of each message
   ├── usage.py                   tokens and dollars per API request, in the sessions database
-  ├── tools.py                   read tools + propose_*/create_* for automations and scripts
+  ├── tools.py                   read tools + propose_*/create_* for automations, scripts and scenes
+  ├── scenes.py                  scene checks, and the warning when one reaches a lock or similar
   ├── devices.py                 control_device: allowed services, confirmation gate, execution
   ├── bridge_client.py           httpx calls to Go bridge
   └── main.py                    FastAPI routes + static file mount (frontend-dist/)
@@ -79,7 +81,7 @@ Go bridge (:8080)                ha-bridge/
   ├── ha/client.go               HA REST calls; refreshes /api/states every 5 min, every 10s while the stream is down
   ├── ha/websocket.go            area/device/entity registries over WebSocket
   ├── ha/cache.go                RWMutex entity cache; merges snapshots with events that arrive meanwhile
-  └── api/handlers.go            entities, resolve, history, automations/scripts read+write, health
+  └── api/handlers.go            entities, resolve, history, automations/scripts/scenes read+write, health
   ▼
 Home Assistant (:8123)
   └── REST API — read states, write automations via /api/config/automation/config/{id}
@@ -124,7 +126,8 @@ Home Assistant (:8123)
 | `propose_automation` | ready to show YAML | stores in session, SSE push to frontend |
 | `create_automation` | only when `confirmed=true` in request | writes YAML to HA via bridge |
 | `propose_script` / `create_script` | same as above, for scripts | same gate, writes via `POST /scripts` |
-| `list_existing` | needs to see what exists | lists all automations + scripts (read-only) |
+| `propose_scene` / `create_scene` | same, for scenes | same gate, writes via `POST /scenes`; the draft carries a `warning` if it reaches a lock, garage door or similar |
+| `list_existing` | needs to see what exists | lists all automations, scripts and editable scenes (read-only) |
 | `read_existing` | before editing an entry | returns that entry's full YAML (read-only) |
 | `list_versions` / `read_version` | user asks what changed or wants a version back | reads saved versions (`list_versions` also saves outside edits first) |
 | `resolve_ids` | YAML has opaque hex ids (device triggers) | bridge `GET /resolve/{id}` → entity id, device, area |

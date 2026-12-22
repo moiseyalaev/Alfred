@@ -53,6 +53,9 @@ func main() {
 	mux.HandleFunc("/scripts", h.WriteScript)
 	mux.HandleFunc("/scripts/list", h.ListScripts)
 	mux.HandleFunc("/scripts/", h.ScriptByID)
+	mux.HandleFunc("/scenes", h.WriteScene)
+	mux.HandleFunc("/scenes/list", h.ListScenes)
+	mux.HandleFunc("/scenes/", h.SceneByID)
 
 	addr := net.JoinHostPort(host, port)
 	log.Printf("ha-bridge listening on %s", addr)

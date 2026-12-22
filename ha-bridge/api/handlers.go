@@ -294,15 +294,15 @@ func listByDomain(entities []ha.Entity, domain string, reg *ha.RegistryCache) []
 			continue
 		}
 		// Scripts are keyed by their registry unique_id (the config key, which survives
-		// entity renames), falling back to the entity name; automations by their `id` attribute.
+		// entity renames), falling back to the entity name; automations and scenes by their `id` attribute.
 		id := strings.TrimPrefix(e.EntityID, prefix)
 		if uid := reg.UniqueID(e.EntityID); domain == "script" && uid != "" {
 			id = uid
 		}
-		if domain == "automation" {
+		if domain != "script" {
 			configID, _ := e.Attributes["id"].(string)
 			if configID == "" {
-				continue // no config id (e.g. YAML-only) — can't be edited via the API
+				continue // no config id (e.g. YAML-only, or a scene from a Hue bridge) — can't be edited via the API
 			}
 			id = configID
 		}

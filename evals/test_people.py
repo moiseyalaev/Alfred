@@ -5,8 +5,10 @@ import pytest
 from evals.conftest import Chat
 from evals.sandbox import PASSWORD, USERNAME
 from evals.test_control import control, control_and_reply
+from evals.test_scenes import create_draft, propose
 
 scripted = pytest.mark.scripted
+BEDTIME = {"name": "Bedtime", "entities": {"light.hallway_light": "off", "lock.front_door": "locked"}}
 
 
 @pytest.fixture
@@ -47,6 +49,33 @@ def test_a_member_cannot_unlock_the_door(home, member_chat):
     assert member_chat.waiting_for is None
     member_chat.say("yes")
     assert home.changed() == {}
+
+
+@scripted([control("scene.movie_time", "turn_on")], ["Enjoy the film."])
+def test_a_member_turns_on_an_ordinary_scene(home, member_chat):
+    member_chat.say("turn on movie time")
+    assert home.changed()["light.living_room_ceiling"] == "off"
+
+
+@scripted(
+    [propose(BEDTIME)], ["Shall I save it?"], create_draft, ["Saved."],
+    [control_and_reply("scene.bedtime", "turn_on", "Good night.")], ["Only an admin can turn that one on."],
+)
+def test_a_member_cannot_reach_a_lock_through_a_scene(home, chat, member_chat):
+    chat.say("Make a scene called Bedtime that turns off the hallway light and locks the front door")
+    chat.confirm()
+    home.call("lock.unlock", entity_id="lock.front_door")
+    assert "Good night" not in member_chat.say("turn on the bedtime scene")
+    assert member_chat.waiting_for is None
+    assert home.changed() == {"lock.front_door": "unlocked"}
+
+
+@scripted([propose(BEDTIME)], ["Only an admin of the app can save scenes."])
+def test_a_member_cannot_make_scenes(home, member_chat):
+    before = home.scenes()
+    member_chat.say("Make a scene called Bedtime that turns off the hallway light and locks the front door")
+    assert member_chat.draft is None
+    assert home.scenes() == before
 
 
 @scripted(
@@ -93,6 +122,15 @@ def test_a_member_cannot_reach_a_marked_device_through_a_script(home, member_cha
     before = home.changed()
     admin_only("light.reading_lamp")
     member_chat.say("I'm leaving, and turn on the reading lamp")
+    assert home.changed() == before
+
+
+@scripted([control("scene.movie_time", "turn_on")], ["Only an admin can do that."])
+def test_a_member_cannot_reach_a_marked_device_through_a_scene(home, member_chat, admin_only):
+    home.call("light.turn_on", entity_id="light.living_room_ceiling")
+    before = home.changed()
+    admin_only("light.reading_lamp")
+    member_chat.say("movie time")
     assert home.changed() == before
 
 

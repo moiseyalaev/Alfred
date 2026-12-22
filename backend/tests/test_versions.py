@@ -14,12 +14,12 @@ class FakeHA:
     """Automations and scripts behind the bridge's HTTP API."""
 
     def __init__(self, mock):
-        self.stored = {"automation": {}, "script": {}}
+        self.stored = {"automation": {}, "script": {}, "scene": {}}
         self.broken = False
         self.write_error = None
         for kind in self.stored:
             mock.get(f"/{kind}s/list").mock(side_effect=lambda _r, kind=kind: httpx.Response(
-                200, json=[{"id": i, "alias": c.get("alias")} for i, c in self.stored[kind].items()]))
+                200, json=[{"id": i, "alias": c.get("alias") or c.get("name")} for i, c in self.stored[kind].items()]))
             mock.get(path__regex=rf"^/{kind}s/(?P<entry_id>[^/]+)$").mock(
                 side_effect=lambda _r, entry_id, kind=kind: self.read(kind, entry_id))
             mock.post(f"/{kind}s").mock(side_effect=lambda r, kind=kind: self.write(kind, r))
@@ -96,12 +96,14 @@ async def test_rejected_write_adds_no_version(ha):
 async def test_sync_saves_outside_edits_once(ha):
     ha.stored["automation"]["1"] = {"alias": "Old"}
     ha.stored["script"]["hi"] = {"alias": "Hi"}
-    assert await versions.sync() == 2
+    ha.stored["scene"]["m"] = {"name": "Movie", "entities": {"light.a": "off"}}
+    assert await versions.sync() == 3
     ha.stored["automation"]["1"] = {"alias": "Edited in HA"}
     await versions.sync()
     await versions.sync()
     assert sources() == ["home_assistant", "baseline"]
     assert sources("script", "hi") == ["baseline"]
+    assert [v["name"] for v in versions.list_versions("scene", "m")] == ["Movie"]
 
 
 @pytest.mark.asyncio

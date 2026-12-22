@@ -22,6 +22,7 @@ class ChatRequest(BaseModel):
 
 class ValidateRequest(BaseModel):
     yaml: str
+    kind: Literal["automation", "script", "scene"] = "automation"
 
 
 class RestoreVersionRequest(BaseModel):
@@ -30,7 +31,7 @@ class RestoreVersionRequest(BaseModel):
 
 class LoadForEditRequest(BaseModel):
     id: str
-    kind: str  # "automation" | "script"
+    kind: str  # "automation" | "script" | "scene"
     session_id: Optional[str] = None
 
 

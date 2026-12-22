@@ -182,7 +182,7 @@ export default function ChatInput({
             : isListening ? 'Tap stop when you are done. You can edit before sending.'
             : isDeploying ? 'Writing to Home Assistant and reloading…'
             : !canEdit ? (isTouch ? '' : 'Press Enter to send · Shift+Enter for new line')
-            : isTouch ? 'Type / to edit an existing automation or script'
+            : isTouch ? 'Type / to edit an existing automation, script or scene'
             : 'Press Enter to send · Shift+Enter for new line · / to edit existing'}
         </p>
         {canChooseEngine && (

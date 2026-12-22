@@ -1,9 +1,9 @@
 import { useState, useEffect, useRef, useMemo } from 'react'
-import { Zap, FileText } from 'lucide-react'
+import KindIcon from './KindIcon'
 import styles from './SlashPicker.module.css'
 
 /**
- * Popover that lists editable automations + scripts, filterable by query.
+ * Popover that lists editable automations, scripts and scenes, filterable by query.
  *
  * Props:
  * - items: [{ id, name, kind, last_modified }]
@@ -60,7 +60,7 @@ export default function SlashPicker({ items, query, onPick, onClose }) {
     return (
       <div className={styles.popover} ref={containerRef}>
         <div className={styles.empty}>
-          {items.length === 0 ? 'No automations or scripts found.' : `No matches for "${query}".`}
+          {items.length === 0 ? 'No automations, scripts or scenes found.' : `No matches for "${query}".`}
         </div>
       </div>
     )
@@ -77,7 +77,7 @@ export default function SlashPicker({ items, query, onPick, onClose }) {
           onClick={() => onPick(item)}
         >
           <span className={styles.icon}>
-            {item.kind === 'script' ? <FileText size={13} /> : <Zap size={13} />}
+            <KindIcon kind={item.kind} size={13} />
           </span>
           <span className={styles.name}>{item.name}</span>
           <span className={styles.badge}>{item.kind}</span>

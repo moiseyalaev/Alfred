@@ -43,7 +43,7 @@ export default function EmptyState({ onSuggestion, isAdmin }) {
 
       {isAdmin && (
         <p className={styles.editHint}>
-          Tip: type <kbd className={styles.kbd}>/</kbd> to edit an existing automation or script.
+          Tip: type <kbd className={styles.kbd}>/</kbd> to edit an existing automation, script or scene.
         </p>
       )}
     </div>

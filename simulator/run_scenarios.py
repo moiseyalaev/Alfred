@@ -20,11 +20,16 @@ import homeassistant.util.dt as dt_util
 import pytest
 from homeassistant.const import __version__ as HA_VERSION
 from homeassistant.core import ServiceRegistry, callback
+from homeassistant.helpers import event as ha_event
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant_custom_component.common import async_fire_time_changed_exact
 
 JOB = json.loads(Path(os.environ["SIM_INPUT"]).read_text())
 OUTPUT = Path(os.environ["SIM_OUTPUT"])
+
+# Home Assistant fires time triggers a random 0.05-0.5 s late, to spread the load. Near 0.5
+# the times shown would round up to the next second, so always use the shortest.
+ha_event.RANDOM_MICROSECOND_MAX = ha_event.RANDOM_MICROSECOND_MIN
 
 START_EVENT = "simulator_start"
 MAX_EVENTS = 200
@@ -116,9 +121,17 @@ class Run:
         self.events = []
         self.calls = []
 
+    def seconds_at(self, moment):
+        """Whole seconds since the start, rounded down.
+
+        Home Assistant fires time triggers up to half a second late, on purpose and at
+        random, so rounding to the nearest second would sometimes report one too many.
+        """
+        return int((moment - self.start).total_seconds())
+
     def log(self, kind, text, context=None):
         if len(self.events) < MAX_EVENTS:
-            seconds = round((dt_util.utcnow() - self.start).total_seconds()) if self.start else 0
+            seconds = self.seconds_at(dt_util.utcnow()) if self.start else 0
             self.events.append({"at": seconds, "kind": kind, "text": text, "context": context})
 
     async def intercept(self, _registry, domain, service, service_data=None, blocking=False,
@@ -234,7 +247,7 @@ class Run:
             for trace in bucket.runs.values():
                 info = trace.as_extended_dict()
                 at = dt_util.parse_datetime(str(info["timestamp"]["start"]))
-                seconds = round((at - self.start).total_seconds())
+                seconds = self.seconds_at(at)
                 result = info.get("script_execution")
                 if result == "failed_conditions":
                     text = f"Triggered by {info.get('trigger')}, but a condition stopped it"

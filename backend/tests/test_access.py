@@ -34,10 +34,37 @@ def test_the_apps_own_pages_get_in(client, host, origin):
     {"Host": "evil.example"},
     {"Host": "evilts.net"},
     {"Host": "[bad"},
+    {"Host": "0.0.0.0:8000"},
     {"Host": PHONE, "Tailscale-Funnel-Request": "?1"},
 ])
 def test_everyone_else_is_refused(client, headers):
     assert client.delete("/api/session/none", headers=headers).status_code == 403
+
+
+SITE = {"Host": "localhost:8000", "Sec-Fetch-Site": "cross-site"}
+LINK = {"Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document"}
+
+
+@pytest.mark.parametrize("path, headers, allowed", [
+    ("/health", {**SITE, "Sec-Fetch-Mode": "no-cors", "Sec-Fetch-Dest": "empty"}, False),  # sent without Origin
+    ("/health", {**SITE, "Sec-Fetch-Site": "same-site"}, False),  # another port of this computer
+    ("/health", {**SITE, **LINK, "Sec-Fetch-Dest": "iframe"}, False),
+    ("/health", {**SITE, **LINK}, True),  # a link to the app
+    ("/api/usage", {**SITE, **LINK}, False),
+    ("/api/usage", {**SITE, "Sec-Fetch-Site": "same-origin"}, True),
+])
+def test_other_websites_can_only_link_here(client, path, headers, allowed):
+    response = client.get(path, headers=headers)
+    assert response.status_code == (200 if allowed else 403)
+    assert "Content-Security-Policy" in response.headers
+
+
+def test_huge_requests_are_cut_off(client):
+    def chunks():
+        for _ in range(11):
+            yield b"x" * 1_000_000
+
+    assert client.post("/api/validate", content=chunks()).status_code == 413
 
 
 def test_a_name_can_be_allowed(client, monkeypatch):
