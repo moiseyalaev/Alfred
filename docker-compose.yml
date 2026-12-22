@@ -19,7 +19,8 @@ services:
       args:
         SPEECH: ${SPEECH:-false}
     ports:
-      - "8000:8000"
+      # This machine only, unless .env sets APP_HOST: the app has no login
+      - "${APP_HOST:-127.0.0.1}:8000:8000"
     env_file: .env
     environment:
       # Overrides .env, where localhost is right for `just run` but would mean

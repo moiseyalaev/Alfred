@@ -105,6 +105,8 @@ async def stream_chat(
     messages = _build_messages(session["history"], turn_context)
     role = CHAT
     said_something = False
+    # Confirm covers the draft the user was looking at, not one the model makes during this reply
+    approved = session.get("pending_automation") if confirmed else None
 
     while True:
         async with client.messages.stream(
@@ -161,7 +163,10 @@ async def stream_chat(
                 next_role = EXPERT
                 result_str = "Handed off to the specialist, who continues from here."
             else:
-                result_str = await tool_module.dispatch(block, session, confirmed)
+                result_str = await tool_module.dispatch(
+                    block, session,
+                    confirmed=approved is not None and session.get("pending_automation") is approved,
+                )
             save()
 
             # Notify frontend when an automation or script is proposed
