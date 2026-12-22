@@ -184,7 +184,7 @@ The bridge (`:8080`) can write to Home Assistant without the confirm step, so it
 
 ### Requests from other websites
 
-A website you visit can make your browser send requests to `localhost`. The app refuses requests that come from another site, or that use an address it doesn't know. It knows `localhost`, IP addresses and `*.ts.net`. If you open it under another name, for example behind a reverse proxy, add that name to `APP_ALLOWED_HOSTS` in `.env`.
+A website you visit can make your browser send requests to `localhost`. The app refuses requests that come from another site, or that use an address it doesn't know. Another site can only link to the app's page. It knows `localhost`, IP addresses and `*.ts.net`. If you open it under another name, for example behind a reverse proxy, add that name to `APP_ALLOWED_HOSTS` in `.env`.
 
 ### Install it as an app
 
