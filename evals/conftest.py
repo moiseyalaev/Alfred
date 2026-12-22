@@ -145,6 +145,13 @@ class Chat:
         return [b["name"] for m in self._history() if m["role"] == "assistant"
                 for b in m["content"] if b["type"] == "tool_use"]
 
+    def model_turns(self) -> int:
+        """Requests made to Claude so far. The one reply the app adds itself follows a tool result
+        that already had it as `reply`."""
+        replies = [m for m in self._history() if m["role"] == "assistant"]
+        ready = [b["input"].get("reply") for m in replies for b in m["content"] if b["type"] == "tool_use"]
+        return sum(not (len(m["content"]) == 1 and m["content"][0].get("text") in ready) for m in replies)
+
     def print_transcript(self) -> None:
         """Print every message and tool call; pytest shows it when the test fails."""
         for message in self._history():

@@ -6,6 +6,7 @@ import pytest
 
 from backend import session, tools, usage
 from backend.claude_client import CHAT, EXPERT
+from backend.tests.test_devices import bridge  # noqa: F401
 from backend.tests.test_session import PROPOSAL, chat, claude, text, tool_use  # noqa: F401
 
 
@@ -135,3 +136,43 @@ def test_only_this_cycle_is_counted_and_the_chosen_day_is_remembered(client, cla
     assert client.put("/api/usage/reset-day", json={"day": 17}).json()["reset_day"] == 17
     assert client.get("/api/usage").json()["resets_at"][8:10] == "17"
     assert client.put("/api/usage/reset-day", json={"day": 32}).status_code == 422
+
+
+def control(entity_id="light.desk", service="turn_on", id="toolu_1", **fields):
+    return tool_use("control_device", {"entity_ids": [entity_id], "service": service, **fields}, id=id)
+
+
+def test_a_confirmed_change_needs_one_request(client, claude, bridge):  # noqa: F811
+    fake = claude(
+        ("tool_use", control(id="a"), control("switch.fan", id="b", reply="The lamp and fan are on.")),
+        ("end_turn", text("You're welcome.")),
+    )
+    sid = chat(client, "lamp and fan on")
+    assert len(fake.requests) == 1
+    assert session.visible_messages(session.get(sid))[-1]["content"] == "The lamp and fan are on."
+
+    chat(client, "thanks", session_id=sid)
+    roles = [m["role"] for m in fake.requests[1]]
+    assert roles == ["user", "assistant", "user", "assistant", "user"], "the API needs a valid history"
+
+
+@pytest.mark.parametrize("calls", [
+    [control()],  # the model has more to say
+    [control("lock.front", "unlock", reply="Unlocked.")],  # waits for a yes
+    [control("light.dead", reply="It's on.")],  # offline
+    [control("light.dead", id="a"), control(id="b", reply="Both are on.")],
+    [control("switch.fan", "toggle", reply="The fan is on.")],  # could be either
+    [control(id="a", reply="It's on."), tool_use("list_existing", {}, id="b")],
+])
+def test_otherwise_the_model_sees_the_result(client, claude, bridge, calls):  # noqa: F811
+    fake = claude(("tool_use", *calls), ("end_turn", text("From the result.")))
+    sid = chat(client, "do it")
+    assert len(fake.requests) == 2
+    assert session.visible_messages(session.get(sid))[-1]["content"] == "From the result."
+
+
+def test_the_home_stays_cached_for_an_hour_on_the_chat_model_only(client, claude):  # noqa: F811
+    fake = claude(("tool_use", hand_off()), ("end_turn", text("Done.")))
+    chat(client, "porch light at sunset")
+    assert [k["system"][0]["cache_control"].get("ttl") for k in fake.kwargs] == ["1h", None]
+    assert usage.cost("claude-haiku-5-5", 0, 1000, 0, 0, hour_write=1000) == pytest.approx(1000 * 0.2 / 1e6)
