@@ -6,6 +6,7 @@ from pathlib import Path
 
 from contextlib import asynccontextmanager
 
+import anthropic
 import httpx
 import yaml as pyyaml
 from fastapi import Depends, FastAPI, Request
@@ -139,6 +140,32 @@ async def _describe(user: dict) -> dict:
     return {"name": user["name"], "about": user["about"], "person": person}
 
 
+def _add_key(problem: str) -> str:
+    """The answer when Claude can't be asked, with where to put that right."""
+    where = (
+        "In Home Assistant, open **Settings → Apps → Alfred → Configuration**, enter the key, save, "
+        "and restart Alfred."
+        if settings.trusted_peer else
+        "Set `ANTHROPIC_API_KEY` in the `.env` file and restart Alfred."
+    )
+    return f"{problem} {where} You get a key at [platform.claude.com](https://platform.claude.com/settings/keys)."
+
+
+async def _explain_key_problems(reply: AsyncIterator[str]) -> AsyncIterator[str]:
+    """Pass a reply on, or say what to do when the Claude API key is missing or refused."""
+    if settings.anthropic_api_key:
+        try:
+            async for chunk in reply:
+                yield chunk
+            return
+        except anthropic.AuthenticationError:
+            log.warning("Claude refused the API key")
+            text = _add_key("Claude did not accept the Anthropic API key.")
+    else:
+        text = _add_key("I need an Anthropic API key before I can answer.")
+    yield f"data: {json.dumps({'text': text})}\n\n"
+
+
 async def _stream_model(
     session_id: str, session: dict, user: dict, confirmed: bool = False
 ) -> AsyncIterator[str]:
@@ -153,10 +180,10 @@ async def _stream_model(
         "expert": build_expert_prompt(entities, app.state.ha_version, registry_available),
     } if is_admin else {"member": build_member_prompt(entities, registry_available)}
     turn_context = build_turn_context(entities, session.get("pending_automation"), await _describe(user))
-    return stream_chat(
+    return _explain_key_problems(stream_chat(
         session, prompts, turn_context, confirmed=confirmed, save=lambda: save_session(session_id),
         role=CHAT if is_admin else MEMBER,
-    )
+    ))
 
 
 @app.post("/api/chat")

@@ -1,6 +1,11 @@
-import respx
-import httpx
+from unittest.mock import patch
 
+import anthropic
+import httpx
+import pytest
+import respx
+
+from backend import main
 from backend.claude_client import CONTEXT_DOMAINS
 from backend.config import settings
 
@@ -46,8 +51,6 @@ def test_load_for_edit_resets_session_and_loads_yaml(client):
             return_value=httpx.Response(200, json={"entities": [], "registry_available": True})
         )
 
-        from unittest.mock import patch
-
         async def fake_stream(*_args, **_kwargs):
             yield 'data: {"text": "Loaded Sunset Lights for editing."}\n\n'
 
@@ -67,3 +70,21 @@ def test_load_for_edit_resets_session_and_loads_yaml(client):
     assert sess["pending_automation"]["is_existing"] is True
     assert sess["pending_automation"]["id"] == "sunset"
     assert any(m.get("hidden") and m.get("role") == "user" for m in sess["history"])
+
+
+@pytest.mark.parametrize("key, peer, problem, place", [
+    ("", "172.30.32.2", "I need an Anthropic API key", "Configuration"),
+    ("", "", "I need an Anthropic API key", ".env"),
+    ("wrong", "172.30.32.2", "did not accept", "Configuration"),
+])
+async def test_says_what_to_do_about_the_api_key(key, peer, problem, place, monkeypatch):
+    async def refused():
+        assert key, "Claude was asked without a key"
+        response = httpx.Response(401, request=httpx.Request("POST", "https://api.anthropic.com"))
+        raise anthropic.AuthenticationError("invalid x-api-key", response=response, body=None)
+        yield
+
+    monkeypatch.setattr(settings, "anthropic_api_key", key)
+    monkeypatch.setattr(settings, "trusted_peer", peer)
+    reply = "".join([chunk async for chunk in main._explain_key_problems(refused())])
+    assert problem in reply and place in reply
