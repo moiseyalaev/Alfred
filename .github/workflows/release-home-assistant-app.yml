@@ -5,7 +5,9 @@ name: Release for Home Assistant
 on:
   push:
     branches: [main]
-    paths: [homeassistant-app/config.yaml]
+    paths:
+      - homeassistant-app/config.yaml
+      - .github/workflows/release-home-assistant-app.yml # a fix here publishes a version that failed
   workflow_dispatch: # to try again after a failure
 
 permissions: {}
@@ -61,4 +63,7 @@ jobs:
           TOKEN: ${{ github.token }}
         run: |
           echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          docker push -q "$TAG"
+          # Not `docker push`: it tries to borrow layers from other packages on ghcr.io, which refuses with
+          # "unknown blob" when it may not
+          docker save "$TAG" -o image.tar
+          skopeo copy -q --retry-times 3 docker-archive:image.tar "docker://$TAG"
