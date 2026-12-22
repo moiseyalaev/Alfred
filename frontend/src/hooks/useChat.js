@@ -1,4 +1,5 @@
 import { useState, useCallback, useEffect, useRef } from 'react'
+import { reach } from './request'
 
 // The backend stores the conversation; the browser only remembers which one it was
 // and whether its draft was dismissed.
@@ -87,7 +88,7 @@ export default function useChat() {
     abortRef.current = controller
 
     try {
-      const resp = await fetch('/api/chat', {
+      const resp = await reach('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
@@ -220,7 +221,7 @@ export default function useChat() {
     abortRef.current = controller
 
     try {
-      const resp = await fetch('/api/load-for-edit', {
+      const resp = await reach('/api/load-for-edit', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id, kind, session_id: previousSessionId }),
@@ -291,7 +292,7 @@ export default function useChat() {
   const chooseSolution = useCallback(async (solutionsId, number) => {
     setError(null)
     try {
-      const resp = await fetch('/api/solutions/choose', {
+      const resp = await reach('/api/solutions/choose', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ session_id: sessionIdRef.current, solutions_id: solutionsId, number }),

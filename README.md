@@ -146,13 +146,22 @@ This works with both `docker compose up --build` and `just run`.
 1. Connect the phone to the same home network as the computer running the app. Guest networks often block access to other devices.
 2. Find the computer's IP address: `hostname -I` on Linux, `ipconfig getifaddr en0` on macOS (Wi-Fi), or `ipconfig` on Windows.
 3. In the phone's browser, open `http://<that address>:8000`, for example `http://192.168.1.10:8000`. Type the `http://` part, since the app has no HTTPS.
-4. Optional: in Chrome's menu, use "Add to Home screen" to get an icon.
+4. Optional: in Chrome's menu, use "Add to Home screen" to get an icon. Over HTTPS you can [install it as an app](#install-it-as-an-app) instead.
 
 If the page doesn't load, allow incoming connections on port 8000 in the computer's firewall. Reserving the computer's address in your router keeps the link from changing.
 
 On a phone, the draft opens in a **Draft YAML** tab next to **Chat** instead of a split pane.
 
 Anyone on your network can open the app and deploy automations with it, so only run it on a network you trust. Compose publishes the bridge (`:8080`) to the computer itself only, because it can write to Home Assistant without the confirm step. `just run` does not restrict it.
+
+### Install it as an app
+
+With an HTTPS address, for example from [Tailscale Serve](https://tailscale.com/kb/1312/serve), Chrome on Android can install the app with its own icon and no address bar:
+
+1. Open the HTTPS address in Chrome.
+2. In Chrome's menu (⋮), tap "Add to Home screen", then "Install".
+
+The app still runs on your computer, so the computer must be on. If it can't be reached, the app says so and offers to try again. After an update on the computer, close the app on the phone and open it again to get the new version; there is nothing to reinstall.
 
 ### Voice input on a phone
 
