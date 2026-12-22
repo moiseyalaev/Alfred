@@ -7,6 +7,7 @@ from collections.abc import AsyncIterator, Callable
 import anthropic
 
 from .config import settings
+from . import devices
 from . import tools as tool_module
 
 client = anthropic.AsyncAnthropic(api_key=settings.anthropic_api_key)
@@ -22,7 +23,11 @@ def _block_to_dict(block) -> dict:
 
 MODEL = "claude-sonnet-4-6"
 MAX_TOKENS = 16000  # propose_solutions carries up to three complete automations
-CONTEXT_DOMAINS = "light,switch,climate,cover,automation,media_player,scene,script,input_boolean"
+CONTEXT_DOMAINS = (
+    "light,switch,climate,cover,automation,media_player,scene,script,input_boolean,"
+    "fan,lock,alarm_control_panel,humidifier,water_heater,vacuum,lawn_mower,valve,siren,"
+    "input_number,input_select,input_button"
+)
 
 
 async def stream_chat(
@@ -39,6 +44,8 @@ async def stream_chat(
     """
     messages = [{k: v for k, v in m.items() if k != "hidden"} for m in session["history"]]
 
+    said_something = False
+
     while True:
         async with client.messages.stream(
             model=MODEL,
@@ -47,7 +54,12 @@ async def stream_chat(
             messages=messages,
             tools=tool_module.TOOLS,
         ) as stream:
+            new_step = True
             async for text in stream.text_stream:
+                if new_step and said_something:
+                    # Text before and after a tool call would otherwise run together
+                    yield f"data: {json.dumps({'text': chr(10) * 2})}\n\n"
+                new_step, said_something = False, True
                 yield f"data: {json.dumps({'text': text})}\n\n"
 
             final = await stream.get_final_message()
@@ -79,6 +91,9 @@ async def stream_chat(
                 yield f"data: {json.dumps({'automation': session['pending_automation']})}\n\n"
             if session.get("solutions") is not solutions_before:
                 yield f"data: {json.dumps({'solutions': session['solutions']})}\n\n"
+
+            for event in devices.drain_events(session):
+                yield f"data: {json.dumps(event)}\n\n"
 
             tool_results.append({
                 "type": "tool_result",

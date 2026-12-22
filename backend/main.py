@@ -24,6 +24,7 @@ from .bridge_client import (
     list_scripts,
 )
 from .claude_client import CONTEXT_DOMAINS, stream_chat
+from . import devices
 from .context_builder import build_system_prompt
 from .config import settings
 from .models import (
@@ -94,6 +95,12 @@ async def status():
     return JSONResponse({"registry_available": registry_available})
 
 
+async def _stream_reply(session_id: str, text: str):
+    """Send a finished reply in the same event format as a streamed one."""
+    for event in ({"session_id": session_id}, {"text": text}, {"done": True}):
+        yield f"data: {json.dumps(event)}\n\n"
+
+
 @app.post("/api/chat")
 async def chat(req: ChatRequest):
     session_id, session = get_or_create(req.session_id)
@@ -102,6 +109,11 @@ async def chat(req: ChatRequest):
     if req.edited_yaml and session.get("pending_automation"):
         session["pending_automation"]["yaml"] = req.edited_yaml
         log.info("chat: synced edited YAML for automation id=%s", session["pending_automation"]["id"])
+
+    # A held device action is settled here, without the model
+    reply = await devices.answer_pending(
+        session, req.message, req.action_decision.model_dump() if req.action_decision else None
+    )
 
     # Add user message; if confirming without text, inject a standard trigger
     if req.message:
@@ -115,6 +127,11 @@ async def chat(req: ChatRequest):
             }
         )
     save_session(session_id)
+
+    if reply is not None:
+        session["history"].append({"role": "assistant", "content": [{"type": "text", "text": reply}]})
+        save_session(session_id)
+        return StreamingResponse(_stream_reply(session_id, reply), media_type="text/event-stream")
 
     entities, registry_available = await get_entities(domains=CONTEXT_DOMAINS)
     system_prompt = build_system_prompt(

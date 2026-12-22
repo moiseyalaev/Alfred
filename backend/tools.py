@@ -9,6 +9,7 @@ import uuid
 import yaml
 
 from . import bridge_client as bridge
+from . import devices
 from . import versions
 from .diagnose import build_report, find_references, summarize_activity
 from .history import summarize
@@ -16,6 +17,7 @@ from .history import summarize
 log = logging.getLogger(__name__)
 
 TOOLS = [
+    devices.TOOL,
     {
         "name": "get_entity_details",
         "description": (
@@ -342,6 +344,9 @@ async def dispatch(block, session: dict, confirmed: bool) -> str:
             return json.dumps(entity)
         except Exception as e:
             return f"Error fetching entity: {e}"
+
+    if name == "control_device":
+        return await devices.control(inp, session)
 
     if name in ("propose_automation", "propose_script"):
         return await _propose(name.removeprefix("propose_"), inp, session)

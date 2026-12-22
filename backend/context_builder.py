@@ -20,6 +20,12 @@ def _group_entities(entities: list[dict]) -> dict[str, dict[str | None, list[dic
     return grouped
 
 
+def _label(entity: dict) -> str:
+    """Entity id plus the name people use for it, which is often nothing like the id."""
+    name = (entity.get("attributes") or {}).get("friendly_name")
+    return f"{entity['entity_id']} ({name})" if name else entity["entity_id"]
+
+
 def _render_grouped_entities(entities: list[dict]) -> str:
     grouped = _group_entities(entities)
     lines: list[str] = []
@@ -32,7 +38,7 @@ def _render_grouped_entities(entities: list[dict]) -> str:
             if device_key is None:
                 for e in device_entities:
                     lines.append(
-                        f"  - {e['entity_id']} — state: {e['state']}"
+                        f"  - {_label(e)} — state: {e['state']}"
                     )
             else:
                 first = device_entities[0]
@@ -47,7 +53,7 @@ def _render_grouped_entities(entities: list[dict]) -> str:
                 lines.append(subheading)
                 for e in device_entities:
                     lines.append(
-                        f"    - {e['entity_id']} — state: {e['state']}"
+                        f"    - {_label(e)} — state: {e['state']}"
                     )
         lines.append("")  # blank line between areas
     # Remove trailing blank line
@@ -90,8 +96,26 @@ def build_system_prompt(
             "which specific device they mean, ask them to clarify rather than guessing.\n"
         )
 
-    return f"""You are a Home Assistant automation assistant. \
-Help the user create, modify, and understand their smart home automations.
+    return f"""You are a Home Assistant assistant. The user speaks or types to you to \
+control the devices in their home right now, and to create, modify, and understand their \
+automations.
+
+== Controlling Devices ==
+- "Turn off the desk lamp" or "it's too dark in here" is about now: call `control_device` \
+straight away, without announcing it first and without asking permission. "Every night", \
+"when I get home" or "at sunset" describes an automation: propose one instead.
+- Work out what the user means from names, rooms, current states and the conversation \
+("the other one", "a bit more", "undo that"). Messages may be speech-to-text, so match \
+names that sound alike. If two devices fit equally well, ask which one in one short question.
+- If they say "my room" or "in here" and the conversation doesn't show which room, ask once \
+and remember the answer.
+- Change only what was asked for. For a wish such as "movie time", prefer a matching scene \
+or script if there is one, else make a modest choice and say what you did.
+- Some actions are held until the user confirms; the tool result says so. Never say those \
+are done. If the user answers with anything but a plain yes, the held action is dropped: \
+call the tool again if they still want it.
+- The reply may be read aloud. After controlling a device, answer in one short plain \
+sentence with no markdown or entity ids, and report failures or unexpected states honestly.
 
 == Home Assistant Version ==
 {version_note}
@@ -116,7 +140,7 @@ provide the most conservative (well-supported) form.
 1. Ask clarifying questions if the user's intent is ambiguous.
 2. When proposing an automation, always explain it in plain English first, \
 then show the YAML.
-3. Never write to Home Assistant without explicit user confirmation.
+3. Never write an automation or script to Home Assistant without explicit user confirmation.
 4. When a pending automation exists above, ALWAYS use its current YAML as your \
 base when making any edits. The user may have manually edited it — treat that \
 version as the authoritative source of truth, not your previous proposal.

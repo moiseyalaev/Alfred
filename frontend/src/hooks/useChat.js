@@ -11,6 +11,8 @@ export default function useChat() {
   const [isStreaming, setIsStreaming] = useState(false)
   const [pendingAutomation, setPendingAutomation] = useState(null)
   const [isConfirming, setIsConfirming] = useState(false)
+  // Device action waiting for a yes: { id, actions: [text] }
+  const [pendingAction, setPendingAction] = useState(null)
   const [error, setError] = useState(null)
   const sessionIdRef = useRef(localStorage.getItem(SESSION_KEY))
   const abortRef = useRef(null)
@@ -62,8 +64,9 @@ export default function useChat() {
     return () => controller.abort()
   }, [rememberSession])
 
-  const send = useCallback(async (message, confirmed = false) => {
+  const send = useCallback(async (message, confirmed = false, actionDecision = null) => {
     setError(null)
+    setPendingAction(null) // the backend drops it on any new message
     if (confirmed) setIsConfirming(true)
 
     if (message) {
@@ -74,6 +77,7 @@ export default function useChat() {
     setIsStreaming(false)
 
     const body = { message: message || '', confirmed }
+    if (actionDecision) body.action_decision = actionDecision
     if (sessionIdRef.current) body.session_id = sessionIdRef.current
     // Always send the current edited YAML so the backend (and therefore Claude)
     // works from the user's latest version, not the original LLM proposal
@@ -133,6 +137,16 @@ export default function useChat() {
               })
             }
 
+            if (data.device_action) {
+              setMessages(prev => {
+                const last = prev[prev.length - 1]
+                const actions = [...(last.actions || []), data.device_action]
+                return [...prev.slice(0, -1), { ...last, actions }]
+              })
+            }
+
+            if (data.pending_action) setPendingAction(data.pending_action)
+
             if (data.automation) {
               showAutomation(data.automation)
             }
@@ -190,6 +204,7 @@ export default function useChat() {
     setIsStreaming(false)
 
     setMessages([])
+    setPendingAction(null)
     setPendingAutomation(null)
     rememberSession(null)
     editedYamlRef.current = null
@@ -286,6 +301,11 @@ export default function useChat() {
     send('', true)
   }, [send])
 
+  const answerAction = useCallback((approve) => {
+    if (!pendingAction) return
+    send(approve ? 'Yes, do it' : 'No, cancel', false, { id: pendingAction.id, approve })
+  }, [pendingAction, send])
+
   const dismissAutomation = useCallback(() => {
     setPendingAutomation(null)
     editedYamlRef.current = null
@@ -294,6 +314,7 @@ export default function useChat() {
 
   const reset = useCallback(() => {
     setMessages([])
+    setPendingAction(null)
     setPendingAutomation(null)
     setIsConfirming(false)
     setError(null)
@@ -310,9 +331,11 @@ export default function useChat() {
     isStreaming,
     isConfirming,
     pendingAutomation,
+    pendingAction,
     error,
     send,
     confirm,
+    answerAction,
     chooseSolution,
     dismissAutomation,
     updateEditedYaml,

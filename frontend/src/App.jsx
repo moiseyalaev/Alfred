@@ -6,6 +6,7 @@ import Header from './components/Header'
 import EmptyState from './components/EmptyState'
 import ChatMessage from './components/ChatMessage'
 import LoadingIndicator from './components/LoadingIndicator'
+import ActionConfirm from './components/ActionConfirm'
 import DeployBanner from './components/DeployBanner'
 import StatusBanner from './components/StatusBanner'
 import AutomationPanel from './components/AutomationPanel'
@@ -155,6 +156,9 @@ export default function App() {
                 disabled={chat.isLoading || chat.isStreaming}
               />
             ))}
+            {chat.pendingAction && !chat.isStreaming && (
+              <ActionConfirm actions={chat.pendingAction.actions} onAnswer={chat.answerAction} />
+            )}
             {chat.isConfirming && <DeployBanner />}
             {chat.isLoading && !chat.isConfirming && <LoadingIndicator />}
             {chat.error && <div className={styles.error}>{chat.error}</div>}

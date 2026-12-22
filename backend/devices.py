@@ -1,0 +1,314 @@
+"""Direct device control: which calls are allowed, which need a yes first, and running them.
+
+The gate lives here, not in the model. A call that could open up the home is only
+stored in the session; it runs when the user presses Confirm or answers a plain "yes",
+and then exactly the stored call runs, without the model in between.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import re
+import time
+import uuid
+from typing import Any, Optional
+
+import httpx
+
+from . import bridge_client as bridge
+
+log = logging.getLogger(__name__)
+
+_ON_OFF = {"turn_on", "turn_off", "toggle"}
+_OPEN_CLOSE = {"open", "close", "stop", "toggle"}
+
+# Everything not listed is refused. This matters: scene.apply, for one, can set the
+# state of any entity named in its data.
+ALLOWED_SERVICES: dict[str, set[str]] = {
+    "light": _ON_OFF,
+    "switch": _ON_OFF,
+    "input_boolean": _ON_OFF,
+    "fan": _ON_OFF | {"set_percentage", "increase_speed", "decrease_speed",
+                      "set_preset_mode", "oscillate", "set_direction"},
+    "climate": _ON_OFF | {"set_temperature", "set_hvac_mode", "set_preset_mode",
+                          "set_fan_mode", "set_humidity", "set_swing_mode"},
+    "humidifier": _ON_OFF | {"set_humidity", "set_mode"},
+    "water_heater": {"turn_on", "turn_off", "set_temperature", "set_operation_mode"},
+    "cover": {f"{verb}_cover" for verb in _OPEN_CLOSE - {"toggle"}}
+             | {"toggle", "set_cover_position", "set_cover_tilt_position",
+                "open_cover_tilt", "close_cover_tilt", "stop_cover_tilt"},
+    "valve": {f"{verb}_valve" for verb in _OPEN_CLOSE - {"toggle"}} | {"toggle", "set_valve_position"},
+    "media_player": _ON_OFF | {
+        "media_play", "media_pause", "media_play_pause", "media_stop", "media_next_track",
+        "media_previous_track", "volume_set", "volume_up", "volume_down", "volume_mute",
+        "select_source", "select_sound_mode", "shuffle_set", "repeat_set", "play_media"},
+    "vacuum": {"start", "pause", "stop", "return_to_base", "locate", "clean_spot", "set_fan_speed"},
+    "lawn_mower": {"start_mowing", "pause", "dock"},
+    "lock": {"lock", "unlock", "open"},
+    "alarm_control_panel": {"alarm_arm_home", "alarm_arm_away", "alarm_arm_night",
+                            "alarm_arm_vacation", "alarm_disarm"},
+    "siren": _ON_OFF,
+    "scene": {"turn_on"},
+    "script": _ON_OFF,
+    "automation": _ON_OFF | {"trigger"},
+    "input_number": {"set_value", "increment", "decrement"},
+    "input_select": {"select_option", "select_next", "select_previous"},
+    "input_button": {"press"},
+    "button": {"press"},
+}
+
+# Keys Home Assistant reads as a target. In `data` they would reach entities the gate never saw.
+_TARGET_KEYS = {"entity_id", "device_id", "area_id", "floor_id", "label_id"}
+
+_ALWAYS_CONFIRM = {"lock", "alarm_control_panel", "valve", "siren", "lawn_mower"}
+_ENTRY_COVERS = {"garage", "door", "gate"}
+
+# A garage opener is often just a relay that shows up as a switch or button, so go by its name.
+_NAMED_DOMAINS = {"cover", "switch", "button", "input_button", "input_boolean"}
+_RISKY_WORDS = {"garage", "gate", "door", "lock", "unlock", "alarm", "siren", "oven", "stove"}
+_LIGHT_WORDS = {"light", "lights", "lamp", "lamps"}
+
+# Anything in a script or automation that might reach a risky device, or hide one:
+# opaque device ids, templates' variables, nested scripts and scenes, blueprints.
+_RISKY_CONFIG = re.compile(
+    r"\b(lock|alarm_control_panel|cover|valve|siren|lawn_mower|script|scene|homeassistant|"
+    r"shell_command|rest_command|python_script)\.|device_id|use_blueprint|garage|gate",
+    re.IGNORECASE,
+)
+
+_EXPECTED_STATE = {"turn_on": "on", "turn_off": "off"}
+_VERIFIED_DOMAINS = {"light", "switch", "input_boolean", "fan", "siren"}
+
+# Their state says when they last ran, not what they did
+_STATELESS_DOMAINS = {"scene", "script", "automation", "button", "input_button"}
+
+PENDING_TTL_SECONDS = 120
+
+_YES = re.compile(
+    r"(yes|yeah|yep|yup|sure|ok|okay|confirm|confirmed|do it|go ahead)"
+    r"( (yes|please|sure|confirm|do it|go ahead|thanks|thank you))*"
+)
+
+TOOL = {
+    "name": "control_device",
+    "description": (
+        "Change the state of devices right now by calling a Home Assistant service. Use it "
+        "for immediate requests ('turn off the desk lamp', 'make it warmer'), not for anything "
+        "scheduled or conditional, which needs an automation. All entity_ids in one call must "
+        "share a domain; make several calls in the same turn for different domains. Ordinary "
+        "devices change immediately. Locks, alarms, garage doors and similar are held until the "
+        "user confirms; the result says which happened. The result includes each entity's state "
+        "read back after the call.\nServices by domain: "
+        + "; ".join(f"{d}: {', '.join(sorted(s))}" for d, s in ALLOWED_SERVICES.items())
+    ),
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "entity_ids": {
+                "type": "array",
+                "items": {"type": "string"},
+                "minItems": 1,
+                "description": "Exact entity ids from the entity list, all of one domain",
+            },
+            "service": {
+                "type": "string",
+                "description": "Service name without the domain, e.g. turn_on",
+            },
+            "data": {
+                "type": "object",
+                "description": (
+                    "Service options, e.g. {\"brightness_pct\": 40}, {\"brightness_step_pct\": -20} "
+                    "for a bit dimmer, {\"color_temp_kelvin\": 2700}, {\"temperature\": 21}, "
+                    "{\"hvac_mode\": \"cool\"}, {\"volume_level\": 0.3}. Never a target."
+                ),
+            },
+        },
+        "required": ["entity_ids", "service"],
+    },
+}
+
+
+async def control(inp: dict, session: dict) -> str:
+    """Handle a control_device tool call: run it, or hold it for the user's confirmation."""
+    ids, service, data = inp.get("entity_ids"), inp.get("service"), inp.get("data") or {}
+    if not isinstance(ids, list) or not ids or not all(isinstance(i, str) and "." in i for i in ids):
+        return "Invalid call: entity_ids must be a non-empty list of entity ids. Nothing was changed."
+    if not isinstance(service, str) or not isinstance(data, dict):
+        return "Invalid call: service must be a string and data an object. Nothing was changed."
+    ids = list(dict.fromkeys(ids))
+
+    domains = {i.split(".", 1)[0] for i in ids}
+    if len(domains) > 1:
+        return "Nothing was changed: make one call per domain."
+    domain = domains.pop()
+    if service not in ALLOWED_SERVICES.get(domain, set()):
+        allowed = ", ".join(sorted(ALLOWED_SERVICES.get(domain, set()))) or "none"
+        return f"Nothing was changed: {domain}.{service} is not allowed. Allowed for {domain}: {allowed}."
+    if bad := _TARGET_KEYS & data.keys():
+        return f"Nothing was changed: put targets in entity_ids, not in data ({', '.join(sorted(bad))})."
+
+    entities = []
+    for entity_id in ids:
+        try:
+            entities.append(await bridge.get_entity(entity_id))
+        except httpx.HTTPStatusError as e:
+            if e.response.status_code == 404:
+                return f"Nothing was changed: {entity_id} does not exist. Use an id from the entity list."
+            return f"Nothing was changed: could not look up {entity_id}: {e}"
+        except httpx.HTTPError as e:
+            return f"Nothing was changed: could not reach the Home Assistant bridge: {e}"
+    if offline := [_name(e) for e in entities if e.get("state") == "unavailable"]:
+        return (f"Nothing was changed: {', '.join(offline)} is unavailable in Home Assistant "
+                "(offline or disconnected). Tell the user.")
+
+    call = {
+        "domain": domain,
+        "service": service,
+        "entity_ids": ids,
+        "names": [_name(e) for e in entities],
+        "data": data,
+        "text": _describe(service, entities, data),
+    }
+    if await _needs_confirmation(domain, service, entities, data):
+        # One card covers every held call of this turn. The new id retires the older card.
+        pending = session.get("pending_action") or {"calls": []}
+        session["pending_action"] = {
+            "id": uuid.uuid4().hex,
+            "created_at": time.time(),
+            "calls": pending["calls"] + [call],
+        }
+        _emit(session, {"pending_action": {
+            "id": session["pending_action"]["id"],
+            "actions": [c["text"] for c in session["pending_action"]["calls"]],
+        }})
+        return (f"NOT done yet, waiting for the user: {call['text']}. They see a Confirm button and "
+                "can also just say yes. Ask them in one short sentence whether to go ahead.")
+
+    ok, message, states = await _run(call)
+    _emit(session, {"device_action": {"text": call["text"] if ok else message, "ok": ok}})
+    return json.dumps({"ok": ok, "result": message, "states": states})
+
+
+def drain_events(session: dict) -> list[dict]:
+    """Return and clear what the UI should be told about the last tool call."""
+    return session.pop("device_events", [])
+
+
+def _emit(session: dict, event: dict) -> None:
+    session.setdefault("device_events", []).append(event)
+
+
+async def answer_pending(session: dict, message: str, decision: Optional[dict]) -> Optional[str]:
+    """Settle a held action from the user's next message, and return the reply to show.
+
+    Returns None when the message is not an answer to a held action, so the model should
+    handle it. Whatever the message is, the held action is gone afterwards: a "yes" can only
+    ever confirm what was asked immediately before it.
+    """
+    pending = session.pop("pending_action", None)
+    expired = not pending or time.time() - pending["created_at"] > PENDING_TTL_SECONDS
+
+    if decision:
+        if not decision["approve"]:
+            return "Okay, I left it alone."
+        if expired or pending["id"] != decision["id"]:
+            return "That request has expired, so I didn't change anything. Ask me again if you still want it."
+    else:
+        said = re.sub(r"[^a-z ]", "", message.lower()).strip()
+        if expired or not _YES.fullmatch(" ".join(said.split())):
+            return None
+
+    lines = []
+    for call in pending["calls"]:
+        ok, text, states = await _run(call)
+        if ok and states and call["domain"] not in _STATELESS_DOMAINS:
+            text = " ".join(f"{s['name']} now reports {s['state']}." for s in states)
+        lines.append(text)
+    return "\n\n".join(lines)
+
+
+async def _run(call: dict) -> tuple[bool, str, list[dict]]:
+    """Call the service. Returns (ok, message, states read back)."""
+    try:
+        raw = await bridge.call_service(call["domain"], call["service"], call["entity_ids"], call["data"])
+    except httpx.TimeoutException:
+        return False, f"{call['text']}: Home Assistant didn't answer in time, so it may or may not have happened.", []
+    except httpx.HTTPStatusError as e:
+        log.warning("control: %s.%s failed: %s", call["domain"], call["service"], e.response.text)
+        return False, f"{call['text']}: failed. {e.response.text.strip()}", []
+    except httpx.HTTPError as e:
+        return False, f"{call['text']}: could not reach the Home Assistant bridge ({e}).", []
+
+    states = [{"entity_id": e["entity_id"], "name": _name(e), "state": e["state"],
+               "attributes": e.get("attributes") or {}} for e in raw]
+    expected = _EXPECTED_STATE.get(call["service"]) if call["domain"] in _VERIFIED_DOMAINS else None
+    if expected and (wrong := [s for s in states if s["state"] != expected]):
+        late = ", ".join(f"{s['name']} still reports {s['state']}" for s in wrong)
+        return False, f"{call['text']}: sent, but {late}.", states
+    return True, f"{call['text']}: done.", states
+
+
+def _name(entity: dict) -> str:
+    return (entity.get("attributes") or {}).get("friendly_name") or entity["entity_id"]
+
+
+def _describe(service: str, entities: list[dict], data: dict) -> str:
+    verb = service.removesuffix("_cover").removesuffix("_valve").replace("_", " ").capitalize()
+    text = f"{verb}: {', '.join(_name(e) for e in entities)}"
+    # An alarm or lock code must not end up on screen or be read aloud.
+    options = [
+        f"{k.removesuffix('_pct').replace('_', ' ')} {v}{'%' if k.endswith('_pct') else ''}"
+        for k, v in data.items() if k != "code"
+    ]
+    return f"{text} ({', '.join(options)})" if options else text
+
+
+async def _needs_confirmation(domain: str, service: str, entities: list[dict], data: dict) -> bool:
+    if domain in ("script", "automation"):
+        if service in ("turn_off",) or (domain == "automation" and service != "trigger"):
+            return False  # stops or enables it, runs nothing now
+        # Variables can steer a script at any device.
+        return bool(data) or any([await _config_is_risky(domain, e) for e in entities])
+    return any([await _entity_is_risky(e, set()) for e in entities])
+
+
+async def _entity_is_risky(entity: dict, seen: set[str]) -> bool:
+    entity_id = entity["entity_id"]
+    seen.add(entity_id)
+    domain = entity_id.split(".", 1)[0]
+    attributes: dict[str, Any] = entity.get("attributes") or {}
+    if domain in _ALWAYS_CONFIRM:
+        return True
+    if domain == "cover" and attributes.get("device_class") in _ENTRY_COVERS:
+        return True
+    if domain in _NAMED_DOMAINS:
+        words = set(re.findall(r"[a-z]+", f"{entity_id} {_name(entity)}".lower()))
+        if words & _RISKY_WORDS and not words & _LIGHT_WORDS:
+            return True
+
+    # Groups and scenes list the entities they change.
+    members = attributes.get("entity_id")
+    for member in members if isinstance(members, list) else []:
+        if member in seen:
+            continue
+        if member.split(".", 1)[0] in _ALWAYS_CONFIRM:
+            return True
+        try:
+            if await _entity_is_risky(await bridge.get_entity(member), seen):
+                return True
+        except httpx.HTTPError:
+            return True  # can't tell what it is
+    return False
+
+
+async def _config_is_risky(domain: str, entity: dict) -> bool:
+    try:
+        if domain == "automation":
+            config = await bridge.get_automation_config((entity.get("attributes") or {})["id"])
+        else:
+            config = await bridge.get_script_config(entity["entity_id"].split(".", 1)[1])
+    except (KeyError, httpx.HTTPError):
+        return True  # can't read it, so can't tell what it does
+    # Only what it does counts, not its name or triggers.
+    steps = config.get("sequence") or config.get("actions") or config.get("action")
+    return not steps or bool(_RISKY_CONFIG.search(json.dumps(steps)))

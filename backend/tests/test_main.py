@@ -1,6 +1,7 @@
 import respx
 import httpx
 
+from backend.claude_client import CONTEXT_DOMAINS
 from backend.config import settings
 
 
@@ -36,7 +37,7 @@ def test_load_for_edit_resets_session_and_loads_yaml(client):
 
     with respx.mock(base_url=settings.bridge_url) as mock:
         mock.get("/automations/sunset").mock(return_value=httpx.Response(200, json=fake_config))
-        mock.get("/entities", params={"domains": "light,switch,climate,cover,automation,media_player,scene,script,input_boolean"}).mock(
+        mock.get("/entities", params={"domains": CONTEXT_DOMAINS}).mock(
             return_value=httpx.Response(200, json={"entities": [], "registry_available": True})
         )
 
