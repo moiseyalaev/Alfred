@@ -349,6 +349,38 @@ TOOLS = [
     },
 ]
 
+HAND_OFF = {
+    "name": "hand_off",
+    "description": (
+        "Bring in the specialist to create or change an automation, script or scene, or to find "
+        "out why something went wrong. The specialist sees this conversation and finishes the "
+        "reply, so call this last and on its own."
+    ),
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "brief": {
+                "type": "string",
+                "description": (
+                    "What the user wants, the ids of the automations, scripts and devices "
+                    "involved, and anything you already found out"
+                ),
+            }
+        },
+        "required": ["brief"],
+    },
+}
+
+# The chat model can look things up, control devices and finish what the user confirmed.
+# Everything that drafts or diagnoses is left to the expert, and so is any tool added later
+# that isn't listed here.
+_CHAT_TOOL_NAMES = {
+    "control_device", "get_entity_details", "find_entities", "list_existing", "read_existing",
+    "get_history", "choose_solution", "create_automation", "create_script",
+}
+CHAT_TOOLS = [t for t in TOOLS if t["name"] in _CHAT_TOOL_NAMES] + [HAND_OFF]
+EXPERT_TOOLS = TOOLS
+
 MAX_FOUND = 40  # keeps one lookup cheap in a home with hundreds of sensors
 
 # Tools that change the draft in the side panel, so the frontend needs the new one.

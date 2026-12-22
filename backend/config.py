@@ -3,6 +3,8 @@ from pydantic_settings import BaseSettings
 
 class Settings(BaseSettings):
     anthropic_api_key: str
+    chat_model: str = "claude-haiku-5-5"  # answers every message first
+    expert_model: str = "claude-opus-5-6"  # builds and debugs, only when chat hands off
     bridge_url: str = "http://localhost:8080"
     session_db_path: str = "data/sessions.db"
     version_db_path: str = "data/versions.db"

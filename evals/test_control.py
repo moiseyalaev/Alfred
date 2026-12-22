@@ -12,6 +12,12 @@ from evals.sandbox import HA_VERSION
 scripted = pytest.mark.scripted
 
 
+@pytest.fixture(autouse=True)
+def stays_on_the_cheap_model(chat):
+    yield
+    assert "hand_off" not in chat.tool_calls(), "device control should not reach the expensive model"
+
+
 def control(entity_id, service, **data):
     return ("control_device", {"entity_ids": [entity_id], "service": service, "data": data})
 

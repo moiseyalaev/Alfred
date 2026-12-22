@@ -61,7 +61,8 @@ FastAPI backend (:8000)          Python, .venv/
   ├── session.py                 {history, pending_automation} per session, saved in SQLite
   ├── versions.py                version history in SQLite; every HA write goes through deploy()
   ├── claude_client.py           Anthropic SDK agentic loop — streams text, dispatches tools
-  ├── context_builder.py         builds system prompt (entity list + pending automation YAML)
+  ├── context_builder.py         one stable system prompt per model, plus the live context of each message
+  ├── usage.py                   tokens and dollars per API request, in the sessions database
   ├── tools.py                   read tools + propose_*/create_* for automations and scripts
   ├── devices.py                 control_device: allowed services, confirmation gate, execution
   ├── bridge_client.py           httpx calls to Go bridge
@@ -80,7 +81,11 @@ Home Assistant (:8123)
 
 ### Key data flows
 
-**Chat request:** Browser `POST /api/chat` → backend syncs `edited_yaml` into session → builds system prompt including current pending automation YAML → streams Claude response as SSE → tool calls dispatched inline → `propose_automation` tool stores automation in `session["pending_automation"]` and emits `data: {"automation": ...}` SSE event.
+**Chat request:** Browser `POST /api/chat` → backend syncs `edited_yaml` into session → builds the system prompts and the live context (device states, pending automation YAML) → streams Claude response as SSE → tool calls dispatched inline → `propose_automation` tool stores automation in `session["pending_automation"]` and emits `data: {"automation": ...}` SSE event.
+
+**Model routing:** `claude_client.py::stream_chat` starts every message with the `CHAT` role (cheap). Calling `hand_off` switches the rest of that reply to the `EXPERT` role; the next message starts with `CHAT` again. The split is enforced by tools, not the prompt: `_CHAT_TOOL_NAMES` in `tools.py` lists what the chat model gets, so a new tool is expert-only until it is added there.
+
+**Prompt caching:** `build_chat_prompt` and `build_expert_prompt` must return the same text for every message. Anything that changes (states, the draft, the time) belongs in `build_turn_context`, which goes into the newest user message and is never saved. Thinking blocks are replayed only within one reply and to the same model.
 
 **Confirm/deploy:** Browser sends `confirmed: true` → backend enforces gate in `tools.py` → `create_automation` tool calls `versions.deploy`, which saves the current HA version, then calls `bridge_client.write_automation` → Go bridge parses YAML, POSTs config to HA, triggers reload.
 
@@ -92,6 +97,7 @@ Home Assistant (:8123)
 
 | Tool | When called | Backend action |
 |------|-------------|----------------|
+| `hand_off` | chat model only: building, debugging, "why did…" | switches the reply to the expert model |
 | `get_entity_details` | needs device info | `GET /entities/{id}` |
 | `control_device` | user wants something changed now | `POST /services`, or held in `session["pending_action"]` if risky |
 | `find_entities` | needs a sensor; they are left out of the prompt to save tokens | bridge `GET /entities`, filtered by words, max 40 |
@@ -116,7 +122,7 @@ Risky `control_device` calls (locks, alarms, garage doors, valves, sirens, and s
 
 ### Frontend split-pane design
 
-When `pendingAutomation` state is non-null, `App.jsx` renders a draggable split pane (left/right or top/bottom). The automation YAML panel stays open during further chat — Claude always receives the current edited YAML via `edited_yaml` in every request body, which the backend syncs into `session["pending_automation"]` before building the system prompt.
+When `pendingAutomation` state is non-null, `App.jsx` renders a draggable split pane (left/right or top/bottom). The automation YAML panel stays open during further chat — Claude always receives the current edited YAML via `edited_yaml` in every request body, which the backend syncs into `session["pending_automation"]` before building the live context.
 
 At phone width (`PHONE_QUERY` in `hooks/useMediaQuery.js`) the split becomes Chat / Draft YAML tabs. Both panes stay mounted so unsaved YAML edits survive switching.
 
@@ -133,6 +139,8 @@ Sessions are dicts in `backend/session.py`, cached in memory and written through
 | Variable | Used by | Description |
 |----------|---------|-------------|
 | `ANTHROPIC_API_KEY` | backend | Claude API key |
+| `CHAT_MODEL` | backend | Model that answers first, default `claude-haiku-5-5` |
+| `EXPERT_MODEL` | backend | Model that builds and debugs, default `claude-opus-5-6` |
 | `HA_URL` | Go bridge | e.g. `http://homeassistant.local:8123` |
 | `HA_TOKEN` | Go bridge | Long-lived HA access token |
 | `BRIDGE_URL` | backend | Go bridge address, default `http://localhost:8080`; `docker-compose.yml` overrides it with `http://ha-bridge:8080` |
@@ -140,6 +148,6 @@ Sessions are dicts in `backend/session.py`, cached in memory and written through
 | `VERSION_DB_PATH` | backend | SQLite file for version history, default `data/versions.db` |
 | `VERSION_SYNC_SECONDS` | backend | Seconds between checks for outside edits, default `300`, `0` = off |
 
-### Model
+### Models
 
-`claude-sonnet-4-6` — set in `backend/claude_client.py::MODEL`. Domains included in entity context are set in `CONTEXT_DOMAINS`.
+Set by `CHAT_MODEL` and `EXPERT_MODEL`; effort and token limits per role are in `backend/claude_client.py`. When adding a model, add its price to `backend/usage.py`. Domains included in entity context are set in `CONTEXT_DOMAINS`.

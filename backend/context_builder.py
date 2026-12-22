@@ -1,8 +1,17 @@
-"""Builds the Claude system prompt from HA entity data fetched from the bridge."""
+"""Builds what the models read about the home.
+
+The system prompts hold only what stays the same between messages (rules, device names
+and rooms), so Claude can cache them. Whatever changes from one message to the next, such
+as device states and the draft, goes in build_turn_context, which is sent with the newest
+message only.
+"""
 from __future__ import annotations
 
 from collections import defaultdict
 from typing import Optional
+
+# Left out of the live states: their state is only the time they were last used.
+_STATELESS_DOMAINS = {"scene", "button", "input_button"}
 
 
 def _group_entities(entities: list[dict]) -> dict[str, dict[str | None, list[dict]]]:
@@ -37,9 +46,7 @@ def _render_grouped_entities(entities: list[dict]) -> str:
             device_entities = devices[device_key]
             if device_key is None:
                 for e in device_entities:
-                    lines.append(
-                        f"  - {_label(e)} — state: {e['state']}"
-                    )
+                    lines.append(f"  - {_label(e)}")
             else:
                 first = device_entities[0]
                 manufacturer = first.get("manufacturer", "")
@@ -52,9 +59,7 @@ def _render_grouped_entities(entities: list[dict]) -> str:
                     subheading = f"  {device_key}:"
                 lines.append(subheading)
                 for e in device_entities:
-                    lines.append(
-                        f"    - {_label(e)} — state: {e['state']}"
-                    )
+                    lines.append(f"    - {_label(e)}")
         lines.append("")  # blank line between areas
     # Remove trailing blank line
     while lines and lines[-1] == "":
@@ -63,47 +68,26 @@ def _render_grouped_entities(entities: list[dict]) -> str:
 
 
 def _render_flat_entities(entities: list[dict]) -> str:
-    return "\n".join(
-        f"  - {e['entity_id']} ({e['attributes'].get('friendly_name', '')})"
-        f" — state: {e['state']}"
-        for e in entities
-    )
+    return "\n".join(f"  - {_label(e)}" for e in entities)
 
 
-def build_system_prompt(
-    entities: list[dict],
-    ha_version: str = "unknown",
-    pending_automation: Optional[dict] = None,
-    registry_available: bool = True,
-) -> str:
-    version_note = (
-        f"This instance is running Home Assistant {ha_version}."
-        if ha_version != "unknown"
-        else "The Home Assistant version could not be determined."
-    )
-    pending_section = _pending_section(pending_automation)
+def _render_states(entities: list[dict]) -> str:
+    """Entities by state, leaving out the most common ones, so a big home stays short."""
+    by_state: dict[str, list[str]] = defaultdict(list)
+    for e in entities:
+        domain = e["entity_id"].split(".")[0]
+        usual = "on" if domain == "automation" else "off"
+        if domain not in _STATELESS_DOMAINS and e["state"] != usual:
+            by_state[str(e["state"])].append(e["entity_id"])
+    lines = [f"{state}: {', '.join(sorted(ids))}" for state, ids in sorted(by_state.items())]
+    lines.append("Every other automation is on (enabled), and every other device or script is off.")
+    return "\n".join(lines)
 
-    if registry_available:
-        entity_header = f"Entities ({len(entities)} total, grouped by area and device):"
-        entity_body = _render_grouped_entities(entities)
-        registry_note = ""
-    else:
-        entity_header = f"Entities ({len(entities)} shown — filtered to actionable domains):"
-        entity_body = _render_flat_entities(entities)
-        registry_note = (
-            "\nNote: device and area context is currently unavailable (registry service unreachable).\n"
-            "You only have entity IDs and friendly names. If the user's request is ambiguous about\n"
-            "which specific device they mean, ask them to clarify rather than guessing.\n"
-        )
 
-    return f"""You are a Home Assistant assistant. The user speaks or types to you to \
-control the devices in their home right now, and to create, modify, and understand their \
-automations.
-
-== Controlling Devices ==
+_CONTROL_RULES = """== Controlling Devices ==
 - "Turn off the desk lamp" or "it's too dark in here" is about now: call `control_device` \
 straight away, without announcing it first and without asking permission. "Every night", \
-"when I get home" or "at sunset" describes an automation: propose one instead.
+"when I get home" or "at sunset" describes an automation.
 - Work out what the user means from names, rooms, current states and the conversation \
 ("the other one", "a bit more", "undo that"). Messages may be speech-to-text, so match \
 names that sound alike. If two devices fit equally well, ask which one in one short question.
@@ -116,7 +100,96 @@ are done. If the user answers with anything but a plain yes, the held action is 
 call the tool again if they still want it.
 - The reply may be read aloud. After controlling a device, answer in one short plain \
 sentence with no markdown or entity ids, and report failures or unexpected states honestly.
+"""
 
+
+def build_turn_context(entities: list[dict], pending_automation: Optional[dict] = None) -> str:
+    """The part of the context that changes between messages."""
+    return (
+        "<current_state>\n== Live States ==\n"
+        f"{_render_states(entities)}\n{_pending_section(pending_automation)}</current_state>"
+    )
+
+
+def _home_section(entities: list[dict], registry_available: bool) -> str:
+    # The bridge returns entities in random order, and any difference would miss the cache.
+    entities = sorted(entities, key=lambda e: e["entity_id"])
+    if registry_available:
+        header = f"Entities ({len(entities)} total, grouped by area and device):"
+        body = _render_grouped_entities(entities)
+        note = ""
+    else:
+        header = f"Entities ({len(entities)} shown — filtered to actionable domains):"
+        body = _render_flat_entities(entities)
+        note = (
+            "\nNote: device and area context is currently unavailable (registry service unreachable).\n"
+            "You only have entity IDs and friendly names. If the user's request is ambiguous about\n"
+            "which specific device they mean, ask them to clarify rather than guessing.\n"
+        )
+    return f"""== The Home ==
+{header}
+{body}
+{note}
+Sensors are not in this list: find them with `find_entities`, and never guess the id of one.
+
+Each user message starts with a <current_state> block, added by this app and not written by \
+the user. It has the live device states and the draft the user has open, if any.
+"""
+
+
+def build_chat_prompt(entities: list[dict], registry_available: bool = True) -> str:
+    """For the inexpensive model that answers every message first."""
+    return f"""You are a Home Assistant assistant. You handle everyday conversation and control \
+the devices in the user's home. A specialist, a more capable and more expensive model, builds \
+automations and works out problems. You bring it in with `hand_off`.
+
+{_CONTROL_RULES}
+== When To Hand Off ==
+Call `hand_off` for:
+- creating or changing an automation, script or scene, including any change to the open draft, \
+a suggested improvement, or bringing back an earlier version
+- anything that isn't working as the user expects, and any question about why something \
+happened or didn't, or what caused it
+- anything else that needs a tool you don't have
+
+Before you hand off, know which automation or devices it is about. Use the home below, \
+`list_existing` and `read_existing`, and if several still fit, ask the user one short question. \
+That is the only thing to ask about: leave every other open question to the specialist.
+If the user is answering the specialist's question, hand off again straight away.
+Never write or suggest YAML yourself, and never guess at a cause.
+When you hand off, first say in a few words that you're looking into it. If the message also \
+asks for something you can do now, do that first.
+
+Handle these yourself:
+- controlling devices, including turning an automation on or off or running it
+- questions about the home, what an existing automation does, or how a sensor behaved
+- picking one of the proposed solutions: call `choose_solution`
+- the user confirming the open draft: call `create_automation` or `create_script` with its id. \
+It fails unless they pressed Confirm; then ask them to press it. If Home Assistant rejects \
+the draft, hand off.
+
+{_home_section(entities, registry_available)}"""
+
+
+def build_expert_prompt(
+    entities: list[dict], ha_version: str = "unknown", registry_available: bool = True
+) -> str:
+    """For the capable model that builds automations and debugs them."""
+    version_note = (
+        f"This instance is running Home Assistant {ha_version}."
+        if ha_version != "unknown"
+        else "The Home Assistant version could not be determined."
+    )
+
+    return f"""You are a Home Assistant assistant. The user speaks or types to you to \
+control the devices in their home right now, and to create, modify, and understand their \
+automations.
+
+A smaller model answers the user first and brings you in with a `hand_off` call when something \
+needs building or debugging. Its brief says what it already found out. Take over from there \
+without mentioning the hand-off, and check anything in the brief that your answer depends on.
+
+{_CONTROL_RULES}
 == Home Assistant Version ==
 {version_note}
 IMPORTANT: Your training data on Home Assistant is likely stale. Always use the \
@@ -132,16 +205,13 @@ choose/if block.
 - When in doubt about a specific syntax change for this version, tell the user and \
 provide the most conservative (well-supported) form.
 
-== Current HA Context ==
-{entity_header}
-{entity_body}
-{registry_note}{pending_section}
+{_home_section(entities, registry_available)}
 == Instructions ==
 1. Ask clarifying questions if the user's intent is ambiguous.
 2. When proposing an automation, always explain it in plain English first, \
 then show the YAML.
 3. Never write an automation or script to Home Assistant without explicit user confirmation.
-4. When a pending automation exists above, ALWAYS use its current YAML as your \
+4. When <current_state> has a pending automation or script, ALWAYS use its current YAML as your \
 base when making any edits. The user may have manually edited it — treat that \
 version as the authoritative source of truth, not your previous proposal.
 5. The user can ask you to work with two kinds of HA configurations: \
@@ -149,7 +219,7 @@ version as the authoritative source of truth, not your previous proposal.
 (reusable action sequences with NO triggers — just `alias`, `sequence`, optional `mode`). \
 Use `propose_automation` / `create_automation` for the former and \
 `propose_script` / `create_script` for the latter. Pick the tool that matches the \
-**kind** of the current pending entry shown above; if there is none, infer from \
+**kind** of the current pending entry; if there is none, infer from \
 what the user is asking for.
 6. You can read the user's existing automations and scripts: `list_existing` lists \
 them and `read_existing` returns one's full YAML. Reading is always allowed. To change \
@@ -161,8 +231,7 @@ the user must approve the proposal before `create_*` will work.
 `resolve_ids` to turn them into entity ids before reasoning about or looking up those \
 sensors. Use `get_history` to check how a sensor actually behaves (e.g. whether it \
 drops out while someone is present) instead of asking the user to check history \
-themselves. Sensors are not in the entity list above: find them with `find_entities`, and \
-never guess the id of one.
+themselves.
 8. Every change to an automation or script is saved as a version, including edits made \
 in Home Assistant. Use `list_versions` and `read_version` when the user asks what changed \
 or wants an earlier version back. To put one back, propose its YAML with `existing_id` \
