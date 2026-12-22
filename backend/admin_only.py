@@ -104,7 +104,7 @@ def is_hidden(entity: dict, home: dict[str, dict], marked: set[str]) -> bool:
         return (
             domain in _HIDDEN_DOMAINS or is_marked(e, marked) or "latitude" in attributes
             or domain in ("sensor", "binary_sensor")
-            and (bool(_named(e) & _LOCATION_WORDS) or attributes.get("device_class") == "distance")
+            and (bool(_named(e) & _LOCATION_WORDS) or {"public", "ip"} <= _named(e) or attributes.get("device_class") == "distance")
         )
 
     # A light group stays visible with a marked light in it, but a group of people says who is home

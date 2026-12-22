@@ -42,6 +42,7 @@ HOME = {e["entity_id"]: e for e in [
     entity("image.doorbell"),
     entity("automation.arrival", "on"),
     entity("sensor.pixel_wi_fi_connection", "Work"),
+    entity("sensor.pixel_public_ip_address", "203.0.113.7"),
     entity("sensor.home_pixel_distance", "1200", device_class="distance"),
     entity("sensor.home_pixel_direction_of_travel", "towards"),
     entity("script.any"),
@@ -140,7 +141,7 @@ def test_what_is_not_shown():
     assert HOME.keys() - shown == {
         "switch.switch_3", "group.plugs", "group.inner", "group.family", "person.mia", "camera.porch",
         "sensor.mias_phone_geocoded_location", "image.doorbell", "automation.arrival",
-        "sensor.pixel_wi_fi_connection", "sensor.home_pixel_distance", "sensor.home_pixel_direction_of_travel",
+        "sensor.pixel_wi_fi_connection", "sensor.pixel_public_ip_address", "sensor.home_pixel_distance", "sensor.home_pixel_direction_of_travel",
     }
 
 
