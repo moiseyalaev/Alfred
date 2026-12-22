@@ -24,16 +24,23 @@ def tool_use(name, inp, id="toolu_1"):
     return ToolUseBlock(type="tool_use", id=id, name=name, input=inp)
 
 
+USAGE = SimpleNamespace(
+    input_tokens=100, cache_creation_input_tokens=None, cache_read_input_tokens=5000, output_tokens=40
+)
+
+
 class FakeClaude:
     """Plays scripted replies, built from real SDK blocks, through the streaming interface."""
 
     def __init__(self, *replies):
         self.replies = list(replies)
         self.requests = []
+        self.kwargs = []
         self.messages = self
 
-    def stream(self, *, messages, **_kwargs):
+    def stream(self, *, messages, **kwargs):
         self.requests.append(json.loads(json.dumps(messages)))
+        self.kwargs.append(kwargs)
         reply = self.replies.pop(0)
         if isinstance(reply, Exception):
             raise reply
@@ -42,7 +49,7 @@ class FakeClaude:
 
 class FakeStream:
     def __init__(self, stop_reason, *blocks):
-        self.final = SimpleNamespace(stop_reason=stop_reason, content=list(blocks))
+        self.final = SimpleNamespace(stop_reason=stop_reason, content=list(blocks), usage=USAGE)
 
     async def __aenter__(self):
         return self
@@ -89,6 +96,7 @@ def chat(client, message="", **body):
 
 def propose(client, claude):
     claude(
+        ("tool_use", tool_use("hand_off", {"brief": "Porch light at sunset"}, id="toolu_0")),
         ("tool_use", text("Drafting. "), tool_use("propose_automation", PROPOSAL)),
         ("end_turn", text("Confirm if it looks right.")),
     )
@@ -131,20 +139,29 @@ def test_streamed_reply_and_tool_calls_survive_restart(client, claude):
     after = session.get(sid)
     assert after == before
     assert after["pending_automation"]["yaml"] == PROPOSAL["yaml"]
-    assert [m["role"] for m in after["history"]] == ["user", "assistant", "user", "assistant"]
+    assert [m["role"] for m in after["history"]] == ["user", "assistant", "user", "assistant", "user", "assistant"]
 
     # The restored history, tool blocks included, is what Claude receives next.
     restart()
     fake = claude(("end_turn", text("Sure.")))
     assert chat(client, "make it 11pm", session_id=sid, edited_yaml="alias: Edited\n") == sid
-    assert fake.requests[0] == before["history"] + [{"role": "user", "content": "make it 11pm"}]
+    *earlier, newest = fake.requests[0]
+    assert earlier[-1]["content"][-1].pop("cache_control")
+    assert earlier == before["history"]
+    context, message = newest["content"]
+    assert message["text"] == "make it 11pm"
+    assert "alias: Edited" in context["text"]
 
     restart()
     assert session.get(sid)["pending_automation"]["yaml"] == "alias: Edited\n"
 
 
 def test_failure_after_a_tool_call_keeps_the_draft_and_a_valid_history(client, claude):
-    claude(("tool_use", tool_use("propose_automation", PROPOSAL)), RuntimeError("API down"))
+    claude(
+        ("tool_use", tool_use("hand_off", {"brief": "Porch light"}, id="toolu_0")),
+        ("tool_use", tool_use("propose_automation", PROPOSAL)),
+        RuntimeError("API down"),
+    )
     with pytest.raises(RuntimeError):
         chat(client, "porch light at sunset")
 
@@ -152,8 +169,8 @@ def test_failure_after_a_tool_call_keeps_the_draft_and_a_valid_history(client, c
     restart()
     saved = session.get(sid)
     assert saved["pending_automation"]["name"] == "Porch"
-    assert saved["history"][1]["content"][0]["type"] == "tool_use"
-    assert saved["history"][2]["content"][0]["type"] == "tool_result"
+    assert saved["history"][3]["content"][0]["type"] == "tool_use"
+    assert saved["history"][4]["content"][0]["type"] == "tool_result"
 
 
 def test_tool_call_cut_off_by_token_limit_is_not_saved(client, claude):

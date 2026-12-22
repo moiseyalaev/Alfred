@@ -31,11 +31,12 @@ Home Assistant                      :8123
 A request goes like this:
 
 1. You type (or say) what you want.
-2. The backend builds a system prompt from the bridge's cached entities, grouped by area, and streams the model's reply.
-3. The model can call these tools:
+2. The backend builds a system prompt from the bridge's cached entities, grouped by area, and streams the reply of an inexpensive model. That model controls devices, answers questions and works out which device or automation you mean. For building or debugging it hands off to a stronger one.
+3. The models can call these tools:
 
    | Tool | Purpose |
    |---|---|
+   | `hand_off` | Bring in the stronger model, which finishes the reply |
    | `get_entity_details` | Look up the state and attributes of one device |
    | `list_existing` / `read_existing` | List your automations and scripts, and read one's full YAML |
    | `resolve_ids` | Turn the hex ids in device triggers into real entity, device and area names |
@@ -167,6 +168,8 @@ just evals -k test_control
 | Variable | Used by | Description |
 |---|---|---|
 | `ANTHROPIC_API_KEY` | backend | Claude API key |
+| `CHAT_MODEL` | backend | Answers every message first, default `claude-haiku-5-5` |
+| `EXPERT_MODEL` | backend | Builds and debugs, default `claude-opus-5-6` |
 | `HA_URL` | bridge | For example `http://homeassistant.local:8123` |
 | `HA_TOKEN` | bridge | Long-lived Home Assistant access token |
 | `BRIDGE_URL` | backend | Bridge address, default `http://localhost:8080`; set by Compose when using Docker |
@@ -174,7 +177,16 @@ just evals -k test_control
 | `VERSION_DB_PATH` | backend | SQLite file for version history, default `data/versions.db` |
 | `VERSION_SYNC_SECONDS` | backend | How often to look for changes made outside the app, default `300`; `0` turns it off |
 
-The model (`claude-sonnet-4-6`) and the entity domains included in context (lights, switches, climate, covers, media players, scenes, scripts and a few more) are set at the top of `backend/claude_client.py`.
+The entity domains included in context (lights, switches, climate, covers, media players, scenes, scripts and a few more) are set at the top of `backend/claude_client.py`.
+
+## What it costs
+
+Two things keep the Claude API bill low. Only building and debugging reach the expensive model: the inexpensive one has no tools for them, so it has to hand off. And the instructions, tools and device list stay identical between messages, so Claude caches them and charges a fraction for reading them again within five minutes.
+
+`http://localhost:8000/api/usage?days=30` shows what you spent, per model. The dollars come from the price list in `backend/usage.py`; your invoice in the [Claude Console](https://platform.claude.com/) is what counts.
+
+To spend less on building and debugging, set `EXPERT_MODEL=claude-sonnet-5-6`, which costs half as much per token. Both models must support the `effort` setting, so `claude-haiku-4-5` does not work. The default expert, Claude Opus 5.6, requires Anthropic to keep requests for 30 days; accounts with zero data retention need another model.
+
 
 ## Project layout
 

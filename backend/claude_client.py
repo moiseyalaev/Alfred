@@ -1,16 +1,53 @@
-"""Anthropic SDK wrapper — agentic loop with tool use and SSE streaming."""
+"""Anthropic SDK wrapper — agentic loop with model routing, tool use and SSE streaming.
+
+Every message starts with the inexpensive chat model. It controls devices and answers
+questions itself, and calls hand_off for building or debugging. The rest of that reply then
+comes from the expert model. The chat model has no tools to draft or diagnose with, so this
+does not depend on it following its prompt.
+"""
 from __future__ import annotations
 
 import json
 from collections.abc import AsyncIterator, Callable
+from dataclasses import dataclass
 
 import anthropic
 
 from .config import settings
 from . import devices
 from . import tools as tool_module
+from . import usage
 
 client = anthropic.AsyncAnthropic(api_key=settings.anthropic_api_key)
+
+CONTEXT_DOMAINS = (
+    "light,switch,climate,cover,automation,media_player,scene,script,input_boolean,"
+    "fan,lock,alarm_control_panel,humidifier,water_heater,vacuum,lawn_mower,valve,siren,"
+    "input_number,input_select,input_button"
+)
+
+
+@dataclass(frozen=True)
+class Role:
+    """One of the two models, with everything about its requests that must not vary."""
+
+    name: str
+    model: str
+    effort: str
+    max_tokens: int  # includes thinking
+    tools: list[dict]
+
+    @property
+    def tool_names(self) -> set[str]:
+        return {t["name"] for t in self.tools}
+
+
+CHAT = Role("chat", settings.chat_model, "low", 8000, tool_module.CHAT_TOOLS)
+# propose_solutions carries up to three complete automations
+EXPERT = Role("expert", settings.expert_model, "medium", 32000, tool_module.EXPERT_TOOLS)
+
+CACHE = {"type": "ephemeral"}
+REFUSED = "Sorry, I can't help with that request."
 
 
 def _block_to_dict(block) -> dict:
@@ -19,40 +56,65 @@ def _block_to_dict(block) -> dict:
         return {"type": "text", "text": block.text}
     if block.type == "tool_use":
         return {"type": "tool_use", "id": block.id, "name": block.name, "input": block.input}
+    if block.type == "thinking":
+        return {"type": "thinking", "thinking": block.thinking, "signature": block.signature}
+    if block.type == "redacted_thinking":
+        return {"type": "redacted_thinking", "data": block.data}
     return {"type": block.type}
 
-MODEL = "claude-sonnet-4-6"
-MAX_TOKENS = 16000  # propose_solutions carries up to three complete automations
-CONTEXT_DOMAINS = (
-    "light,switch,climate,cover,automation,media_player,scene,script,input_boolean,"
-    "fan,lock,alarm_control_panel,humidifier,water_heater,vacuum,lawn_mower,valve,siren,"
-    "input_number,input_select,input_button"
-)
+
+def _without_thinking(content: list[dict]) -> list[dict]:
+    return [b for b in content if b["type"] not in ("thinking", "redacted_thinking")]
+
+
+def _as_blocks(content: str | list[dict]) -> list[dict]:
+    return [{"type": "text", "text": content}] if isinstance(content, str) else content
+
+
+def _build_messages(history: list[dict], turn_context: str) -> list[dict]:
+    """The saved chat plus the live context, which goes in the newest user message only.
+
+    The cache marker sits just before that message: up to there the next request is the same.
+    """
+    messages = [{"role": m["role"], "content": m["content"]} for m in history]
+    newest = messages[-1]
+    messages[-1] = {
+        "role": "user",
+        "content": [{"type": "text", "text": turn_context}, *_as_blocks(newest["content"])],
+    }
+    if len(messages) > 1:
+        *start, last = _as_blocks(messages[-2]["content"])
+        messages[-2] = {**messages[-2], "content": [*start, {**last, "cache_control": CACHE}]}
+    return messages
 
 
 async def stream_chat(
     session: dict,
-    system_prompt: str,
+    prompts: dict[str, str],
+    turn_context: str,
     confirmed: bool = False,
     save: Callable[[], None] = lambda: None,
 ) -> AsyncIterator[str]:
     """
     Run the agentic loop: stream text, dispatch tool calls, loop until end_turn.
+    `prompts` holds the system prompt of each role, by name.
     Yields SSE data lines. Calls save() after every change to
     the session. A tool call joins the history only together with its result, because
     the API rejects a history that has one without the other.
     """
-    messages = [{k: v for k, v in m.items() if k != "hidden"} for m in session["history"]]
-
+    messages = _build_messages(session["history"], turn_context)
+    role = CHAT
     said_something = False
 
     while True:
         async with client.messages.stream(
-            model=MODEL,
-            max_tokens=MAX_TOKENS,
-            system=system_prompt,
+            model=role.model,
+            max_tokens=role.max_tokens,
+            system=[{"type": "text", "text": prompts[role.name], "cache_control": CACHE}],
             messages=messages,
-            tools=tool_module.TOOLS,
+            tools=role.tools,
+            output_config={"effort": role.effort},
+            cache_control=CACHE,  # the end of the request, for the next step of this loop
         ) as stream:
             new_step = True
             async for text in stream.text_stream:
@@ -64,26 +126,42 @@ async def stream_chat(
 
             final = await stream.get_final_message()
 
+        usage.record(role.name, role.model, final.usage)
+
         # Serialize content to dicts for storage and replay.
         # Only include fields the API accepts — model_dump() adds internal fields that cause 400s.
         content_dicts = [_block_to_dict(b) for b in final.content]
+        # Thinking has to be replayed within this loop, but it is only valid after exactly the
+        # same request, so it is never saved.
+        saved_dicts = _without_thinking(content_dicts)
 
         if final.stop_reason != "tool_use":
             # A reply cut off at max_tokens can hold a tool call that will never run.
-            content_dicts = [b for b in content_dicts if b["type"] != "tool_use"]
-            if content_dicts:
-                session["history"].append({"role": "assistant", "content": content_dicts})
+            saved_dicts = [b for b in saved_dicts if b["type"] != "tool_use"]
+            if final.stop_reason == "refusal" and not saved_dicts:
+                saved_dicts = [{"type": "text", "text": REFUSED}]
+                yield f"data: {json.dumps({'text': REFUSED})}\n\n"
+            if saved_dicts:
+                session["history"].append({"role": "assistant", "content": saved_dicts})
                 save()
             break
 
         # Dispatch all tool calls in this turn
+        next_role = role
         tool_results = []
         for block in final.content:
             if block.type != "tool_use":
                 continue
 
             solutions_before = session.get("solutions")
-            result_str = await tool_module.dispatch(block, session, confirmed)
+            if block.name not in role.tool_names:
+                # It can see the other model's calls in the history and try the same
+                result_str = f"You don't have {block.name}. Call hand_off if it is needed."
+            elif block.name == "hand_off":
+                next_role = EXPERT
+                result_str = "Handed off to the specialist, who continues from here."
+            else:
+                result_str = await tool_module.dispatch(block, session, confirmed)
             save()
 
             # Notify frontend when an automation or script is proposed
@@ -101,10 +179,15 @@ async def stream_chat(
                 "content": result_str,
             })
 
-        step = [
-            {"role": "assistant", "content": content_dicts},
-            {"role": "user", "content": tool_results},
-        ]
-        messages.extend(step)
-        session["history"].extend(step)
+        results = {"role": "user", "content": tool_results}
+        messages.extend([{"role": "assistant", "content": content_dicts}, results])
+        session["history"].extend([{"role": "assistant", "content": saved_dicts}, results])
         save()
+
+        if next_role is not role:
+            # The chat model's thinking is tied to its own prompt and tools
+            messages = [
+                {**m, "content": _without_thinking(m["content"])} if m["role"] == "assistant" else m
+                for m in messages
+            ]
+            role = next_role

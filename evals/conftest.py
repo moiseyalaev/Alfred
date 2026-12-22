@@ -129,13 +129,20 @@ class Chat:
         assert r.status_code == 200, r.text
         self.draft = r.json()["automation"]
 
-    def print_transcript(self) -> None:
-        """Print every message and tool call; pytest shows it when the test fails."""
+    def _history(self) -> list[dict]:
         if not self.session_id:
-            return
+            return []
         with sqlite3.connect(self._sandbox.dir / "sessions.db") as db:
             row = db.execute("SELECT history FROM sessions WHERE id = ?", (self.session_id,)).fetchone()
-        for message in json.loads(row[0]) if row else []:
+        return json.loads(row[0]) if row else []
+
+    def tool_calls(self) -> list[str]:
+        return [b["name"] for m in self._history() if m["role"] == "assistant"
+                for b in m["content"] if b["type"] == "tool_use"]
+
+    def print_transcript(self) -> None:
+        """Print every message and tool call; pytest shows it when the test fails."""
+        for message in self._history():
             content = message["content"]
             for block in [{"type": "text", "text": content}] if isinstance(content, str) else content:
                 if block["type"] == "text":
