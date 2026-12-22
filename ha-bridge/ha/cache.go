@@ -14,18 +14,46 @@ type Entity struct {
 	LastChanged time.Time              `json:"last_changed"`
 }
 
-// Cache holds the entity list with a TTL and concurrent-read-safe access.
+// stateRecord is an entity state as Home Assistant sends it. LastUpdated is only
+// used to order states; it is kept out of Entity so the HTTP API doesn't expose it.
+type stateRecord struct {
+	Entity
+	LastUpdated time.Time `json:"last_updated"`
+}
+
+// stateChange is one state_changed event. A nil state means the entity was removed.
+type stateChange struct {
+	entityID string
+	state    *stateRecord
+	firedAt  time.Time
+}
+
+// Cache holds the entity list with concurrent-read-safe access. It is fresh while
+// the live event stream is up, or for ttl after the last full snapshot.
 type Cache struct {
 	mu       sync.RWMutex
 	entities map[string]Entity
 	cachedAt time.Time
 	ttl      time.Duration
+	live     bool
+
+	lastSeq      int                    // sequence number of the newest snapshot begun
+	committedSeq int                    // sequence number of the newest snapshot committed
+	loading      map[*snapshot]struct{} // snapshots begun but not yet committed or cancelled
+}
+
+// snapshot is a full state load in progress. It records the changes that arrive
+// while Home Assistant's answer is on its way, so committing can't undo them.
+type snapshot struct {
+	seq     int
+	changes []stateChange
 }
 
 func NewCache() *Cache {
 	return &Cache{
 		entities: make(map[string]Entity),
 		ttl:      10 * time.Second,
+		loading:  make(map[*snapshot]struct{}),
 	}
 }
 
@@ -37,6 +65,90 @@ func (c *Cache) Set(entities []Entity) {
 		c.entities[e.EntityID] = e
 	}
 	c.cachedAt = time.Now()
+}
+
+// beginSnapshot must be called before the states are requested. Every snapshot
+// must end in commitSnapshot or cancelSnapshot.
+func (c *Cache) beginSnapshot() *snapshot {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.lastSeq++
+	s := &snapshot{seq: c.lastSeq}
+	c.loading[s] = struct{}{}
+	return s
+}
+
+// cancelSnapshot discards a snapshot. It does nothing after commitSnapshot.
+func (c *Cache) cancelSnapshot(s *snapshot) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.loading, s)
+}
+
+// commitSnapshot replaces the cache with the loaded states, then reapplies the
+// changes received since beginSnapshot unless the loaded state is newer. It is
+// ignored if a snapshot that began later has already been committed.
+func (c *Cache) commitSnapshot(s *snapshot, states []stateRecord) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.loading, s)
+	if s.seq < c.committedSeq {
+		return
+	}
+	c.committedSeq = s.seq
+
+	merged := make(map[string]stateRecord, len(states))
+	for _, st := range states {
+		merged[st.EntityID] = st
+	}
+	for _, ch := range s.changes {
+		loaded, exists := merged[ch.entityID]
+		if ch.state == nil {
+			if exists && !loaded.LastUpdated.After(ch.firedAt) {
+				delete(merged, ch.entityID)
+			}
+		} else if !exists || !loaded.LastUpdated.After(ch.state.LastUpdated) {
+			// Not in the snapshot: the entity was added after it was taken, or
+			// removed before, in which case its removal event follows.
+			merged[ch.entityID] = *ch.state
+		}
+	}
+
+	c.entities = make(map[string]Entity, len(merged))
+	for id, st := range merged {
+		c.entities[id] = st.Entity
+	}
+	c.cachedAt = time.Now()
+}
+
+// applyChange applies one state_changed event.
+func (c *Cache) applyChange(ch stateChange) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if ch.state == nil {
+		delete(c.entities, ch.entityID)
+	} else {
+		c.entities[ch.entityID] = ch.state.Entity
+	}
+	for s := range c.loading {
+		s.changes = append(s.changes, ch)
+	}
+}
+
+// setLive records whether state changes are currently being pushed to the cache.
+func (c *Cache) setLive(live bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.live && !live {
+		c.cachedAt = time.Now() // everything up to now was pushed
+	}
+	c.live = live
+}
+
+func (c *Cache) isLive() bool {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.live
 }
 
 func (c *Cache) All() []Entity {
@@ -59,7 +171,7 @@ func (c *Cache) Get(entityID string) (Entity, bool) {
 func (c *Cache) IsStale() bool {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	return time.Since(c.cachedAt) > c.ttl
+	return !c.live && time.Since(c.cachedAt) > c.ttl
 }
 
 // ---------------------------------------------------------------------------

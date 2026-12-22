@@ -55,8 +55,10 @@ FastAPI backend (:8000)          Python, .venv/
   └── main.py                    FastAPI routes + CORS + static file mount (frontend-dist/)
   ▼
 Go bridge (:8080)                ha-bridge/
-  ├── ha/client.go               polls HA REST /api/states every 10s
-  ├── ha/cache.go                RWMutex entity cache (TTL 10s)
+  ├── ha/state_stream.go         WebSocket state_changed subscription; full resync on (re)connect
+  ├── ha/client.go               HA REST calls; refreshes /api/states every 5 min, every 10s while the stream is down
+  ├── ha/websocket.go            area/device/entity registries over WebSocket
+  ├── ha/cache.go                RWMutex entity cache; merges snapshots with events that arrive meanwhile
   └── api/handlers.go            entities, resolve, history, automations/scripts read+write, health
   ▼
 Home Assistant (:8123)

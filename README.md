@@ -20,7 +20,8 @@ Backend  (Python, FastAPI)          :8000
    └─ the human-confirm gate
    ▼
 HA bridge  (Go)                     :8080
-   ├─ polls entity state over REST into a mutex-guarded cache
+   ├─ receives entity state changes over WebSocket into a mutex-guarded cache,
+   │  with a full resync on reconnect and a slow REST refresh as a fallback
    ├─ reads area, device and entity registries over WebSocket, with reconnect
    └─ writes automations and triggers a reload
    ▼
