@@ -170,3 +170,17 @@ async def test_get_history_honors_zero_trigger_delay():
             "entity_ids": ["binary_sensor.x"], "trigger_delay_min": 0, "max_dropout_min": 8,
         }), session, confirmed=False)
     assert s.call_args.kwargs == {"max_dropout_min": 8.0, "trigger_delay_min": 0.0}
+
+
+def test_find_entities_matches_every_word_and_caps_the_list():
+    def sensor(n, area=""):
+        return {"entity_id": f"sensor.{n}", "state": "5", "area_name": area,
+                "attributes": {"friendly_name": n.title(), "unit_of_measurement": "°C"}}
+
+    found = tools._find_entities([sensor("window", "Hall"), sensor("window", "Attic"), sensor("door", "Hall")],
+                                 "hall window")
+    assert [(e["area"], e["state"]) for e in found["entities"]] == [("Hall", "5 °C")]
+
+    many = tools._find_entities([sensor(f"s{i}") for i in range(100)], "")
+    assert len(many["entities"]) == tools.MAX_FOUND
+    assert many["more_not_shown"] == 100 - tools.MAX_FOUND
