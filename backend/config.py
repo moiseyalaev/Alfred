@@ -8,6 +8,7 @@ class Settings(BaseSettings):
     ha_token: str = ""  # only to derive the bridge's key
     bridge_url: str = "http://localhost:8080"
     app_allowed_hosts: str = ""  # extra names the app is opened under, comma-separated
+    trusted_peer: str = ""  # only this address may connect, and it has checked who is asking
     session_db_path: str = "data/sessions.db"
     version_db_path: str = "data/versions.db"
     version_sync_seconds: float = 300  # how often to look for outside edits; 0 turns it off

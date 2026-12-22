@@ -24,6 +24,10 @@ export default defineConfig([
     },
     rules: {
       'no-unused-vars': ['error', { varsIgnorePattern: '^[A-Z_]', argsIgnorePattern: '^[A-Z_]' }],
+      // On Home Assistant the app lives under a path, so '/api/chat' would reach Home Assistant instead
+      'no-restricted-syntax': ['error', ...['Literal[value=/^\\u002Fapi\\u002F/]', 'TemplateElement[value.raw=/^\\u002Fapi\\u002F/]'].map(
+        selector => ({ selector, message: "Leave out the first slash: 'api/…'" }),
+      )],
     },
   },
 ])

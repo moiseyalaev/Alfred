@@ -1,0 +1,40 @@
+name: Release for Home Assistant
+
+# Publishes the image when `version` in homeassistant-app/config.yaml is new.
+# A published version is never replaced.
+on:
+  push:
+    branches: [main]
+    paths: [homeassistant-app/config.yaml]
+  workflow_dispatch: # to try again after a failure
+
+permissions: {}
+
+concurrency: release-home-assistant-app
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Build, check and publish
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          image=$(sed -n 's/^image: //p' homeassistant-app/config.yaml)
+          version=$(sed -n 's/^version: "\(.*\)"$/\1/p' homeassistant-app/config.yaml)
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          if docker manifest inspect "$image:$version" >/dev/null 2>&1; then
+            echo "$version is already published"
+            exit 0
+          fi
+          docker build -q -f homeassistant-app/Dockerfile --build-arg VERSION="$version" -t "$image:$version" .
+          homeassistant-app/test_image.sh "$image:$version"
+          docker push -q "$image:$version"

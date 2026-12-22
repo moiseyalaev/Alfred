@@ -26,7 +26,7 @@ export default function SpendingPanel({ onClose }) {
 
   useEffect(() => {
     let current = true
-    request('/api/usage')
+    request('api/usage')
       .then(data => { if (current) setUsage(data) })
       .catch(err => { if (current) setError(err.message) })
     return () => { current = false }
@@ -41,7 +41,7 @@ export default function SpendingPanel({ onClose }) {
   const changeDay = async (day) => {
     setError(null)
     try {
-      setUsage(await request('/api/usage/reset-day', {
+      setUsage(await request('api/usage/reset-day', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ day }),

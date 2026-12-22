@@ -1,0 +1,3 @@
+# Lets Home Assistant install the app straight from this repository; see homeassistant-app/
+name: Automation Assistant
+url: https://github.com/moiseyalaev/HomeAssistant-Automation-Assistant

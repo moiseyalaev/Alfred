@@ -1,0 +1,58 @@
+# Automation Assistant
+
+## Install
+
+Needs Home Assistant OS on a 64-bit ARM device, such as Home Assistant Yellow or Green, or a Raspberry Pi 4 or 5.
+
+1. Go to **Settings → Apps → App store → ⋮ → Repositories** and add
+   `https://github.com/moiseyalaev/HomeAssistant-Automation-Assistant`.
+2. Open **Automation Assistant** in the store and install it.
+3. On the **Configuration** tab, enter your Anthropic API key.
+4. Start the app and turn on **Show in sidebar**.
+
+Home Assistant offers new versions like any other update.
+
+## Use it from a phone or another computer
+
+Open Home Assistant as you always do and pick **Assistant** in the sidebar. Whatever reaches Home Assistant reaches the app too, such as Home Assistant Cloud when you're away. Only Home Assistant administrators can open it.
+
+For an icon of its own on an Android phone, open the Home Assistant app and go to **Settings → Companion app → Manage shortcuts**. Create a pinned shortcut to the Dashboard path that you see in a browser's address bar when the assistant is open there. It starts with a slash and ends in `_automation_assistant`.
+
+### Voice
+
+The microphone button uses the browser's own speech recognition. It needs HTTPS, which Home Assistant Cloud gives you, and a browser that has it, such as Chrome. It may not work inside the Home Assistant phone app. There, use the microphone key on the phone's keyboard.
+
+## Move from another computer
+
+This brings over version history and spending. The open chat stays behind, because each browser remembers it by address.
+
+1. Start the app here once, then stop it.
+2. Stop the app on the other computer, so the files are complete.
+3. Copy `sessions.db` and `versions.db` from its `data` folder into this app's folder on Home Assistant. The folder is in `app_configs` (`addon_configs` in some editors) and its name ends in `_automation_assistant`. In Studio Code Server, you can drag the files into it.
+4. Start the app here. Its log says `Imported sessions.db` and `Imported versions.db`, and the copies are gone from the folder.
+
+Databases that were here before are kept in the app's storage with `.before-import` added to their names.
+
+## Configuration
+
+- **Anthropic API key**: from the [Claude Console](https://platform.claude.com/settings/keys).
+- **Model for building and debugging**: Claude Opus, or Claude Sonnet for half the price.
+- **Simulated test runs**: off by default. Turning it on downloads about 700 MB in the background when the app starts, and again after each update of the app.
+
+Local speech recognition is not included, because it needs about 2 GB of memory.
+
+## Security
+
+| Way in | Who can use it | What stops everyone else |
+|---|---|---|
+| Sidebar | Home Assistant administrators | Home Assistant's login. The app gets the request only from the Supervisor's own address and refuses every other one, whatever its headers say. |
+| Home network, internet | Nobody | The app opens no port. |
+| Other apps on the device | Nobody | They share an internal network with this app, but have a different address, so they are refused. |
+| The part that talks to Home Assistant without asking you to confirm | Only the app itself | It listens inside the app's own container and needs a key. |
+| The app's folder in `app_configs` | Apps you gave access to every app's folder, such as Studio Code Server | It is only used to bring in databases. The app doesn't keep anything there. |
+
+The app can read and control everything in Home Assistant, because that is its job. It uses a token that Home Assistant gives it, so there is no long-lived token to create or leak. It has no access to the Supervisor, the host, Home Assistant's files or its secrets.
+
+Backups of the app contain your API key, chats and version history, so keep Home Assistant's backup encryption on.
+
+Device names and states are sent to Anthropic as part of each request.

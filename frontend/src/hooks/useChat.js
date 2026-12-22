@@ -42,7 +42,7 @@ export default function useChat() {
 
     const restore = async () => {
       try {
-        const resp = await fetch(`/api/session/${id}`, { signal: controller.signal })
+        const resp = await fetch(`api/session/${id}`, { signal: controller.signal })
         if (sessionIdRef.current !== id) return // reset while loading
         if (resp.status === 404) {
           rememberSession(null)
@@ -88,7 +88,7 @@ export default function useChat() {
     abortRef.current = controller
 
     try {
-      const resp = await reach('/api/chat', {
+      const resp = await reach('api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
@@ -221,7 +221,7 @@ export default function useChat() {
     abortRef.current = controller
 
     try {
-      const resp = await reach('/api/load-for-edit', {
+      const resp = await reach('api/load-for-edit', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id, kind, session_id: previousSessionId }),
@@ -292,7 +292,7 @@ export default function useChat() {
   const chooseSolution = useCallback(async (solutionsId, number) => {
     setError(null)
     try {
-      const resp = await reach('/api/solutions/choose', {
+      const resp = await reach('api/solutions/choose', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ session_id: sessionIdRef.current, solutions_id: solutionsId, number }),
@@ -327,7 +327,7 @@ export default function useChat() {
     setIsConfirming(false)
     setError(null)
     if (sessionIdRef.current) {
-      fetch(`/api/session/${sessionIdRef.current}`, { method: 'DELETE' }).catch(() => {})
+      fetch(`api/session/${sessionIdRef.current}`, { method: 'DELETE' }).catch(() => {})
     }
     rememberSession(null)
     editedYamlRef.current = null

@@ -61,7 +61,10 @@ async def run(
     "problems", "events": [{"at", "kind", "text"}], "ha_version"}.
     """
     if not is_installed():
-        raise SimulatorError("The simulator isn't installed. Run `just install-simulator` once, then try again.")
+        raise SimulatorError(
+            "The simulator isn't installed. On Home Assistant, turn on 'Simulated test runs' in this app's "
+            "configuration. Elsewhere, run `just install-simulator` once. Then try again."
+        )
     if not 1 <= len(scenarios) <= MAX_SCENARIOS:
         raise SimulatorError(f"Give between 1 and {MAX_SCENARIOS} scenarios.")
 

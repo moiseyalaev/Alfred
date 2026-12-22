@@ -3,6 +3,9 @@
 The app has no login: being able to reach it is what counts, so it listens on this
 computer only and Tailscale brings in the phone. A browser on this computer can reach it
 too, though, on behalf of any website it has open. These checks stop that.
+
+On Home Assistant, TRUSTED_PEER takes their place: only Home Assistant's sidebar gets
+through, and Home Assistant does the login and keeps other websites out.
 """
 from __future__ import annotations
 
@@ -46,7 +49,14 @@ class AccessMiddleware:
                 headers["X-Content-Type-Options"] = "nosniff"
             await send(message)
 
-        if reason := refusal(Headers(scope=scope)):
+        if settings.trusted_peer:
+            # The page's address is then Home Assistant's, which can be any name
+            client = scope.get("client")
+            allowed = client is not None and client[0] == settings.trusted_peer
+            reason = None if allowed else "Open this app from Home Assistant's sidebar."
+        else:
+            reason = refusal(Headers(scope=scope))
+        if reason:
             await PlainTextResponse(reason, status_code=403)(scope, receive, send)
         else:
             await self.app(scope, receive, send_with_headers)
