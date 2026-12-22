@@ -6,8 +6,18 @@ RUN npm ci
 COPY frontend/ ./
 RUN npm run build
 
-FROM python:3.12-slim
+# 3.14 because the simulator below runs the current Home Assistant
+FROM python:3.14-slim
 WORKDIR /app
+# Home Assistant's engine for simulated test runs (about 700 MB). It comes first so that
+# app changes don't reinstall it. Leave it out with `--build-arg SIMULATOR=false`.
+ARG SIMULATOR=true
+COPY simulator/ ./simulator/
+RUN if [ "$SIMULATOR" = "true" ]; then \
+      python -m venv .venv-sim && \
+      .venv-sim/bin/pip install --no-cache-dir -r simulator/requirements.txt || \
+      { echo "WARNING: simulator not installed; the app works without it"; rm -rf .venv-sim; }; \
+    fi
 COPY backend/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY backend/ ./backend/

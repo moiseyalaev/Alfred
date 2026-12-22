@@ -2,10 +2,11 @@ import { User, Bot, Check, TriangleAlert } from 'lucide-react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import SolutionCards from './SolutionCards'
+import TestResults from './TestResults'
 import styles from './ChatMessage.module.css'
 
 export default function ChatMessage({
-  role, content, isStreaming, actions, solutions, onChooseSolution, disabled,
+  role, content, isStreaming, actions, solutions, tests, onChooseSolution, disabled,
 }) {
   const isUser = role === 'user'
 
@@ -32,6 +33,7 @@ export default function ChatMessage({
             {solutions && (
               <SolutionCards {...solutions} onChoose={onChooseSolution} disabled={disabled} />
             )}
+            {tests?.map((t, i) => <TestResults key={i} {...t} />)}
             <ReactMarkdown remarkPlugins={[remarkGfm]}>{content}</ReactMarkdown>
             {isStreaming && <span className={styles.cursor} />}
           </div>

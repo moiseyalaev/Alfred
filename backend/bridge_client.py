@@ -37,6 +37,13 @@ async def get_ha_version() -> str:
         return "unknown"
 
 
+async def get_home() -> dict:
+    """Return HA's {latitude, longitude, elevation, time_zone}."""
+    r = await get_client().get(f"{settings.bridge_url}/home")
+    r.raise_for_status()
+    return r.json()
+
+
 async def get_entities(domains: Optional[str] = None) -> tuple[list[dict], bool]:
     params = {"domains": domains} if domains else {}
     r = await get_client().get(f"{settings.bridge_url}/entities", params=params)

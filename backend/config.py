@@ -7,6 +7,7 @@ class Settings(BaseSettings):
     session_db_path: str = "data/sessions.db"
     version_db_path: str = "data/versions.db"
     version_sync_seconds: float = 300  # how often to look for outside edits; 0 turns it off
+    simulator_python: str = ".venv-sim/bin/python"  # relative to the repository root
 
     model_config = {"env_file": ".env", "extra": "ignore"}
 

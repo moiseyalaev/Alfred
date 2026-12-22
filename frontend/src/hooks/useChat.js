@@ -159,6 +159,13 @@ export default function useChat() {
               })
             }
 
+            if (data.tests) {
+              setMessages(prev => {
+                const last = prev[prev.length - 1]
+                return [...prev.slice(0, -1), { ...last, tests: [...(last.tests || []), data.tests] }]
+              })
+            }
+
             if (data.done) {
               setMessages(prev => {
                 const updated = [...prev]
