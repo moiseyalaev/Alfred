@@ -1,0 +1,99 @@
+/* Same look as the version history screen */
+.panel {
+  composes: panel from './HistoryPanel.module.css';
+}
+
+.header {
+  composes: header from './HistoryPanel.module.css';
+}
+
+.title {
+  composes: title from './HistoryPanel.module.css';
+}
+
+.iconBtn {
+  composes: iconBtn from './HistoryPanel.module.css';
+}
+
+.body {
+  composes: body from './HistoryPanel.module.css';
+}
+
+.rowMain {
+  composes: rowMain from './HistoryPanel.module.css';
+}
+
+.rowName {
+  composes: rowName from './HistoryPanel.module.css';
+}
+
+.rowMeta {
+  composes: rowMeta from './HistoryPanel.module.css';
+}
+
+.note {
+  composes: note from './HistoryPanel.module.css';
+}
+
+.warning {
+  composes: warning from './HistoryPanel.module.css';
+}
+
+.error {
+  composes: error from './HistoryPanel.module.css';
+}
+
+.summary {
+  padding: 12px 8px 20px;
+  color: var(--text-secondary);
+}
+
+.total {
+  font-size: 40px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--text-primary);
+}
+
+.reset {
+  margin-top: 8px;
+  color: var(--text-primary);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 8px;
+  color: var(--text-secondary);
+  border-top: 1px solid var(--border);
+}
+
+.amount {
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 20px;
+  padding: 12px 8px;
+  border-top: 1px solid var(--border);
+}
+
+.setting select {
+  min-height: 40px;
+  padding: 6px 12px;
+  font: inherit;
+  color: var(--text-primary);
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.note a {
+  color: var(--ha-blue);
+}

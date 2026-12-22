@@ -8,7 +8,7 @@ from contextlib import asynccontextmanager
 
 import httpx
 import yaml as pyyaml
-from fastapi import FastAPI, Query
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -32,6 +32,7 @@ from .models import (
     ChatRequest,
     ChooseSolutionRequest,
     LoadForEditRequest,
+    ResetDayRequest,
     RestoreVersionRequest,
     ValidateRequest,
 )
@@ -330,9 +331,15 @@ async def choose(req: ChooseSolutionRequest):
 
 
 @app.get("/api/usage")
-async def model_usage(days: int = Query(30, ge=1, le=3650)):
-    """What the Claude API cost over the last days, split by model."""
-    return JSONResponse(usage.summary(days))
+async def model_usage():
+    """What this app spent on the Claude API in the current billing cycle, split by model."""
+    return JSONResponse(usage.current_cycle())
+
+
+@app.put("/api/usage/reset-day")
+async def set_usage_reset_day(req: ResetDayRequest):
+    usage.set_reset_day(req.day)
+    return JSONResponse(usage.current_cycle())
 
 
 @app.get("/api/editable")

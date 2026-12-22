@@ -205,7 +205,7 @@ The entity domains included in context (lights, switches, climate, covers, media
 
 Two things keep the Claude API bill low. Only building and debugging reach the expensive model: the inexpensive one has no tools for them, so it has to hand off. And the instructions, tools and device list stay identical between messages, so Claude caches them and charges a fraction for reading them again within five minutes.
 
-`http://localhost:8000/api/usage?days=30` shows what you spent, per model. The dollars come from the price list in `backend/usage.py`; your invoice in the [Claude Console](https://platform.claude.com/) is what counts.
+The dollar button at the top of the app shows what this app spent in the current billing cycle, per model, and when the cycle resets. It is an estimate: the app counts its own tokens and uses the price list in `backend/usage.py`. Other use of the same key is not included, because an ordinary API key can't read your real spending or billing dates. Your real bill and remaining credits are in the [Claude Console](https://platform.claude.com/spending/billing). The reset day is the 1st, when Anthropic's monthly spend limits reset, and you can change it on that screen.
 
 To spend less on building and debugging, set `EXPERT_MODEL=claude-sonnet-5-6`, which costs half as much per token. Both models must support the `effort` setting, so `claude-haiku-4-5` does not work. The default expert, Claude Opus 5.6, requires Anthropic to keep requests for 30 days; accounts with zero data retention need another model.
 

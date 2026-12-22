@@ -1,4 +1,5 @@
 """Which model answers, what is sent to it, and what that costs."""
+from datetime import datetime, timezone
 from types import SimpleNamespace
 
 import pytest
@@ -103,3 +104,34 @@ def test_usage_is_reported_per_model(client, claude):  # noqa: F811
 def test_long_haiku_prompts_cost_more_and_unknown_models_have_no_price():
     assert usage.cost("claude-haiku-5-5", 0, 0, 100_001, 0) == pytest.approx(100_001 * 0.05 / 1e6)
     assert usage.cost("some-new-model", 1, 1, 1, 1) is None
+
+
+@pytest.mark.parametrize("now, day, start, end", [
+    ("2026-12-22", 1, "2026-12-01", "2027-01-01"),
+    ("2026-12-22", 28, "2026-11-28", "2026-12-28"),
+    ("2027-01-05", 10, "2026-12-10", "2027-01-10"),
+    ("2027-02-28", 31, "2027-02-28", "2027-03-31"),
+    ("2027-02-27", 31, "2027-01-31", "2027-02-28"),
+])
+def test_billing_cycle(now, day, start, end):
+    def utc(date):
+        return datetime.fromisoformat(date).replace(tzinfo=timezone.utc)
+
+    assert usage.cycle(utc(now), day) == (utc(start), utc(end))
+
+
+def test_only_this_cycle_is_counted_and_the_chosen_day_is_remembered(client, claude):  # noqa: F811
+    claude(("end_turn", text("Hi.")))
+    sid = chat(client, "hello")
+    with session.open_db() as conn:
+        conn.execute("INSERT INTO usage VALUES ('2020-01-01T00:00:00+00:00', 'expert', 'm', 1, 0, 0, 1, 99.0)")
+    client.delete(f"/api/session/{sid}")
+
+    report = client.get("/api/usage").json()
+    assert report["reset_day"] == 1
+    assert 0 < report["cost_usd"] < 1, "clearing a chat must not clear what it cost"
+    assert report["counting_since"].startswith("2020")
+
+    assert client.put("/api/usage/reset-day", json={"day": 17}).json()["reset_day"] == 17
+    assert client.get("/api/usage").json()["resets_at"][8:10] == "17"
+    assert client.put("/api/usage/reset-day", json={"day": 32}).status_code == 422

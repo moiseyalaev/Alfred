@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class ActionDecision(BaseModel):
@@ -32,6 +32,10 @@ class LoadForEditRequest(BaseModel):
     id: str
     kind: str  # "automation" | "script"
     session_id: Optional[str] = None
+
+
+class ResetDayRequest(BaseModel):
+    day: int = Field(ge=1, le=31)  # shorter months use their last day
 
 
 class ChooseSolutionRequest(BaseModel):
