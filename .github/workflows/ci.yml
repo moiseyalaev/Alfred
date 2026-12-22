@@ -12,10 +12,11 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# Every job stops at 5 minutes. If one gets close, speed it up instead of raising the limit.
 jobs:
   unit:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -50,10 +51,32 @@ jobs:
           npm run lint
           npm run build
 
+  # These tests skip in the unit job, which doesn't install the 700 MB simulator.
+  simulator:
+    name: Simulated test runs
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: simulator/requirements.txt
+      - run: |
+          uv venv --python 3.14 .venv-sim
+          uv pip install -q --python .venv-sim/bin/python -r simulator/requirements.txt
+          pip install -q -r backend/requirements.txt
+      - run: python -m pytest backend/tests/test_simulator.py -q
+
   virtual-home:
     name: Whole app on a virtual home
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/sandbox-setup
