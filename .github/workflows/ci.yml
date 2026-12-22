@@ -49,6 +49,7 @@ jobs:
         run: |
           npm ci
           npm run lint
+          npm test
           npm run build
 
   # These tests skip in the unit job, which doesn't install the 700 MB simulator.

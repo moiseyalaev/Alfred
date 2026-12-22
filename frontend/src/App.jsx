@@ -50,7 +50,7 @@ export default function App() {
   const [showSpending, setShowSpending] = useState(false)
   const closeSpending = useCallback(() => setShowSpending(false), [])
 
-  const voice = useVoice({ onTranscript: chat.send })
+  const voice = useVoice()
 
   // Scroll to bottom when a new message is added (non-streaming) or continuously
   // during streaming via the interval. A single effect avoids redundant scrollTo
@@ -163,6 +163,7 @@ export default function App() {
         disabled={chat.isLoading || chat.isStreaming}
         isDeploying={chat.isConfirming}
         isListening={voice.isListening}
+        transcript={voice.transcript}
         onStartListening={voice.startListening}
         onStopListening={voice.stopListening}
         hasRecognition={voice.hasRecognition}
