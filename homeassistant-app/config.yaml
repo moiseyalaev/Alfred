@@ -1,6 +1,6 @@
 name: Automation Assistant
 # Releases the app: on main, CI publishes the image under this number and Home Assistant offers the update
-version: "1.0.0"
+version: "1.1.0"
 slug: automation_assistant
 description: Control devices, and build and fix automations, by chatting with Claude
 url: https://github.com/moiseyalaev/HomeAssistant-Automation-Assistant
