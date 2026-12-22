@@ -47,6 +47,10 @@ done
 expect "the sidebar can open the page" 200 "$(from 172.30.32.2 8099/)"
 expect "another app on the device can not" 403 "$(from 172.30.33.20 8099/)"
 expect "nor can it reach the bridge" refused "$(from 172.30.33.20 8080/health)"
+# As the user that runs the simulator: read the options and every process's environment
+leaks=$(docker exec -u 65534 app-test sh -c 'cat /data/options.json /proc/[0-9]*/environ 2>/dev/null' \
+    | tr '\0' '\n' | grep -cE "secret-(key|token)" || true)
+expect "the simulator's user can't read the secrets" 0 "$leaks"
 if docker logs app-test 2>&1 | grep -E "secret-(key|token)"; then
     echo "FAILED: a secret is in the log"
     exit 1

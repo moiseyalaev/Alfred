@@ -251,6 +251,7 @@ just evals -k test_control
 | `SESSION_DB_PATH` | backend | SQLite file for saved chats, default `data/sessions.db` |
 | `VERSION_DB_PATH` | backend | SQLite file for version history, default `data/versions.db` |
 | `SIMULATOR_PYTHON` | backend | Python of the simulator's environment, default `.venv-sim/bin/python` |
+| `SIMULATOR_UID` | backend | User id to run the simulator as. Set only by the Home Assistant package, because it needs root |
 | `SPEECH_PYTHON` | backend | Python of the local speech environment, default `.venv-speech/bin/python` |
 | `SPEECH_MODEL` | backend | Folder of the local speech model, default `speech/model` |
 | `SPEECH` | Docker Compose | `true` builds local speech recognition into the image, default `false` |

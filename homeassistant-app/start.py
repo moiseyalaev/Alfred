@@ -12,6 +12,7 @@ import shutil
 import signal
 import socket
 import sqlite3
+import stat
 import subprocess
 import sys
 import threading
@@ -29,6 +30,10 @@ SUPERVISOR = "172.30.32.2"  # the same in every installation; all ingress reques
 PORT = "8099"  # where ingress expects the app
 BRIDGE_PORT = "8080"
 
+# Runs the simulator, which is hundreds of packages from the internet. Processes of the same
+# user can read each other's environment, so it gets a user (nobody) that can't see the tokens.
+SIMULATOR_UID = 65534
+
 
 def environment(options: dict, token: str, simulator: Path) -> dict[str, str]:
     """What the bridge and the backend read; see "Configuration" in README.md."""
@@ -44,29 +49,44 @@ def environment(options: dict, token: str, simulator: Path) -> dict[str, str]:
         "SESSION_DB_PATH": str(DATA / "sessions.db"),
         "VERSION_DB_PATH": str(DATA / "versions.db"),
         "SIMULATOR_PYTHON": str(simulator / "bin/python"),
+        "SIMULATOR_UID": str(SIMULATOR_UID),
     }
+
+
+def copy_in(source: Path, target: Path) -> None:
+    """Copy a file that other apps can write to. A link could lead to any file, so it is refused."""
+    descriptor = os.open(source, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with open(descriptor, "rb") as incoming:
+        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+            raise OSError(f"{source} is not a regular file")
+        with open(target, "wb") as copy:
+            target.chmod(0o600)
+            shutil.copyfileobj(incoming, copy)
 
 
 def import_databases() -> None:
     """Take over databases the user copied from another computer, keeping the ones they replace."""
     for name in DATABASES:
-        source, target = INBOX / name, DATA / name
-        if not source.is_file():
+        source, target, copy = INBOX / name, DATA / name, DATA / f"{name}.importing"
+        if not os.path.lexists(source):
             continue
         try:
-            db = sqlite3.connect(source)
+            copy_in(source, copy)
+            db = sqlite3.connect(copy)
             try:
                 healthy = db.execute("PRAGMA quick_check").fetchone() == ("ok",)
             finally:
                 db.close()
-        except sqlite3.DatabaseError:
+        except (OSError, sqlite3.DatabaseError):
             healthy = False
         if not healthy:
-            print(f"Did not import {name}: the copy is damaged or incomplete. Copy it again and restart the app.")
+            copy.unlink(missing_ok=True)
+            print(f"Did not import {name}: it is damaged or not a plain file. Copy it again and restart the app.")
             continue
         if target.exists():
             target.replace(target.with_suffix(".db.before-import"))
-        shutil.move(source, target)
+        copy.replace(target)
+        source.unlink()
         print(f"Imported {name}")
 
 
@@ -74,13 +94,19 @@ def install_simulator(target: Path) -> None:
     """Install Home Assistant's engine for simulated test runs. The app works meanwhile."""
     print("Installing the simulator. This takes a few minutes; the app already works.")
     partial = target.with_name(target.name + ".partial")
-    env = {"PATH": os.environ["PATH"], "HOME": "/tmp"}  # packages from the internet don't get to see the token
+    as_nobody = {
+        "env": {"PATH": os.environ["PATH"], "HOME": "/tmp"},
+        "user": SIMULATOR_UID, "group": SIMULATOR_UID, "extra_groups": [], "cwd": "/",
+    }
     try:
-        subprocess.run([sys.executable, "-m", "venv", "--clear", partial], env=env, check=True)
+        shutil.rmtree(partial, ignore_errors=True)
+        partial.mkdir()
+        os.chown(partial, SIMULATOR_UID, SIMULATOR_UID)
+        subprocess.run([sys.executable, "-m", "venv", partial], check=True, **as_nobody)
         subprocess.run([
             partial / "bin/python", "-m", "pip", "install", "--quiet", "--no-cache-dir",
             "-r", APP / "simulator/requirements.txt",
-        ], env=env, check=True)
+        ], check=True, **as_nobody)
         partial.rename(target)
     except (OSError, subprocess.CalledProcessError) as exc:
         shutil.rmtree(partial, ignore_errors=True)
@@ -138,6 +164,8 @@ def run(env: dict[str, str]) -> int:
 
 def main() -> int:
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    DATA.chmod(0o711)  # the simulator's user may pass through to its own folder, not look around
+    (DATA / "options.json").chmod(0o600)
     options = json.loads((DATA / "options.json").read_text())
     import_databases()
     simulator = prepare_simulator(options["simulated_tests"])

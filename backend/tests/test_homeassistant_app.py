@@ -1,5 +1,6 @@
 """homeassistant-app/: what Home Assistant is told about the app, and how the app starts there."""
 import importlib.util
+import os
 import sqlite3
 from pathlib import Path
 
@@ -64,6 +65,25 @@ def test_import_leaves_a_damaged_copy_alone(start):
     (start.INBOX / "sessions.db").write_bytes(b"not a database, not a database")
     start.import_databases()
     assert _value(start.DATA / "sessions.db") == "old"
+
+
+def test_import_refuses_links(start):
+    """Chats would end up in the linked file, in a folder that other apps can read."""
+    _database(start.DATA / "sessions.db", "old")
+    _database(start.INBOX / "live.db", "shared")
+    (start.INBOX / "sessions.db").symlink_to(start.INBOX / "live.db")
+    start.import_databases()
+    assert not (start.DATA / "sessions.db").is_symlink()
+    assert _value(start.DATA / "sessions.db") == "old"
+
+
+@pytest.mark.skipif(os.geteuid() != 0, reason="only root can switch users")
+def test_the_simulator_is_installed_by_a_user_that_cannot_read_the_token(start, monkeypatch):
+    users = []
+    monkeypatch.setattr(start.subprocess, "run", lambda *_, **options: users.append((options["user"], options["env"])))
+    start.install_simulator(start.DATA / "simulator-2.0.0")
+    assert [user for user, _ in users] == [65534, 65534]
+    assert all("SUPERVISOR_TOKEN" not in env for _, env in users)
 
 
 def test_simulators_of_other_versions_are_removed(start, monkeypatch):

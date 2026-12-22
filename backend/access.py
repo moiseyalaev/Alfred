@@ -38,8 +38,11 @@ class AccessMiddleware:
         self.app = app
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http":
+        if scope["type"] == "lifespan":
             await self.app(scope, receive, send)
+            return
+        if scope["type"] != "http":  # the app has no websockets, and these checks don't cover them
+            await send({"type": "websocket.close", "code": 1008})
             return
 
         async def send_with_headers(message: Message) -> None:
@@ -50,16 +53,25 @@ class AccessMiddleware:
             await send(message)
 
         if settings.trusted_peer:
-            # The page's address is then Home Assistant's, which can be any name
-            client = scope.get("client")
-            allowed = client is not None and client[0] == settings.trusted_peer
-            reason = None if allowed else "Open this app from Home Assistant's sidebar."
+            reason = refusal_behind(settings.trusted_peer, scope)
         else:
             reason = refusal(Headers(scope=scope))
         if reason:
             await PlainTextResponse(reason, status_code=403)(scope, receive, send)
         else:
             await self.app(scope, receive, send_with_headers)
+
+
+def refusal_behind(peer: str, scope: Scope) -> Optional[str]:
+    """Like refusal(), when only `peer` may connect and has checked who is asking."""
+    client = scope.get("client")
+    if client is None or client[0] != peer:
+        return "Open this app from Home Assistant's sidebar."
+    # The page's address is Home Assistant's, which can be any name, so Host and Origin say
+    # nothing here. The browser says it itself, except over plain HTTP.
+    if Headers(scope=scope).get("sec-fetch-site", "none") not in ("same-origin", "none"):
+        return "Requests from other websites are not allowed."
+    return None
 
 
 def refusal(headers: Headers) -> Optional[str]:

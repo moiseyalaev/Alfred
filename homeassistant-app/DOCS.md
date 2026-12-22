@@ -2,7 +2,7 @@
 
 ## Install
 
-Needs Home Assistant OS on a 64-bit ARM device, such as Home Assistant Yellow or Green, or a Raspberry Pi 4 or 5.
+Needs Home Assistant OS on a 64-bit ARM device, such as Home Assistant Yellow or Green, or a Raspberry Pi 4 or 5. Supervisor must be 2026.10.2 or later: older ones let every Home Assistant user open the app, not only administrators.
 
 1. Go to **Settings → Apps → App store → ⋮ → Repositories** and add
    `https://github.com/moiseyalaev/HomeAssistant-Automation-Assistant`.
@@ -52,6 +52,8 @@ Local speech recognition is not included, because it needs about 2 GB of memory.
 | The app's folder in `app_configs` | Apps you gave access to every app's folder, such as Studio Code Server | It is only used to bring in databases. The app doesn't keep anything there. |
 
 The app can read and control everything in Home Assistant, because that is its job. It uses a token that Home Assistant gives it, so there is no long-lived token to create or leak. It has no access to the Supervisor, the host, Home Assistant's files or its secrets.
+
+Simulated test runs, if you turn them on, install Home Assistant's test engine from the Python package index. It runs as a separate user that can't read the token, your API key or your chats.
 
 Backups of the app contain your API key, chats and version history, so keep Home Assistant's backup encryption on.
 

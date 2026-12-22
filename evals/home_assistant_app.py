@@ -30,6 +30,8 @@ from evals.sandbox import ROOT, Sandbox, _free_port, wait_until
 
 INGRESS_PATH = "/api/hassio_ingress/made-up-ingress-token"
 LOGIN = "made-up-ingress-session"  # Home Assistant's page gets one of these for a signed-in admin
+# Who is signed in. Like the real one, the stand-in drops such headers when the browser sends them
+USER = {"id": "made-up-user-id", "name": "sandbox", "display-name": "Sandbox"}
 APP_TOKEN = "made-up-supervisor-token"
 # Linux answers on all of 127.0.0.0/8, so the stand-in can have an address of its own
 SUPERVISOR = "127.0.0.2"
@@ -113,7 +115,9 @@ class HomeAssistantApp:
         async def ingress(request: Request):
             if request.cookies.get("ingress_session") != LOGIN:
                 return PlainTextResponse("401: Unauthorized", status_code=401)
-            headers = [(k, v) for k, v in request.headers.items() if k not in _HOP_BY_HOP]
+            headers = [(k, v) for k, v in request.headers.items()
+                       if k not in _HOP_BY_HOP and not k.startswith("x-remote-user-")]
+            headers += [(f"x-remote-user-{k}", v) for k, v in USER.items()]
             headers += [("x-ingress-path", INGRESS_PATH), ("x-forwarded-for", request.client.host)]
             upstream = await app.send(app.build_request(
                 request.method, "/" + request.path_params["path"], params=request.query_params,

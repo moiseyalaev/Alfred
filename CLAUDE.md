@@ -96,7 +96,7 @@ Home Assistant (:8123)
 
 **Access:** there is no login, so `APP_HOST` defaults to loopback and `backend/access.py` refuses unknown hosts, other sites' origins and Tailscale Funnel, and sets the CSP. A page resource from a new host needs a CSP change there. Confirm covers only the draft that was pending when the request started (`approved` in `stream_chat`).
 
-**On Home Assistant:** `homeassistant-app/` packages everything as one image for Home Assistant OS. `start.py` turns the app's options into environment variables and runs the bridge and the backend. The page is served under a path, so the frontend's URLs never start with a slash (`fetch('api/…')`; ESLint checks). `TRUSTED_PEER` replaces the checks in `access.py`: only the Supervisor's address gets in, because Home Assistant does the login. `config.yaml` must not gain ports or permissions; a test lists what it has. Bump its `version` to release.
+**On Home Assistant:** `homeassistant-app/` packages everything as one image for Home Assistant OS. `start.py` turns the app's options into environment variables and runs the bridge and the backend. The page is served under a path, so the frontend's URLs never start with a slash (`fetch('api/…')`; ESLint checks). `TRUSTED_PEER` replaces the checks in `access.py`: only the Supervisor's address gets in, because Home Assistant does the login. The Supervisor says who that is in `X-Remote-User-Id`, `-Name` and `-Display-Name`; believe these only while `TRUSTED_PEER` is set, because anyone can send them otherwise. `config.yaml` must not gain ports or permissions; a test lists what it has. Bump its `version` to release.
 
 **Simulated test runs:** `backend/simulator.py::run(config, scenarios, ...)` starts `simulator/run_scenarios.py` in `.venv-sim` as a separate process and returns one result per scenario. It needs no bridge or HA, so tests and scripts can call it directly. The runner is a pytest file because HA's test harness is a pytest plugin. `run_with_live_home` adds the real home's states and location, read-only. Its tests skip when the simulator isn't installed.
 
@@ -165,6 +165,7 @@ Sessions are dicts in `backend/session.py`, cached in memory and written through
 | `SESSION_DB_PATH` | backend | SQLite file for saved sessions, default `data/sessions.db` |
 | `VERSION_DB_PATH` | backend | SQLite file for version history, default `data/versions.db` |
 | `SIMULATOR_PYTHON` | backend | Python of the simulator venv, default `.venv-sim/bin/python` |
+| `SIMULATOR_UID` | backend | User id to run the simulator as, so that it can't read the backend's secrets; needs root, set by `homeassistant-app/start.py` |
 | `SPEECH_PYTHON` / `SPEECH_MODEL` | backend | Local speech environment and model, default `.venv-speech/bin/python` and `speech/model` |
 | `VERSION_SYNC_SECONDS` | backend | Seconds between checks for outside edits, default `300`, `0` = off |
 
