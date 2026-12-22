@@ -85,14 +85,14 @@ app.add_middleware(AccessMiddleware)
 
 @app.get("/health")
 async def health():
-    return JSONResponse({"status": "ok", "ha_version": app.state.ha_version})
+    return JSONResponse({"status": "ok"})
 
 
 @app.get("/api/status")
 async def status():
     """Proxy bridge registry availability for the frontend."""
     registry_available = await get_registry_status()
-    return JSONResponse({"registry_available": registry_available})
+    return JSONResponse({"registry_available": registry_available, "ha_version": app.state.ha_version})
 
 
 @app.get("/api/speech")
