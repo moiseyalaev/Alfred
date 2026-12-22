@@ -130,6 +130,8 @@ def _home_section(entities: list[dict], registry_available: bool) -> str:
 {header}
 {body}
 {note}
+Sensors are not in this list: find them with `find_entities`, and never guess the id of one.
+
 Each user message starts with a <current_state> block, added by this app and not written by \
 the user. It has the live device states and the draft the user has open, if any.
 """

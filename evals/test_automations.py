@@ -18,7 +18,8 @@ BROKEN = {a["id"]: a for a in yaml.safe_load((HOME / "automations.yaml").read_te
 @pytest.fixture(autouse=True)
 def expert_does_the_work(chat):
     yield
-    assert "hand_off" in chat.tool_calls(), "building and debugging belong to the expert model"
+    if chat.session_id:
+        assert "hand_off" in chat.tool_calls(), "building and debugging belong to the expert model"
 
 
 def edited(automation_id, **changes):
@@ -127,8 +128,15 @@ def test_fixes_a_condition_that_blocks(home, chat):
     assert home.becomes("light.desk_lamp", "off")
 
 
+def test_yaml_check_knows_sensors(home, chat):
+    assert chat.validate(BROKEN["energy_saver"])["missing_entities"] == []
+    assert chat.validate(BROKEN["hallway_motion_light"])["missing_entities"] == [
+        "binary_sensor.hallway_motion_sensor_old"]
+
+
 @scripted(
     [("diagnose", {"kind": "automation", "id": "hallway_motion_light"})],
+    [("find_entities", {"query": "hallway motion"})],
     [solutions(
         "hallway_motion_light",
         best=edited("hallway_motion_light", triggers=[

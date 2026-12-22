@@ -38,6 +38,7 @@ A request goes like this:
    |---|---|
    | `hand_off` | Bring in the stronger model, which finishes the reply |
    | `get_entity_details` | Look up the state and attributes of one device |
+   | `find_entities` | Search all entities, including sensors, by name, id or area |
    | `list_existing` / `read_existing` | List your automations and scripts, and read one's full YAML |
    | `resolve_ids` | Turn the hex ids in device triggers into real entity, device and area names |
    | `get_history` | Summarize a sensor's recorded history, including brief false-vacancy dropouts |

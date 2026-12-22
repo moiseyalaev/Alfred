@@ -113,9 +113,8 @@ func (c *Client) fetchStates() ([]stateRecord, error) {
 }
 
 // FetchVersion returns the running Home Assistant version string (e.g. "2024.4.1").
-// It calls GET /api/ which returns {"message": "...", "version": "..."}.
 func (c *Client) FetchVersion() (string, error) {
-	req, err := c.newRequest("GET", "/api/", nil)
+	req, err := c.newRequest("GET", "/api/config", nil)
 	if err != nil {
 		return "", err
 	}
@@ -127,7 +126,7 @@ func (c *Client) FetchVersion() (string, error) {
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("HA returned %d on /api/", resp.StatusCode)
+		return "", fmt.Errorf("HA returned %d on /api/config", resp.StatusCode)
 	}
 
 	var result struct {
@@ -135,6 +134,9 @@ func (c *Client) FetchVersion() (string, error) {
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
 		return "", err
+	}
+	if result.Version == "" {
+		return "", fmt.Errorf("HA did not report a version")
 	}
 	return result.Version, nil
 }

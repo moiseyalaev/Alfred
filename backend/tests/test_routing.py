@@ -46,6 +46,10 @@ def test_chat_model_cannot_draft_even_if_it_tries(client, claude):  # noqa: F811
     assert "hand_off" in fake.requests[1][-1]["content"][0]["content"]
 
 
+def test_both_models_can_look_up_sensors():
+    assert "find_entities" in CHAT.tool_names & EXPERT.tool_names
+
+
 def test_building_and_debugging_tools_are_expert_only():
     expert_only = EXPERT.tool_names - CHAT.tool_names
     assert {"propose_automation", "propose_script", "propose_solutions", "diagnose", "get_activity"} <= expert_only

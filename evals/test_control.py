@@ -2,7 +2,12 @@
 
 Each test checks the devices in Home Assistant, not the wording of the reply.
 """
+import json
+
+import httpx
 import pytest
+
+from evals.sandbox import HA_VERSION
 
 scripted = pytest.mark.scripted
 
@@ -88,3 +93,20 @@ def test_no_means_no(home, chat):
     chat.say("no wait, leave it closed")
     assert home.changed() == {}
     assert not chat.waiting_for
+
+
+def read_out(request):
+    """Answer with whatever the lookup found."""
+    found = json.loads(request["messages"][-1]["content"][0]["content"])["entities"]
+    return [f"{e['name']} is {e['state']}." for e in found]
+
+
+@scripted([("find_entities", {"query": "living room temperature"})], read_out)
+def test_reads_a_sensor(home, chat):
+    home.set_sensor("sensor.living_room_temperature", "23.5")
+    assert "23.5" in chat.say("How warm is it in the living room?")
+    assert home.changed() == {}
+
+
+def test_app_knows_the_home_assistant_version(sandbox):
+    assert httpx.get(f"{sandbox.app_url}/health").json()["ha_version"] == HA_VERSION

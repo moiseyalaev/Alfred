@@ -36,6 +36,25 @@ TOOLS = [
         },
     },
     {
+        "name": "find_entities",
+        "description": (
+            "Search every entity in the home by name, id or area, with its current state. The "
+            "entity list you were given has no sensors: use this to find them (motion, "
+            "occupancy, temperature, doors, batteries...) before you use one in YAML or answer "
+            "a question about one. Read-only."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "query": {
+                    "type": "string",
+                    "description": "Words that must all match, e.g. 'hallway motion'. Leave out for everything in the domain.",
+                },
+                "domain": {"type": "string", "description": "e.g. binary_sensor or sensor"},
+            },
+        },
+    },
+    {
         "name": "propose_automation",
         "description": (
             "Propose an automation to the user. Surfaces a YAML preview with Confirm/Cancel "
@@ -356,11 +375,13 @@ HAND_OFF = {
 # Everything that drafts or diagnoses is left to the expert, and so is any tool added later
 # that isn't listed here.
 _CHAT_TOOL_NAMES = {
-    "control_device", "get_entity_details", "list_existing", "read_existing", "get_history",
-    "choose_solution", "create_automation", "create_script",
+    "control_device", "get_entity_details", "find_entities", "list_existing", "read_existing",
+    "get_history", "choose_solution", "create_automation", "create_script",
 }
 CHAT_TOOLS = [t for t in TOOLS if t["name"] in _CHAT_TOOL_NAMES] + [HAND_OFF]
 EXPERT_TOOLS = TOOLS
+
+MAX_FOUND = 40  # keeps one lookup cheap in a home with hundreds of sensors
 
 # Tools that change the draft in the side panel, so the frontend needs the new one.
 DRAFT_TOOLS = {"propose_automation", "propose_script", "choose_solution"}
@@ -376,6 +397,13 @@ async def dispatch(block, session: dict, confirmed: bool) -> str:
             return json.dumps(entity)
         except Exception as e:
             return f"Error fetching entity: {e}"
+
+    if name == "find_entities":
+        try:
+            entities, _ = await bridge.get_entities(domains=inp.get("domain"))
+        except Exception as e:
+            return f"Error searching entities: {e}"
+        return json.dumps(_find_entities(entities, inp.get("query") or ""))
 
     if name == "control_device":
         return await devices.control(inp, session)
@@ -510,6 +538,24 @@ async def dispatch(block, session: dict, confirmed: bool) -> str:
             return f"Error writing script to HA: {e}"
 
     return f"Unknown tool: {name}"
+
+
+def _find_entities(entities: list[dict], query: str) -> dict:
+    words = query.lower().replace("_", " ").split()
+    found = []
+    for e in entities:
+        attributes = e.get("attributes") or {}
+        name, area = attributes.get("friendly_name") or "", e.get("area_name") or ""
+        kind = attributes.get("device_class") or ""
+        text = f"{e['entity_id']} {name} {area} {kind}".lower().replace("_", " ")
+        if all(w in text for w in words):
+            unit = attributes.get("unit_of_measurement")
+            found.append({
+                "entity_id": e["entity_id"], "name": name, "area": area,
+                "state": f"{e['state']} {unit}" if unit else e["state"],
+            })
+    found.sort(key=lambda e: e["entity_id"])
+    return {"entities": found[:MAX_FOUND], "more_not_shown": max(0, len(found) - MAX_FOUND)}
 
 
 async def _fetch_config(kind: str, entry_id: str) -> dict:

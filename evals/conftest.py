@@ -116,6 +116,11 @@ class Chat:
         assert finished, "the app stopped before the end of its reply"
         return reply
 
+    def validate(self, config: dict) -> dict:
+        """What the YAML panel shows for this config."""
+        r = httpx.post(f"{self._sandbox.app_url}/api/validate", json={"yaml": json.dumps(config)}, timeout=30)
+        return r.json()
+
     def confirm(self) -> str:
         """Press Confirm on the draft."""
         assert self.draft, "there is no draft to confirm"
@@ -162,8 +167,9 @@ def home(sandbox) -> Home:
 @pytest.fixture
 def chat(request, sandbox, home, claude) -> Chat:
     scripted = isinstance(claude, FakeClaude)
+    marker = request.node.get_closest_marker("scripted")
     if scripted:
-        claude.script = list(request.node.get_closest_marker("scripted").args)
+        claude.script = list(marker.args) if marker else []
         claude.errors = []
     talk = Chat(sandbox)
     yield talk

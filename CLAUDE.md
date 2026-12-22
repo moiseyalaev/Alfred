@@ -100,6 +100,7 @@ Home Assistant (:8123)
 | `hand_off` | chat model only: building, debugging, "why did…" | switches the reply to the expert model |
 | `get_entity_details` | needs device info | `GET /entities/{id}` |
 | `control_device` | user wants something changed now | `POST /services`, or held in `session["pending_action"]` if risky |
+| `find_entities` | needs a sensor; they are left out of the prompt to save tokens | bridge `GET /entities`, filtered by words, max 40 |
 | `propose_automation` | ready to show YAML | stores in session, SSE push to frontend |
 | `create_automation` | only when `confirmed=true` in request | writes YAML to HA via bridge |
 | `propose_script` / `create_script` | same as above, for scripts | same gate, writes via `POST /scripts` |

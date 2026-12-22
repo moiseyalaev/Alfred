@@ -239,7 +239,7 @@ async def validate_yaml(req: ValidateRequest):
         return refs
 
     try:
-        all_entities, _ = await get_entities(domains=CONTEXT_DOMAINS)
+        all_entities, _ = await get_entities()
         known_ids = {e["entity_id"] for e in all_entities}
         candidates = collect_entity_refs(config)
         for ref in sorted(set(candidates)):
