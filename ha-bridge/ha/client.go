@@ -152,6 +152,11 @@ func (c *Client) FetchScriptConfig(id string) (map[string]interface{}, error) {
 	return c.fetchConfig("script", id)
 }
 
+// FetchSceneConfig fetches the full YAML config for a scene from HA.
+func (c *Client) FetchSceneConfig(id string) (map[string]interface{}, error) {
+	return c.fetchConfig("scene", id)
+}
+
 func (c *Client) fetchConfig(kind, id string) (map[string]interface{}, error) {
 	req, err := c.newRequest("GET", configPath(kind, id), nil)
 	if err != nil {
@@ -184,107 +189,66 @@ func (c *Client) fetchConfig(kind, id string) (map[string]interface{}, error) {
 // and triggers a reload. The id is used as the automation's YAML key and becomes
 // the entity_id suffix (e.g. id "my-auto" → automation.my_auto).
 func (c *Client) WriteAutomation(id string, config map[string]interface{}) error {
-	alias, _ := config["alias"].(string)
-	log.Printf("write automation: id=%q alias=%q", id, alias)
-
-	body, err := json.Marshal(config)
-	if err != nil {
-		return fmt.Errorf("failed to encode automation config: %w", err)
-	}
-	log.Printf("write automation: payload=%s", body)
-
-	req, err := c.newRequest("POST", configPath("automation", id), bytes.NewReader(body))
-	if err != nil {
-		return err
-	}
-
-	resp, err := c.http.Do(req)
-	if err != nil {
-		log.Printf("write automation: request failed: %v", err)
-		return err
-	}
-	defer resp.Body.Close()
-
-	respBody, _ := io.ReadAll(resp.Body)
-	log.Printf("write automation: HA responded %d — %s", resp.StatusCode, respBody)
-
-	if resp.StatusCode >= 300 {
-		return fmt.Errorf("HA returned %d when writing automation %q: %s", resp.StatusCode, id, respBody)
-	}
-
-	return c.reloadAutomations()
+	return c.writeConfig("automation", id, config)
 }
 
 // WriteScript writes a script to HA via /api/config/script/config/{id} and reloads.
 func (c *Client) WriteScript(id string, config map[string]interface{}) error {
-	alias, _ := config["alias"].(string)
-	log.Printf("write script: id=%q alias=%q", id, alias)
+	return c.writeConfig("script", id, config)
+}
 
+// WriteScene writes a scene to HA via /api/config/scene/config/{id} and reloads.
+// It returns once the cache has the scene: whether turning it on needs the user's
+// yes depends on which devices the cache says it contains.
+func (c *Client) WriteScene(id string, config map[string]interface{}) error {
+	if err := c.writeConfig("scene", id, config); err != nil {
+		return err
+	}
+	c.refresh()
+	return nil
+}
+
+func (c *Client) writeConfig(kind, id string, config map[string]interface{}) error {
 	body, err := json.Marshal(config)
 	if err != nil {
-		return fmt.Errorf("failed to encode script config: %w", err)
+		return fmt.Errorf("failed to encode %s config: %w", kind, err)
 	}
-	log.Printf("write script: payload=%s", body)
+	log.Printf("write %s: id=%q payload=%s", kind, id, body)
 
-	req, err := c.newRequest("POST", configPath("script", id), bytes.NewReader(body))
+	status, respBody, err := c.post(configPath(kind, id), bytes.NewReader(body))
 	if err != nil {
+		log.Printf("write %s: request failed: %v", kind, err)
 		return err
 	}
-	resp, err := c.http.Do(req)
-	if err != nil {
-		log.Printf("write script: request failed: %v", err)
-		return err
+	log.Printf("write %s: HA responded %d — %s", kind, status, respBody)
+	if status >= 300 {
+		return fmt.Errorf("HA returned %d when writing %s %q: %s", status, kind, id, respBody)
 	}
-	defer resp.Body.Close()
-	respBody, _ := io.ReadAll(resp.Body)
-	log.Printf("write script: HA responded %d — %s", resp.StatusCode, respBody)
-	if resp.StatusCode >= 300 {
-		return fmt.Errorf("HA returned %d when writing script %q: %s", resp.StatusCode, id, respBody)
-	}
-	return c.reloadScripts()
-}
 
-func (c *Client) reloadScripts() error {
-	log.Printf("reloading scripts")
-	req, err := c.newRequest("POST", "/api/services/script/reload", nil)
+	status, respBody, err = c.post("/api/services/"+kind+"/reload", nil)
 	if err != nil {
+		log.Printf("reload %ss: request failed: %v", kind, err)
 		return err
 	}
-	resp, err := c.http.Do(req)
-	if err != nil {
-		log.Printf("reload scripts: request failed: %v", err)
-		return err
+	log.Printf("reload %ss: HA responded %d", kind, status)
+	if status >= 300 {
+		return fmt.Errorf("HA reload returned %d: %s", status, respBody)
 	}
-	defer resp.Body.Close()
-	respBody, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode >= 300 {
-		return fmt.Errorf("HA reload returned %d: %s", resp.StatusCode, respBody)
-	}
-	log.Printf("reload scripts: done (%d)", resp.StatusCode)
 	return nil
 }
 
-func (c *Client) reloadAutomations() error {
-	log.Printf("reloading automations")
-	req, err := c.newRequest("POST", "/api/services/automation/reload", nil)
+func (c *Client) post(path string, body io.Reader) (int, []byte, error) {
+	req, err := c.newRequest("POST", path, body)
 	if err != nil {
-		return err
+		return 0, nil, err
 	}
-
 	resp, err := c.http.Do(req)
 	if err != nil {
-		log.Printf("reload automations: request failed: %v", err)
-		return err
+		return 0, nil, err
 	}
 	defer resp.Body.Close()
-
 	respBody, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode >= 300 {
-		log.Printf("reload automations: HA returned %d — %s", resp.StatusCode, respBody)
-		return fmt.Errorf("HA reload returned %d: %s", resp.StatusCode, respBody)
-	}
-	log.Printf("reload automations: done (%d)", resp.StatusCode)
-	return nil
+	return resp.StatusCode, respBody, nil
 }
 
 // FetchHistory returns HA's state history for the given entities since `since`,
@@ -314,7 +278,7 @@ func (c *Client) FetchHistory(entityIDs []string, since time.Time) (json.RawMess
 	return body, nil
 }
 
-// configPath builds HA's config URL for an automation or script, escaping the id
+// configPath builds HA's config URL for an automation, script or scene, escaping the id
 // so it can't change the path or add a query string.
 func configPath(kind, id string) string {
 	return "/api/config/" + kind + "/config/" + url.PathEscape(id)

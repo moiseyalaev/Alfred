@@ -6,10 +6,12 @@ import json
 import logging
 import uuid
 
+import httpx
 import yaml
 
 from . import bridge_client as bridge
 from . import devices
+from . import scenes
 from . import simulator
 from . import versions
 from .diagnose import build_report, find_references, summarize_activity
@@ -152,23 +154,72 @@ TOOLS = [
         },
     },
     {
+        "name": "propose_scene",
+        "description": (
+            "Propose a Home Assistant scene to the user. Surfaces a YAML preview with "
+            "Confirm/Cancel buttons in the UI. Do NOT call create_scene — wait for the user to "
+            "confirm. A scene is a set of device states that are applied together; it has no "
+            "triggers, actions, waits or conditions. Saving one changes no device. Required keys: "
+            "'name', and 'entities', which maps each entity id to a state in quotes or to a mapping "
+            "with 'state' and the attributes to set, e.g. {state: \"on\", brightness: 128, "
+            "color_temp_kelvin: 2700}. brightness is 0-255. Optional: 'icon'. It can set lights, "
+            "switches, covers, climate, fans, media players, locks and helpers, but it can't run a "
+            "script or press a button: use a script for that."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string", "description": "Short human-readable name for the scene"},
+                "description": {"type": "string", "description": "Plain English explanation of what the scene sets"},
+                "yaml": {"type": "string", "description": "Complete Home Assistant scene YAML, ready to be written"},
+                "existing_id": {
+                    "type": "string",
+                    "description": (
+                        "Set this to edit an existing scene instead of creating a new one. "
+                        "Use the id from list_existing, and read_existing it first."
+                    ),
+                },
+            },
+            "required": ["name", "description", "yaml"],
+        },
+    },
+    {
+        "name": "create_scene",
+        "description": (
+            "Write a confirmed scene to Home Assistant. Only call this after the user "
+            "has explicitly confirmed the proposed scene. The backend enforces this — "
+            "the call will fail if the user has not confirmed. It doesn't turn the scene on."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "automation_id": {
+                    "type": "string",
+                    "description": "The id returned when propose_scene was called (or the existing scene id if editing)",
+                }
+            },
+            "required": ["automation_id"],
+        },
+    },
+    {
         "name": "list_existing",
         "description": (
-            "List every automation and script that already exists in Home Assistant, "
-            "with the id and name of each. Read-only."
+            "List every automation, script and scene in Home Assistant that can be read and "
+            "edited, with the id and name of each. Scenes that belong to a device's own app, such "
+            "as Hue, are left out. Read-only."
         ),
         "input_schema": {"type": "object", "properties": {}},
     },
     {
         "name": "read_existing",
         "description": (
-            "Read the full current YAML of an existing automation or script. Read-only. "
+            "Read the full current YAML of an existing automation, script or scene. Read-only. "
             "Use it before proposing an edit to an existing entry."
         ),
         "input_schema": {
             "type": "object",
             "properties": {
-                "kind": {"type": "string", "enum": ["automation", "script"]},
+                "kind": {"type": "string", "enum": list(versions.KINDS)},
                 "id": {"type": "string", "description": "The id from list_existing"},
             },
             "required": ["kind", "id"],
@@ -177,14 +228,14 @@ TOOLS = [
     {
         "name": "list_versions",
         "description": (
-            "List the saved versions of an existing automation or script, newest first: when "
+            "List the saved versions of an existing automation, script or scene, newest first: when "
             "each was saved, where the change came from (this app, a restore, or an edit in "
             "Home Assistant) and how many lines changed. Read-only."
         ),
         "input_schema": {
             "type": "object",
             "properties": {
-                "kind": {"type": "string", "enum": ["automation", "script"]},
+                "kind": {"type": "string", "enum": list(versions.KINDS)},
                 "id": {"type": "string", "description": "The id from list_existing"},
             },
             "required": ["kind", "id"],
@@ -194,7 +245,7 @@ TOOLS = [
         "name": "read_version",
         "description": (
             "Read the full YAML of one saved version. Read-only. To put it back, pass that "
-            "YAML to propose_automation or propose_script with existing_id set, so the user "
+            "YAML to the matching propose_ tool with existing_id set, so the user "
             "can confirm it."
         ),
         "input_schema": {
@@ -423,7 +474,7 @@ HAND_OFF = {
             "brief": {
                 "type": "string",
                 "description": (
-                    "What the user wants, the ids of the automations, scripts and devices "
+                    "What the user wants, the ids of the automations, scripts, scenes and devices "
                     "involved, and anything you already found out"
                 ),
             }
@@ -438,6 +489,7 @@ HAND_OFF = {
 _CHAT_TOOL_NAMES = {
     "control_device", "get_entity_details", "find_entities", "list_existing", "read_existing",
     "get_history", "choose_solution", "create_automation", "create_script",
+    "create_scene",
 }
 CHAT_TOOLS = [t for t in TOOLS if t["name"] in _CHAT_TOOL_NAMES] + [HAND_OFF]
 EXPERT_TOOLS = TOOLS
@@ -445,7 +497,7 @@ EXPERT_TOOLS = TOOLS
 MAX_FOUND = 40  # keeps one lookup cheap in a home with hundreds of sensors
 
 # Tools that change the draft in the side panel, so the frontend needs the new one.
-DRAFT_TOOLS = {"propose_automation", "propose_script", "choose_solution"}
+DRAFT_TOOLS = {"propose_automation", "propose_script", "propose_scene", "choose_solution"}
 
 
 async def dispatch(block, session: dict, confirmed: bool) -> str:
@@ -469,22 +521,24 @@ async def dispatch(block, session: dict, confirmed: bool) -> str:
     if name == "control_device":
         return await devices.control(inp, session)
 
-    if name in ("propose_automation", "propose_script"):
+    if name in ("propose_automation", "propose_script", "propose_scene"):
         return await _propose(name.removeprefix("propose_"), inp, session)
 
     if name == "list_existing":
         try:
-            automations, scripts = await asyncio.gather(bridge.list_automations(), bridge.list_scripts())
+            automations, scripts, saved_scenes = await asyncio.gather(
+                bridge.list_automations(), bridge.list_scripts(), bridge.list_scenes()
+            )
         except Exception as e:
-            return f"Error listing automations and scripts: {e}"
+            return f"Error listing automations, scripts and scenes: {e}"
         return json.dumps({
-            "automations": [{"id": a["id"], "name": a.get("alias") or a["id"]} for a in automations],
-            "scripts": [{"id": s["id"], "name": s.get("alias") or s["id"]} for s in scripts],
+            group: [{"id": e["id"], "name": e.get("alias") or e["id"]} for e in entries]
+            for group, entries in (("automations", automations), ("scripts", scripts), ("scenes", saved_scenes))
         })
 
     if name == "read_existing":
         try:
-            config = await _fetch_config(inp["kind"], inp["id"])
+            config = await versions.read_config(inp["kind"], inp["id"])
         except Exception as e:
             return f"Could not read {inp['kind']} '{inp['id']}': {e}"
         return yaml.safe_dump(config, sort_keys=False)
@@ -554,54 +608,45 @@ async def dispatch(block, session: dict, confirmed: bool) -> str:
             "Confirm/Cancel. Nothing has been written yet."
         )
 
-    if name == "create_automation":
-        log.info("create_automation: called — confirmed=%s input=%s", confirmed, inp)
-        if not confirmed:
-            log.warning("create_automation: rejected — not confirmed")
-            return "Cannot write automation: user has not confirmed yet."
-        pending = session.get("pending_automation")
-        if not pending:
-            log.warning("create_automation: no pending automation in session")
-            return "No pending automation found in this session."
-        if pending.get("kind", "automation") != "automation":
-            return f"Tool kind mismatch: pending entry is a {pending['kind']}; call create_{pending['kind']} instead."
-        if pending["id"] != inp.get("automation_id"):
-            log.warning(
-                "create_automation: ID mismatch — pending=%s claude_sent=%s",
-                pending["id"], inp.get("automation_id"),
-            )
-            return f"Automation ID mismatch. Expected {pending['id']}."
-        log.info("create_automation: writing id=%s name=%r", pending["id"], pending["name"])
-        try:
-            await versions.deploy("automation", pending["id"], pending["yaml"])
-            session["pending_automation"] = None
-            log.info("create_automation: success")
-            return f"Automation '{pending['name']}' successfully written to Home Assistant."
-        except Exception as e:
-            log.error("create_automation: bridge error: %s", e)
-            return f"Error writing automation to HA: {e}"
-
-    if name == "create_script":
-        log.info("create_script: called — confirmed=%s input=%s", confirmed, inp)
-        if not confirmed:
-            return "Cannot write script: user has not confirmed yet."
-        pending = session.get("pending_automation")
-        if not pending:
-            return "No pending script found in this session."
-        if pending.get("kind") != "script":
-            return f"Tool kind mismatch: pending entry is a {pending.get('kind', 'automation')}; call create_{pending.get('kind', 'automation')} instead."
-        if pending["id"] != inp.get("automation_id"):
-            return f"Script ID mismatch. Expected {pending['id']}."
-        log.info("create_script: writing id=%s name=%r", pending["id"], pending["name"])
-        try:
-            await versions.deploy("script", pending["id"], pending["yaml"])
-            session["pending_automation"] = None
-            return f"Script '{pending['name']}' successfully written to Home Assistant."
-        except Exception as e:
-            log.error("create_script: bridge error: %s", e)
-            return f"Error writing script to HA: {e}"
+    if name in ("create_automation", "create_script", "create_scene"):
+        return await _create(name.removeprefix("create_"), inp, session, confirmed)
 
     return f"Unknown tool: {name}"
+
+
+async def _create(kind: str, inp: dict, session: dict, confirmed: bool) -> str:
+    """Write the pending draft to Home Assistant, if the user confirmed exactly that one."""
+    log.info("create_%s: called — confirmed=%s input=%s", kind, confirmed, inp)
+    if not confirmed:
+        return f"Cannot write {kind}: user has not confirmed yet."
+    pending = session.get("pending_automation")
+    if not pending:
+        return f"No pending {kind} found in this session."
+    pending_kind = pending.get("kind", "automation")
+    if pending_kind != kind:
+        return f"Tool kind mismatch: pending entry is a {pending_kind}; call create_{pending_kind} instead."
+    if pending["id"] != inp.get("automation_id"):
+        log.warning("create_%s: ID mismatch — pending=%s claude_sent=%s",
+                    kind, pending["id"], inp.get("automation_id"))
+        return f"{kind.capitalize()} ID mismatch. Expected {pending['id']}."
+
+    warning = None
+    try:
+        if kind == "scene":
+            # The user may have edited the YAML since it was proposed.
+            config = yaml.safe_load(pending["yaml"])
+            if errors := scenes.find_errors(config):
+                return f"Nothing was written, the scene is not valid: {'; '.join(errors)}"
+            warning = await scenes.risk_warning(config)
+        log.info("create_%s: writing id=%s name=%r", kind, pending["id"], pending["name"])
+        await versions.deploy(kind, pending["id"], pending["yaml"])
+    except Exception as e:
+        reason = e.response.text.strip() if isinstance(e, httpx.HTTPStatusError) else ""
+        log.error("create_%s: %s %s", kind, e, reason)
+        return f"Error writing {kind} to HA: {reason or e}"
+    session["pending_automation"] = None
+    done = f"{kind.capitalize()} '{pending['name']}' successfully written to Home Assistant."
+    return f"{done} Tell the user: {warning}" if warning else done
 
 
 def _find_entities(entities: list[dict], query: str) -> dict:
@@ -622,17 +667,9 @@ def _find_entities(entities: list[dict], query: str) -> dict:
     return {"entities": found[:MAX_FOUND], "more_not_shown": max(0, len(found) - MAX_FOUND)}
 
 
-async def _fetch_config(kind: str, entry_id: str) -> dict:
-    if kind == "automation":
-        return await bridge.get_automation_config(entry_id)
-    if kind == "script":
-        return await bridge.get_script_config(entry_id)
-    raise ValueError("kind must be 'automation' or 'script'")
-
-
 async def _diagnose(kind: str, entry_id: str) -> str:
     try:
-        config = await _fetch_config(kind, entry_id)
+        config = await versions.read_config(kind, entry_id)
         entities, _ = await bridge.get_entities()
     except Exception as e:
         return f"Could not read {kind} '{entry_id}': {e}. Call list_existing to get valid ids."
@@ -654,13 +691,15 @@ async def _test_automation(inp: dict, session: dict) -> str:
         if inp.get("yaml"):
             config = yaml.safe_load(inp["yaml"])
         elif inp.get("existing_id"):
-            config = await _fetch_config(kind, inp["existing_id"])
+            config = await versions.read_config(kind, inp["existing_id"])
         elif pending := session.get("pending_automation"):
             config, kind = yaml.safe_load(pending["yaml"]), pending.get("kind", "automation")
         else:
             return "There is no draft to test. Pass yaml or existing_id."
         if not isinstance(config, dict):
             return "The YAML must be a mapping."
+        if kind == "scene":
+            return "A scene only sets states, so there is nothing to simulate."
         results = await simulator.run_with_live_home(config, inp["scenarios"], kind)
     except Exception as e:
         log.warning("test_automation: %s", e)
@@ -693,7 +732,7 @@ async def _propose_solutions(inp: dict, session: dict) -> str:
             return f"Solution {n}: the YAML must be a mapping. Nothing was shown to the user."
         if s.get("existing_id"):
             try:
-                await _fetch_config(kind, s["existing_id"])
+                await versions.read_config(kind, s["existing_id"])
             except Exception as e:
                 return (f"Solution {n}: could not find existing {kind} '{s['existing_id']}' ({e}). "
                         "Call list_existing to get valid ids. Nothing was shown to the user.")
@@ -739,12 +778,23 @@ async def _propose(kind: str, inp: dict, session: dict) -> str:
     existing_id = inp.get("existing_id")
     if existing_id:
         try:
-            await _fetch_config(kind, existing_id)
+            await versions.read_config(kind, existing_id)
         except Exception as e:
             return (f"Could not find existing {kind} '{existing_id}' ({e}). "
                     f"Call list_existing to get valid ids. Nothing was proposed.")
 
+    warning = None
+    if kind == "scene":
+        try:
+            config = yaml.safe_load(inp["yaml"])
+        except yaml.YAMLError as e:
+            return f"Invalid YAML: {e}. Nothing was proposed."
+        if errors := scenes.find_errors(config):
+            return f"{'; '.join(errors)}. Nothing was proposed."
+        warning = await scenes.risk_warning(config)
+
     pending = _stage(kind, existing_id, inp["name"], inp["description"], inp["yaml"], session)
+    pending["warning"] = warning
     entry_id, is_existing = pending["id"], pending["is_existing"]
     log.info("propose_%s: stored id=%s name=%r is_existing=%s", kind, entry_id, inp["name"], is_existing)
     action = f"update the existing {kind}" if is_existing else f"create a new {kind}"
@@ -752,4 +802,5 @@ async def _propose(kind: str, inp: dict, session: dict) -> str:
         f"{kind.capitalize()} proposed (id={entry_id}); confirming will {action}. "
         "The user now sees a preview with Confirm/Cancel. "
         "Nothing has been written yet. Tell them to confirm if it looks correct."
+        + (f" The preview also warns them: {warning}" if warning else "")
     )

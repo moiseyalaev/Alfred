@@ -222,16 +222,24 @@ class Sandbox:
 
     def automations(self) -> dict[str, dict]:
         """Every automation's full config, by id."""
+        return self._configs("automation")
+
+    def scenes(self) -> dict[str, dict]:
+        """Every scene's full config, by id."""
+        return self._configs("scene")
+
+    def _configs(self, kind: str) -> dict[str, dict]:
+        # A deleted scene stays behind as an unavailable entity without an id.
         ids = [e["attributes"]["id"] for e in self.ha.get("/api/states").json()
-               if e["entity_id"].startswith("automation.")]
-        return {i: self.ha.get(f"/api/config/automation/config/{i}").json() for i in ids}
+               if e["entity_id"].startswith(f"{kind}.") and "id" in e["attributes"]]
+        return {i: self.ha.get(f"/api/config/{kind}/config/{i}").json() for i in ids}
 
     def reset(self) -> None:
-        """Put every device, sensor, automation and script back to how it started."""
+        """Put every device, sensor, automation, script and scene back to how it started."""
         # Sensors first: their change could still set off an automation from the last case.
         for entity_id, value in SENSORS.items():
             self.set_sensor(entity_id, value)
-        for kind in ("automation", "script"):
+        for kind in ("automation", "script", "scene"):
             shutil.copy(HOME / f"{kind}s.yaml", self.dir / "ha" / f"{kind}s.yaml")
             self.call(f"{kind}.reload")
         self.call("climate.set_temperature", entity_id="climate.living_room_thermostat", temperature=18)

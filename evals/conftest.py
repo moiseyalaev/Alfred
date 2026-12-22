@@ -60,6 +60,7 @@ class Home:
         self.set_sensor = sandbox.set_sensor
         self.call = sandbox.call
         self.automations = sandbox.automations
+        self.scenes = sandbox.scenes
         self._automations_before = sandbox.automations()
 
     def changed(self) -> dict[str, str]:
@@ -116,15 +117,24 @@ class Chat:
         assert finished, "the app stopped before the end of its reply"
         return reply
 
-    def validate(self, config: dict) -> dict:
+    def validate(self, config: dict, kind: str = "automation") -> dict:
         """What the YAML panel shows for this config."""
-        r = httpx.post(f"{self._sandbox.app_url}/api/validate", json={"yaml": json.dumps(config)}, timeout=30)
+        r = httpx.post(f"{self._sandbox.app_url}/api/validate", json={"yaml": json.dumps(config), "kind": kind}, timeout=30)
         return r.json()
 
     def confirm(self) -> str:
         """Press Confirm on the draft."""
         assert self.draft, "there is no draft to confirm"
         return self.say("", confirmed=True)
+
+    def history(self, kind: str, entry_id: str) -> list[dict]:
+        """The saved versions the History screen shows, newest first."""
+        return httpx.get(f"{self._sandbox.app_url}/api/history/{kind}/{entry_id}", timeout=30).json()["versions"]
+
+    def restore(self, version_id: int) -> None:
+        """Press Restore on the History screen."""
+        r = httpx.post(f"{self._sandbox.app_url}/api/version/restore", json={"version_id": version_id}, timeout=30)
+        assert r.status_code == 200, r.text
 
     def pick_solution(self, number: int) -> None:
         """Press the button on a solution card, which opens it as a draft."""

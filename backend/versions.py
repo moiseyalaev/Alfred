@@ -1,4 +1,4 @@
-"""Version history for automations and scripts, kept in SQLite.
+"""Version history for automations, scripts and scenes, kept in SQLite.
 
 Every write to Home Assistant goes through deploy(), which first saves what is there
 now. Edits made elsewhere (Home Assistant's own editor) are picked up by sync(), which
@@ -26,7 +26,7 @@ from .config import settings
 
 log = logging.getLogger(__name__)
 
-KINDS = ("automation", "script")
+KINDS = ("automation", "script", "scene")
 
 # Where a version came from
 BASELINE = "baseline"  # what was there when history started for this entry
@@ -72,8 +72,8 @@ def init() -> None:
 
 
 # The bridge returns keys alphabetically; show them in the order people write them.
-_KEY_ORDER = ("alias", "description", "triggers", "trigger", "conditions", "condition",
-              "actions", "action", "sequence")
+_KEY_ORDER = ("alias", "name", "description", "triggers", "trigger", "conditions", "condition",
+              "actions", "action", "sequence", "entities")
 
 
 def to_yaml(config: dict) -> str:
@@ -138,11 +138,22 @@ def list_entries() -> list[dict]:
 # ── Recording and writing ────────────────────────────────────────────────────
 
 
+async def read_config(kind: str, entry_id: str) -> dict:
+    """An entry's config as Home Assistant has it."""
+    if kind not in KINDS:
+        raise ValueError(f"kind must be one of: {', '.join(KINDS)}")
+    return await getattr(bridge, f"get_{kind}_config")(entry_id)
+
+
+def name_of(config: dict) -> str | None:
+    """What people call the entry. Scenes have a `name`, the others an `alias`."""
+    return config.get("alias") or config.get("name")
+
+
 async def fetch_current(kind: str, entry_id: str) -> Optional[dict]:
     """What Home Assistant has now, or None if the entry doesn't exist there."""
-    fetch = bridge.get_automation_config if kind == "automation" else bridge.get_script_config
     try:
-        config = await fetch(entry_id)
+        config = await read_config(kind, entry_id)
     except httpx.HTTPStatusError as exc:
         if exc.response.status_code == 404:
             return None
@@ -164,7 +175,7 @@ def _record(kind: str, entry_id: str, config: dict, source: str) -> None:
     with _db() as conn:
         conn.execute(
             "INSERT INTO versions (kind, entry_id, name, config, source, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-            (kind, entry_id, config.get("alias") or entry_id, json.dumps(config), source,
+            (kind, entry_id, name_of(config) or entry_id, json.dumps(config), source,
              datetime.now(timezone.utc).isoformat(timespec="seconds")),
         )
 
@@ -190,8 +201,7 @@ async def deploy(kind: str, entry_id: str, yaml_content: str, source: str = APP)
                 f"Nothing was written: the current version could not be saved first ({exc})"
             ) from exc
 
-        write = bridge.write_automation if kind == "automation" else bridge.write_script
-        await write(entry_id, yaml_content)
+        await getattr(bridge, f"write_{kind}")(entry_id, yaml_content)
 
         # Home Assistant tidies what it stores, so record what it kept, not what was sent.
         # The write has happened, so a failure from here on must not be reported as one.
@@ -206,9 +216,9 @@ async def deploy(kind: str, entry_id: str, yaml_content: str, source: str = APP)
 
 
 async def sync() -> int:
-    """Save every automation and script that changed. Returns how many were checked."""
-    automations, scripts = await asyncio.gather(bridge.list_automations(), bridge.list_scripts())
-    entries = [("automation", a["id"]) for a in automations] + [("script", s["id"]) for s in scripts]
+    """Save every entry that changed. Returns how many were checked."""
+    lists = await asyncio.gather(bridge.list_automations(), bridge.list_scripts(), bridge.list_scenes())
+    entries = [(kind, e["id"]) for kind, listed in zip(KINDS, lists, strict=True) for e in listed]
     for kind, entry_id in entries:
         try:
             await capture(kind, entry_id)
