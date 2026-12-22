@@ -1,7 +1,7 @@
 import { useState, useCallback, useEffect } from 'react'
 
 /**
- * Fetches the merged list of editable automations + scripts from the backend.
+ * Fetches the merged list of editable automations, scripts and scenes from the backend.
  * Returns { items, loading, error, refresh }.
  *
  * `items` is a flat array, each item: { id, name, kind, last_modified }
@@ -22,6 +22,7 @@ export default function useEditableList() {
       const merged = [
         ...data.automations.map(a => ({ id: a.id, name: a.alias || a.id, kind: 'automation', last_modified: a.last_modified })),
         ...data.scripts.map(s => ({ id: s.id, name: s.alias || s.id, kind: 'script', last_modified: s.last_modified })),
+        ...data.scenes.map(s => ({ id: s.id, name: s.alias || s.id, kind: 'scene', last_modified: s.last_modified })),
       ]
       merged.sort((a, b) => (b.last_modified || '').localeCompare(a.last_modified || ''))
       setItems(merged)

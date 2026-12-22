@@ -144,6 +144,33 @@ async def write_script(script_id: str, yaml_content: str) -> None:
     r.raise_for_status()
 
 
+async def list_scenes() -> list[dict]:
+    """Return [{id, alias, last_modified}] for the scenes that can be edited."""
+    r = await get_client().get(f"{settings.bridge_url}/scenes/list")
+    r.raise_for_status()
+    return r.json()
+
+
+async def get_scene_config(scene_id: str) -> dict:
+    """Return the parsed YAML config for one scene."""
+    r = await get_client().get(f"{settings.bridge_url}/scenes/{scene_id}")
+    r.raise_for_status()
+    return r.json()
+
+
+async def write_scene(scene_id: str, yaml_content: str) -> None:
+    config = yaml.safe_load(yaml_content)
+    if not isinstance(config, dict):
+        raise ValueError("Scene YAML must be a mapping")
+    config.pop("id", None)
+    r = await get_client().post(
+        f"{settings.bridge_url}/scenes",
+        json={"id": scene_id, "config": config},
+        timeout=30,  # the bridge also waits for Home Assistant to load it
+    )
+    r.raise_for_status()
+
+
 async def resolve_id(opaque_id: str) -> dict:
     """Map an entity registry id or device id (from device triggers) to entity ids."""
     r = await get_client().get(f"{settings.bridge_url}/resolve/{opaque_id}")

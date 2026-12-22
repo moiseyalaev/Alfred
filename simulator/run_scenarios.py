@@ -20,11 +20,16 @@ import homeassistant.util.dt as dt_util
 import pytest
 from homeassistant.const import __version__ as HA_VERSION
 from homeassistant.core import ServiceRegistry, callback
+from homeassistant.helpers import event as ha_event
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant_custom_component.common import async_fire_time_changed_exact
 
 JOB = json.loads(Path(os.environ["SIM_INPUT"]).read_text())
 OUTPUT = Path(os.environ["SIM_OUTPUT"])
+
+# Home Assistant fires time triggers a random 0.05-0.5 s late, to spread the load. Near 0.5
+# the times shown would round up to the next second, so always use the shortest.
+ha_event.RANDOM_MICROSECOND_MAX = ha_event.RANDOM_MICROSECOND_MIN
 
 START_EVENT = "simulator_start"
 MAX_EVENTS = 200

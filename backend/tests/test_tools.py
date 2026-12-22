@@ -68,13 +68,15 @@ def test_tools_expose_read_tools():
 
 
 @pytest.mark.asyncio
-async def test_list_existing_returns_automations_and_scripts():
+async def test_list_existing_returns_every_kind():
     session = {"history": [], "pending_automation": None}
     with patch.object(tools.bridge, "list_automations", new=AsyncMock(return_value=[{"id": "111", "alias": "Sunset"}])), \
-         patch.object(tools.bridge, "list_scripts", new=AsyncMock(return_value=[{"id": "say_hi", "alias": "Say Hi"}])):
+         patch.object(tools.bridge, "list_scripts", new=AsyncMock(return_value=[{"id": "say_hi", "alias": "Say Hi"}])), \
+         patch.object(tools.bridge, "list_scenes", new=AsyncMock(return_value=[{"id": "m", "alias": "Movie"}])):
         result = await tools.dispatch(make_block("list_existing", {}), session, confirmed=False)
     assert "111" in result and "Sunset" in result
     assert "say_hi" in result
+    assert '{"id": "m", "name": "Movie"}' in result
 
 
 @pytest.mark.asyncio

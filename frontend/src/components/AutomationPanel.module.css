@@ -93,6 +93,20 @@
   flex-shrink: 0;
 }
 
+.riskNote {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ha-yellow);
+  margin: 0;
+  padding: 10px 16px 0;
+  flex-shrink: 0;
+}
+
+.riskNote svg { flex-shrink: 0; margin-top: 2px; }
+
 /* ── YAML editor block ── */
 .yamlBlock {
   flex: 1;

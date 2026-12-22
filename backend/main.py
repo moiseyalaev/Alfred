@@ -13,15 +13,14 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from .access import AccessMiddleware
-from . import speech, tools, usage, versions
+from . import scenes, speech, tools, usage, versions
 from .bridge_client import (
     close_client,
-    get_automation_config,
     get_entities,
     get_ha_version,
     get_registry_status,
-    get_script_config,
     list_automations,
+    list_scenes,
     list_scripts,
 )
 from .claude_client import CONTEXT_DOMAINS, stream_chat
@@ -197,7 +196,7 @@ async def delete_session(session_id: str):
 @app.post("/api/validate")
 async def validate_yaml(req: ValidateRequest):
     """
-    Validate automation YAML: syntax, required fields, and entity existence.
+    Validate a draft's YAML: syntax, required fields, and entity existence.
     Mirrors what HA's developer tools config check does.
     """
     errors: list[str] = []
@@ -218,27 +217,31 @@ async def validate_yaml(req: ValidateRequest):
     if not isinstance(config, dict):
         return JSONResponse({
             "valid": False,
-            "errors": ["Automation must be a YAML mapping (got a list or scalar)."],
+            "errors": ["The YAML must be a mapping (got a list or scalar)."],
             "warnings": [],
             "missing_entities": [],
         })
 
-    # 2. Required fields
-    has_trigger = "triggers" in config or "trigger" in config
-    has_action = "actions" in config or "action" in config
-    if not has_trigger:
-        errors.append("Missing required field: 'triggers'")
-    if not has_action:
-        errors.append("Missing required field: 'actions'")
-    if not config.get("alias"):
-        warnings.append("No 'alias' — automation will get an auto-generated name in HA")
+    # 2. Required fields and deprecated keys
+    if req.kind == "scene":
+        errors.extend(scenes.find_errors(config))
+        if warning := await scenes.risk_warning(config):
+            warnings.append(warning)
+    elif req.kind == "script":
+        if "sequence" not in config:
+            errors.append("Missing required field: 'sequence'")
+    else:
+        if "triggers" not in config and "trigger" not in config:
+            errors.append("Missing required field: 'triggers'")
+        if "actions" not in config and "action" not in config:
+            errors.append("Missing required field: 'actions'")
+        for old, new in [("trigger", "triggers"), ("condition", "conditions"), ("action", "actions")]:
+            if old in config and new not in config:
+                warnings.append(f"'{old}:' is deprecated since HA 2024.10 — prefer '{new}:'")
+    if req.kind != "scene" and not config.get("alias"):
+        warnings.append(f"No 'alias' — {req.kind} will get an auto-generated name in HA")
 
-    # 3. Deprecated singular keys
-    for old, new in [("trigger", "triggers"), ("condition", "conditions"), ("action", "actions")]:
-        if old in config and new not in config:
-            warnings.append(f"'{old}:' is deprecated since HA 2024.10 — prefer '{new}:'")
-
-    # 4. Entity existence check against the live bridge cache.
+    # 3. Entity existence check against the live bridge cache.
     # Walk the parsed YAML and only collect values under known entity-reference keys,
     # which avoids false positives from service names like "light.turn_on".
     def collect_entity_refs(node) -> list[str]:
@@ -249,6 +252,8 @@ async def validate_yaml(req: ValidateRequest):
                     if isinstance(v, str):
                         refs.append(v)
                     elif isinstance(v, list):
+                        refs.extend(x for x in v if isinstance(x, str))
+                    elif isinstance(v, dict):  # a scene maps each entity id to its state
                         refs.extend(x for x in v if isinstance(x, str))
                 else:
                     refs.extend(collect_entity_refs(v))
@@ -283,22 +288,19 @@ async def validate_yaml(req: ValidateRequest):
 
 @app.post("/api/load-for-edit")
 async def load_for_edit(req: LoadForEditRequest):
-    """Reset the session and preload an existing automation or script for editing."""
-    if req.kind not in ("automation", "script"):
-        return JSONResponse({"error": "kind must be 'automation' or 'script'"}, status_code=400)
+    """Reset the session and preload an existing automation, script or scene for editing."""
+    if req.kind not in versions.KINDS:
+        return JSONResponse({"error": f"kind must be one of: {', '.join(versions.KINDS)}"}, status_code=400)
 
     try:
-        if req.kind == "automation":
-            config = await get_automation_config(req.id)
-        else:
-            config = await get_script_config(req.id)
+        config = await versions.read_config(req.kind, req.id)
     except Exception as exc:
         log.error("load-for-edit: bridge fetch failed for %s/%s: %s", req.kind, req.id, exc)
         return JSONResponse({"error": f"Failed to load {req.kind} '{req.id}': {exc}"}, status_code=502)
 
-    name = config.get("alias") or req.id
+    name = versions.name_of(config) or req.id
     description = config.get("description") or ""
-    yaml_text = pyyaml.safe_dump(config, sort_keys=False)
+    yaml_text = versions.to_yaml(config)
 
     # Start a fresh session (the frontend already confirmed); drop the old one.
     if req.session_id:
@@ -316,6 +318,7 @@ async def load_for_edit(req: LoadForEditRequest):
         "yaml": yaml_text,
         "kind": req.kind,
         "is_existing": True,
+        "warning": await scenes.risk_warning(config) if req.kind == "scene" else None,
     }
     save_session(session_id)
 
@@ -362,22 +365,20 @@ async def set_usage_reset_day(req: ResetDayRequest):
 
 @app.get("/api/editable")
 async def editable():
-    """Return all automations and scripts available for /edit."""
-    automations, scripts = await asyncio.gather(
-        list_automations(), list_scripts(), return_exceptions=True
-    )
-    if isinstance(automations, BaseException):
-        log.warning("editable: failed to list automations: %s", automations)
-        automations = []
-    if isinstance(scripts, BaseException):
-        log.warning("editable: failed to list scripts: %s", scripts)
-        scripts = []
-    return JSONResponse({"automations": automations, "scripts": scripts})
+    """Return all automations, scripts and scenes available for /edit."""
+    lists = await asyncio.gather(list_automations(), list_scripts(), list_scenes(), return_exceptions=True)
+    found = {}
+    for group, entries in zip(("automations", "scripts", "scenes"), lists, strict=True):
+        if isinstance(entries, BaseException):
+            log.warning("editable: failed to list %s: %s", group, entries)
+            entries = []
+        found[group] = entries
+    return JSONResponse(found)
 
 
 @app.get("/api/history")
 async def history_entries():
-    """Every automation and script with saved versions, including ones since deleted."""
+    """Every automation, script and scene with saved versions, including ones since deleted."""
     return JSONResponse({"entries": versions.list_entries()})
 
 
@@ -385,7 +386,7 @@ async def history_entries():
 async def history_versions(kind: str, entry_id: str):
     """One entry's versions, newest first, after picking up any change made in HA."""
     if kind not in versions.KINDS:
-        return JSONResponse({"error": "kind must be 'automation' or 'script'"}, status_code=400)
+        return JSONResponse({"error": f"kind must be one of: {', '.join(versions.KINDS)}"}, status_code=400)
     status = "live"
     try:
         if await versions.capture(kind, entry_id) is None:

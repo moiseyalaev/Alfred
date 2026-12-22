@@ -4,7 +4,7 @@ import request from './request'
 const entryUrl = (entry) => `api/history/${entry.kind}/${encodeURIComponent(entry.entry_id)}`
 
 /**
- * Saved versions of automations and scripts.
+ * Saved versions of automations, scripts and scenes.
  *
  * `entries` lists everything with history. Opening one loads its `versions`
  * (newest first) and `status`: "live", "deleted" or "unknown" (HA unreachable).

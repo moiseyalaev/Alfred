@@ -331,6 +331,25 @@ async def _needs_confirmation(domain: str, service: str, entities: list[dict], d
     return any([await _entity_is_risky(e, set()) for e in entities])
 
 
+async def risky_names(entity_ids: list[str]) -> list[str]:
+    """Names of the entities that need the user's yes, including any that can't be looked up."""
+    risky = []
+    for entity_id in entity_ids:
+        try:
+            entity = await bridge.get_entity(entity_id)
+        except httpx.HTTPStatusError as e:
+            if e.response.status_code != 404:
+                risky.append(entity_id)
+                continue
+            entity = {"entity_id": entity_id}  # not in the home, so go by its id
+        except httpx.HTTPError:
+            risky.append(entity_id)
+            continue
+        if await _entity_is_risky(entity, set()):
+            risky.append(_name(entity))
+    return risky
+
+
 async def _entity_is_risky(entity: dict, seen: set[str]) -> bool:
     entity_id = entity["entity_id"]
     seen.add(entity_id)

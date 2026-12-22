@@ -39,28 +39,30 @@ A request goes like this:
    | `hand_off` | Bring in the stronger model, which finishes the reply |
    | `get_entity_details` | Look up the state and attributes of one device |
    | `find_entities` | Search all entities, including sensors, by name, id or area |
-   | `list_existing` / `read_existing` | List your automations and scripts, and read one's full YAML |
+   | `list_existing` / `read_existing` | List your automations, scripts and scenes, and read one's full YAML |
    | `resolve_ids` | Turn the hex ids in device triggers into real entity, device and area names |
    | `get_history` | Summarize a sensor's recorded history, including brief false-vacancy dropouts |
    | `control_device` | Change devices right now, e.g. lights, climate, media, scenes |
-   | `list_versions` / `read_version` | List the saved versions of an automation or script, and read one |
+   | `list_versions` / `read_version` | List the saved versions of an automation, script or scene, and read one |
    | `test_automation` | Play made-up scenarios against an automation or script in a simulated home |
    | `diagnose` | Explain why an automation did or didn't run, from Home Assistant's traces |
    | `get_activity` | List a device's recent changes and what caused each one |
    | `propose_solutions` / `choose_solution` | Show the best 2-3 fixes as cards, and open the picked one as a draft |
-   | `propose_automation` / `propose_script` | Show a named YAML draft in the side panel, new or as an edit of an existing entry |
-   | `create_automation` / `create_script` | Write the confirmed draft to Home Assistant |
+   | `propose_automation` / `propose_script` / `propose_scene` | Show a named YAML draft in the side panel, new or as an edit of an existing entry |
+   | `create_automation` / `create_script` / `create_scene` | Write the confirmed draft to Home Assistant |
 
    The read tools never change anything.
 
 4. The draft appears in a split pane next to the chat. You can edit the YAML directly; your edits are sent back with every message, so the agent always works from what you see.
-5. No automation or script is written until you press Confirm.
+5. No automation, script or scene is written until you press Confirm.
 
 ## The confirm gate
 
-The model is told not to deploy without confirmation, but the system does not rely on that. `create_automation` and `create_script` are rejected in `backend/tools.py` unless the request carries `confirmed: true` from the UI, and the ID must match the pending draft. Confirm covers only the draft that was open when you pressed it: if the model replaces the draft during that reply, you have to confirm again. Editing an existing entry also requires the model to name it explicitly and the entry to exist, so a new draft can never overwrite one by accident. A model that tries to skip ahead gets an error back, and your house is unchanged. Confirmation is never saved: a draft restored after a restart still needs you to press Confirm.
+The model is told not to deploy without confirmation, but the system does not rely on that. `create_automation`, `create_script` and `create_scene` are rejected in `backend/tools.py` unless the request carries `confirmed: true` from the UI, and the ID must match the pending draft. Confirm covers only the draft that was open when you pressed it: if the model replaces the draft during that reply, you have to confirm again. Editing an existing entry also requires the model to name it explicitly and the entry to exist, so a new draft can never overwrite one by accident. A model that tries to skip ahead gets an error back, and your house is unchanged. Confirmation is never saved: a draft restored after a restart still needs you to press Confirm.
 
 Direct control ("turn off the desk lamp") acts at once, except where a mistake could open up the house or do harm: locks, alarms, garage doors and gates, valves, sirens, and any scene, group or script that reaches them or does something the app can't follow, such as starting an automation. Those are held in `backend/devices.py` until you press Confirm or answer with a plain "yes". Then exactly the held action runs, without the model in between. Any other message drops it, and it expires after two minutes. A garage opener that shows up as a plain switch is recognized only by words such as "garage" or "door" in its name.
+
+Saving a scene never turns it on. If a scene draft includes one of those devices, the draft says so, because the question above only comes from this app: a dashboard button, voice assistant or automation that uses the scene runs it without asking.
 
 ## Fixing an automation
 
@@ -74,11 +76,12 @@ Home Assistant keeps the last 5 runs of each automation by default, so report a 
 - Streaming chat with an agentic tool-use loop
 - Live device context: entity states plus area and device names
 - Side-by-side YAML panel, editable while the conversation continues
-- Edit existing automations and scripts: type `/` to pick one, or just ask about it in chat
+- Edit existing automations, scripts and scenes: type `/` to pick one, or just ask about it in chat
+- Scenes: describe one, or set the room how you like it and ask to save it
 - Sensor history analysis, e.g. how often a presence sensor drops out while you're still there
 - Validation before deploy: YAML parsing, required fields, and a check that every referenced entity exists
 - Chats and unconfirmed drafts survive a page reload or a backend restart
-- Version history for automations and scripts, with one-click restore (see below)
+- Version history for automations, scripts and scenes, with one-click restore (see below)
 - Voice input and spoken replies through the browser's Web Speech API: your words appear as you speak, and you can edit them before sending
 - Optional local speech recognition that knows your room and device names (see [Local speech recognition](#local-speech-recognition))
 - Connection status banner when the bridge or the registry is unavailable
@@ -107,7 +110,7 @@ What it can't tell you:
 
 Before anything is written to Home Assistant, the version being replaced is saved. If it can't be saved, nothing is written. The app also checks for outside changes every 5 minutes, and again whenever you open an entry's history, so edits made in Home Assistant's own editor are kept too.
 
-Press the clock button in the header to see each automation's and script's versions, what restoring one would change, and to restore it. Restoring adds a new version, so it can be undone the same way, and it can bring back an entry that was deleted. You can also ask in chat, for example "put the desk lamp automation back to how it was yesterday".
+Press the clock button in the header to see the versions of each automation, script and scene, what restoring one would change, and to restore it. Restoring adds a new version, so it can be undone the same way, and it can bring back an entry that was deleted. You can also ask in chat, for example "put the desk lamp automation back to how it was yesterday".
 
 ## Requirements
 
@@ -289,6 +292,6 @@ plan.md       original architecture plan
 - The browser remembers one conversation at a time. Starting a new one, or picking an entry to edit with `/`, deletes the previous one.
 - Chats are stored unencrypted in the SQLite file, including device names and states the agent looked up. Only your user account on the computer can read the file.
 - Version history starts when the app first connects. If an entry is edited twice in Home Assistant between two checks, only the later edit is saved.
-- Version history covers what Home Assistant lets the app read and write: automations with an `id` and scripts stored in its own files. It does not cover helpers, scenes, dashboards or devices.
+- Version history covers what Home Assistant lets the app read and write: automations and scenes with an `id`, and scripts, stored in its own files. It does not cover scenes from a device's own app (such as Hue), helpers, dashboards or devices.
 - Voice input needs HTTPS or `localhost`; see [Voice input on a phone](#voice-input-on-a-phone).
 - Device names and states from your Home Assistant instance are sent to the Anthropic API as part of each request.
