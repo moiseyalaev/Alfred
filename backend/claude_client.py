@@ -21,6 +21,7 @@ def _block_to_dict(block) -> dict:
     return {"type": block.type}
 
 MODEL = "claude-sonnet-4-6"
+MAX_TOKENS = 16000  # propose_solutions carries up to three complete automations
 CONTEXT_DOMAINS = "light,switch,climate,cover,automation,media_player,scene,script,input_boolean"
 
 
@@ -41,7 +42,7 @@ async def stream_chat(
     while True:
         async with client.messages.stream(
             model=MODEL,
-            max_tokens=2048,
+            max_tokens=MAX_TOKENS,
             system=system_prompt,
             messages=messages,
             tools=tool_module.TOOLS,
@@ -69,12 +70,15 @@ async def stream_chat(
             if block.type != "tool_use":
                 continue
 
+            solutions_before = session.get("solutions")
             result_str = await tool_module.dispatch(block, session, confirmed)
             save()
 
             # Notify frontend when an automation or script is proposed
-            if block.name in ("propose_automation", "propose_script") and session.get("pending_automation"):
+            if block.name in tool_module.DRAFT_TOOLS and session.get("pending_automation"):
                 yield f"data: {json.dumps({'automation': session['pending_automation']})}\n\n"
+            if session.get("solutions") is not solutions_before:
+                yield f"data: {json.dumps({'solutions': session['solutions']})}\n\n"
 
             tool_results.append({
                 "type": "tool_result",

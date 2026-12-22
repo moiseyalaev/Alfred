@@ -124,6 +124,7 @@ export default function useChat() {
               setMessages(prev => {
                 const updated = [...prev]
                 updated[updated.length - 1] = {
+                  ...updated[updated.length - 1],
                   role: 'assistant',
                   content: assistantText,
                   isStreaming: true,
@@ -134,6 +135,14 @@ export default function useChat() {
 
             if (data.automation) {
               showAutomation(data.automation)
+            }
+
+            if (data.solutions) {
+              setMessages(prev => {
+                const updated = [...prev]
+                updated[updated.length - 1] = { ...updated[updated.length - 1], solutions: data.solutions }
+                return updated
+              })
             }
 
             if (data.done) {
@@ -256,6 +265,23 @@ export default function useChat() {
     }
   }, [rememberSession, showAutomation])
 
+  // Opens a proposed solution in the YAML panel. Nothing is written until Confirm.
+  const chooseSolution = useCallback(async (solutionsId, number) => {
+    setError(null)
+    try {
+      const resp = await fetch('/api/solutions/choose', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ session_id: sessionIdRef.current, solutions_id: solutionsId, number }),
+      })
+      const data = await resp.json()
+      if (!resp.ok) throw new Error(data.error || `Server error ${resp.status}`)
+      showAutomation(data.automation)
+    } catch (err) {
+      setError(err.message)
+    }
+  }, [showAutomation])
+
   const confirm = useCallback(() => {
     send('', true)
   }, [send])
@@ -287,6 +313,7 @@ export default function useChat() {
     error,
     send,
     confirm,
+    chooseSolution,
     dismissAutomation,
     updateEditedYaml,
     reset,

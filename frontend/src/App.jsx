@@ -117,7 +117,12 @@ export default function App() {
         ) : (
           <div className={styles.messages}>
             {visibleMessages.map((msg, i) => (
-              <ChatMessage key={i} {...msg} />
+              <ChatMessage
+                key={i}
+                {...msg}
+                onChooseSolution={chat.chooseSolution}
+                disabled={chat.isLoading || chat.isStreaming}
+              />
             ))}
             {chat.isConfirming && <DeployBanner />}
             {chat.isLoading && !chat.isConfirming && <LoadingIndicator />}

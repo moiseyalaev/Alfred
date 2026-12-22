@@ -40,6 +40,9 @@ A request goes like this:
    | `resolve_ids` | Turn the hex ids in device triggers into real entity, device and area names |
    | `get_history` | Summarize a sensor's recorded history, including brief false-vacancy dropouts |
    | `list_versions` / `read_version` | List the saved versions of an automation or script, and read one |
+   | `diagnose` | Explain why an automation did or didn't run, from Home Assistant's traces |
+   | `get_activity` | List a device's recent changes and what caused each one |
+   | `propose_solutions` / `choose_solution` | Show the best 2-3 fixes as cards, and open the picked one as a draft |
    | `propose_automation` / `propose_script` | Show a named YAML draft in the side panel, new or as an edit of an existing entry |
    | `create_automation` / `create_script` | Write the confirmed draft to Home Assistant |
 
@@ -51,6 +54,12 @@ A request goes like this:
 ## The confirm gate
 
 The model is told not to deploy without confirmation, but the system does not rely on that. `create_automation` and `create_script` are rejected in `backend/tools.py` unless the request carries `confirmed: true` from the UI, and the ID must match the pending draft. Editing an existing entry also requires the model to name it explicitly and the entry to exist, so a new draft can never overwrite one by accident. A model that tries to skip ahead gets an error back, and your house is unchanged. Confirmation is never saved: a draft restored after a restart still needs you to press Confirm.
+
+## Fixing an automation
+
+Say what is going wrong, for example "my room light stays on when I leave". The agent finds the automation involved, reads its last runs (what triggered each one, which condition blocked it and with what value, which action failed), and shows the cause with 2-3 ways to fix it. Picking one opens it in the YAML panel, where it still needs Confirm.
+
+Home Assistant keeps the last 5 runs of each automation by default, so report a problem soon after it happens, or raise [`stored_traces`](https://www.home-assistant.io/docs/automation/yaml/) on a busy automation. Reading runs needs a token from an admin user.
 
 ## Features
 

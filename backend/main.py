@@ -12,7 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import versions
+from . import tools, versions
 from .bridge_client import (
     close_client,
     get_automation_config,
@@ -26,7 +26,13 @@ from .bridge_client import (
 from .claude_client import CONTEXT_DOMAINS, stream_chat
 from .context_builder import build_system_prompt
 from .config import settings
-from .models import ChatRequest, LoadForEditRequest, RestoreVersionRequest, ValidateRequest
+from .models import (
+    ChatRequest,
+    ChooseSolutionRequest,
+    LoadForEditRequest,
+    RestoreVersionRequest,
+    ValidateRequest,
+)
 from .session import clear as clear_session
 from .session import get as get_session
 from .session import get_or_create, visible_messages
@@ -289,6 +295,23 @@ async def load_for_edit(req: LoadForEditRequest):
         yield "data: {\"done\": true}\n\n"
 
     return StreamingResponse(event_stream(), media_type="text/event-stream")
+
+
+@app.post("/api/solutions/choose")
+async def choose(req: ChooseSolutionRequest):
+    """Open a proposed solution as the pending draft. Writing it still needs Confirm."""
+    _, session = get_or_create(req.session_id)
+    if (session.get("solutions") or {}).get("id") != req.solutions_id:
+        return JSONResponse(
+            {"error": "These solutions are no longer current. Ask again for up-to-date ones."},
+            status_code=409,
+        )
+    try:
+        automation = tools.choose_solution(session, req.number)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    save_session(req.session_id)
+    return JSONResponse({"automation": automation})
 
 
 @app.get("/api/editable")
