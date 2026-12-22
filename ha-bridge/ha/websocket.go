@@ -19,6 +19,9 @@ type RegistryClient struct {
 	haURL string
 	token string
 	cache *RegistryCache
+
+	minBackoff time.Duration
+	maxBackoff time.Duration
 }
 
 // NewRegistryClient creates a new RegistryClient.
@@ -27,25 +30,25 @@ func NewRegistryClient(haURL, token string, cache *RegistryCache) *RegistryClien
 		haURL: strings.TrimRight(haURL, "/"),
 		token: token,
 		cache: cache,
+
+		minBackoff: time.Second,
+		maxBackoff: 60 * time.Second,
 	}
 }
 
 // Run is a blocking reconnect loop. It connects to HA WebSocket, authenticates,
-// fetches all registries, then waits before reconnecting on failure.
+// fetches all registries, then waits before reconnecting on failure. The wait
+// grows with each failure in a row and starts over once the registries load.
 func (rc *RegistryClient) Run() {
-	backoff := time.Second
-	const maxBackoff = 60 * time.Second
-
+	backoff := rc.minBackoff
 	for {
-		err := rc.connect()
-		if err != nil {
-			log.Printf("registry client: error: %v — retrying in %s", err, backoff)
+		loaded, err := rc.connect()
+		if loaded {
+			backoff = rc.minBackoff
 		}
+		log.Printf("registry client: error: %v — retrying in %s", err, backoff)
 		time.Sleep(backoff)
-		backoff *= 2
-		if backoff > maxBackoff {
-			backoff = maxBackoff
-		}
+		backoff = min(backoff*2, rc.maxBackoff)
 	}
 }
 
@@ -57,11 +60,13 @@ type wsMessage struct {
 	Result  json.RawMessage `json:"result,omitempty"`
 }
 
-// connect performs one full connection cycle: authenticate + fetch registries.
-func (rc *RegistryClient) connect() error {
+// connect performs one full connection cycle: authenticate + fetch registries,
+// then hold the connection until it fails. loaded reports whether the registries
+// were fetched.
+func (rc *RegistryClient) connect() (loaded bool, err error) {
 	conn, err := dialHA(rc.haURL, rc.token)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer conn.Close()
 	log.Printf("registry client: authenticated")
@@ -69,17 +74,17 @@ func (rc *RegistryClient) connect() error {
 	// Fetch all three registries sequentially.
 	areas, err := rc.fetchAreas(conn)
 	if err != nil {
-		return fmt.Errorf("fetch areas: %w", err)
+		return false, fmt.Errorf("fetch areas: %w", err)
 	}
 
 	devices, err := rc.fetchDevices(conn)
 	if err != nil {
-		return fmt.Errorf("fetch devices: %w", err)
+		return false, fmt.Errorf("fetch devices: %w", err)
 	}
 
 	entities, err := rc.fetchEntities(conn)
 	if err != nil {
-		return fmt.Errorf("fetch entities: %w", err)
+		return false, fmt.Errorf("fetch entities: %w", err)
 	}
 
 	rc.cache.Set(areas, devices, entities)
@@ -90,7 +95,7 @@ func (rc *RegistryClient) connect() error {
 	for {
 		_, _, err := conn.ReadMessage()
 		if err != nil {
-			return fmt.Errorf("connection lost: %w", err)
+			return true, fmt.Errorf("connection lost: %w", err)
 		}
 	}
 }
