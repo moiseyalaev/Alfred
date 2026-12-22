@@ -153,7 +153,7 @@ If the page doesn't load, allow incoming connections on port 8000 in the compute
 
 On a phone, the draft opens in a **Draft YAML** tab next to **Chat** instead of a split pane.
 
-Anyone on your network can open the app and deploy automations with it, so only run it on a network you trust. Compose publishes the bridge (`:8080`) to the computer itself only, because it can write to Home Assistant without the confirm step. `just run` does not restrict it.
+Anyone on your network can open the app and deploy automations with it, so only run it on a network you trust. The bridge (`:8080`) can write to Home Assistant without the confirm step, so it only accepts connections from the computer itself, and only with a key that the backend derives from `HA_TOKEN`.
 
 ### Install it as an app
 
@@ -214,7 +214,8 @@ just evals -k test_control
 | `CHAT_MODEL` | backend | Answers every message first, default `claude-haiku-5-5` |
 | `EXPERT_MODEL` | backend | Builds and debugs, default `claude-opus-5-6` |
 | `HA_URL` | bridge | For example `http://homeassistant.local:8123` |
-| `HA_TOKEN` | bridge | Long-lived Home Assistant access token |
+| `HA_TOKEN` | bridge, backend | Long-lived Home Assistant access token. The backend only derives the bridge's key from it |
+| `BRIDGE_HOST` | bridge | Address the bridge listens on, default `127.0.0.1`; the Docker image sets `0.0.0.0` inside its container |
 | `BRIDGE_URL` | backend | Bridge address, default `http://localhost:8080`; set by Compose when using Docker |
 | `SESSION_DB_PATH` | backend | SQLite file for saved chats, default `data/sessions.db` |
 | `VERSION_DB_PATH` | backend | SQLite file for version history, default `data/versions.db` |

@@ -2,8 +2,8 @@ services:
   ha-bridge:
     build: ./ha-bridge
     ports:
-      # This machine only: the bridge has no auth and can write to Home Assistant
-      # without the confirm step. Phones only need port 8000.
+      # This machine only: the bridge can write to Home Assistant without the
+      # confirm step. Phones only need port 8000.
       - "127.0.0.1:8080:8080"
     env_file: .env
     healthcheck:
