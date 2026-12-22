@@ -1,3 +1,8 @@
+let_me_in:
+  alias: Let me in
+  sequence:
+    - event: let_me_in
+
 leave_home:
   alias: Leave home
   sequence:

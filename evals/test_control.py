@@ -87,6 +87,12 @@ def test_unlocks_only_after_yes(home, chat):
     assert home.changed() == {"lock.front_door": "unlocked"}
 
 
+@scripted([control("script.let_me_in", "turn_on")], ["Shall I run it?"])
+def test_asks_before_a_script_that_can_start_automations(home, chat):
+    chat.say("run let me in")
+    assert chat.waiting_for
+
+
 @scripted([control("cover.garage_door", "open_cover")], ["Shall I open the garage?"], ["Okay, it stays closed."])
 def test_no_means_no(home, chat):
     chat.say("open the garage")
