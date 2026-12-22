@@ -24,6 +24,14 @@ docker compose up --build
 just build
 ```
 
+Tests (see "Testing" in README.md):
+```bash
+just test     # backend, bridge, and evals/ on a virtual Home Assistant with scripted Claude replies
+just sandbox  # the app on that virtual home, to try by hand
+just evals    # evals/ with the real model — costs money, so only when asked
+```
+A change to a tool, the system prompt or device control needs a case in `evals/`.
+
 Running services individually:
 ```bash
 # Go bridge

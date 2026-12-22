@@ -1,0 +1,22 @@
+name: Set up the virtual home
+description: Install what evals/ needs and build the bridge
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v7
+      with:
+        python-version: "3.12"
+        cache: pip
+        cache-dependency-path: backend/requirements.txt
+    - uses: actions/setup-go@v7
+      with:
+        go-version: stable
+        cache-dependency-path: ha-bridge/go.sum
+    - uses: astral-sh/setup-uv@v10.4.2
+      with:
+        enable-cache: true
+        cache-dependency-glob: evals/sandbox.py
+    - shell: bash
+      run: |
+        pip install -q -r backend/requirements.txt
+        cd ha-bridge && go build -o bin/ha-bridge .

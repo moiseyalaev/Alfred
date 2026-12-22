@@ -1,0 +1,60 @@
+# A made-up home for testing. Every device is virtual: lights, locks and covers
+# remember what they were told, and the sensors are set by the test runner.
+homeassistant:
+  name: Virtual home
+  time_zone: UTC
+  unit_system: metric
+  latitude: 52.37
+  longitude: 4.89
+
+http:
+  server_host: 127.0.0.1
+  server_port: !env_var SANDBOX_HA_PORT
+
+api:
+config:
+history:
+logbook:
+recorder:
+  commit_interval: 0
+sun:
+
+automation: !include automations.yaml
+script: !include scripts.yaml
+scene: !include scenes.yaml
+
+template:
+  - light:
+      - {name: Desk Lamp, unique_id: desk_lamp, turn_on: [], turn_off: [], set_level: []}
+      - {name: Bedside Lamp, unique_id: bedside_lamp, turn_on: [], turn_off: [], set_level: []}
+      - {name: Living Room Ceiling, unique_id: living_room_ceiling, turn_on: [], turn_off: [], set_level: []}
+      - {name: Reading Lamp, unique_id: reading_lamp, turn_on: [], turn_off: [], set_level: []}
+      - {name: Hallway Light, unique_id: hallway_light, turn_on: [], turn_off: [], set_level: []}
+      - {name: Porch Light, unique_id: porch_light, turn_on: [], turn_off: [], set_level: []}
+  - switch:
+      - {name: Living Room Heater, unique_id: living_room_heater, turn_on: [], turn_off: []}
+      - {name: Coffee Machine, unique_id: coffee_machine, turn_on: [], turn_off: []}
+  - lock:
+      - {name: Front Door, unique_id: front_door, lock: [], unlock: []}
+  - cover:
+      - {name: Garage Door, unique_id: garage_door, device_class: garage, open_cover: [], close_cover: []}
+      - {name: Bedroom Blinds, unique_id: bedroom_blinds, device_class: blind, open_cover: [], close_cover: []}
+  - binary_sensor:
+      - {name: Desk Occupancy, unique_id: desk_occupancy, device_class: occupancy, state: "off"}
+      - {name: Hallway Motion, unique_id: hallway_motion, device_class: motion, state: "off"}
+      - {name: Living Room Motion, unique_id: living_room_motion, device_class: motion, state: "off"}
+      - {name: TV Playing, unique_id: tv_playing, device_class: running, state: "off"}
+  - sensor:
+      - {name: Desk Illuminance, unique_id: desk_illuminance, device_class: illuminance, unit_of_measurement: lx, state: "20"}
+      - {name: Living Room Temperature, unique_id: living_room_temperature, device_class: temperature, unit_of_measurement: °C, state: "19"}
+
+climate:
+  - platform: generic_thermostat
+    name: Living Room Thermostat
+    unique_id: living_room_thermostat
+    heater: switch.living_room_heater
+    target_sensor: sensor.living_room_temperature
+    min_temp: 10
+    max_temp: 28
+    target_temp: 18
+    initial_hvac_mode: heat

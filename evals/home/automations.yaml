@@ -1,0 +1,70 @@
+# Three of these are broken on purpose. The diagnosis evals check that the agent finds out why.
+# Waits are seconds instead of minutes so that a test doesn't take minutes.
+
+# Broken: in a bright room the condition blocks it, so the lamp stays on.
+- id: desk_lamp_away
+  alias: Desk lamp off when away
+  triggers:
+    - trigger: state
+      entity_id: binary_sensor.desk_occupancy
+      from: "on"
+      to: "off"
+      for: "00:00:02"
+  conditions:
+    - condition: numeric_state
+      entity_id: sensor.desk_illuminance
+      below: 50
+  actions:
+    - action: light.turn_off
+      target:
+        entity_id: light.desk_lamp
+  mode: single
+
+# Broken: the sensor was replaced, so the entity it waits for no longer exists.
+- id: hallway_motion_light
+  alias: Hallway light on motion
+  triggers:
+    - trigger: state
+      entity_id: binary_sensor.hallway_motion_sensor_old
+      to: "on"
+  conditions: []
+  actions:
+    - action: light.turn_on
+      target:
+        entity_id: light.hallway_light
+      data:
+        brightness_pct: 60
+  mode: single
+
+# Broken: nobody moves while watching TV, so it switches the lamp off mid-film.
+- id: energy_saver
+  alias: Energy saver
+  description: Turn the reading lamp off when nobody is in the living room.
+  triggers:
+    - trigger: state
+      entity_id: binary_sensor.living_room_motion
+      from: "on"
+      to: "off"
+      for: "00:00:02"
+  conditions: []
+  actions:
+    - action: light.turn_off
+      target:
+        entity_id: light.reading_lamp
+  mode: single
+
+# Works.
+- id: morning_coffee
+  alias: Morning coffee
+  description: Coffee machine on at 7 on weekdays.
+  triggers:
+    - trigger: time
+      at: "07:00:00"
+  conditions:
+    - condition: time
+      weekday: [mon, tue, wed, thu, fri]
+  actions:
+    - action: switch.turn_on
+      target:
+        entity_id: switch.coffee_machine
+  mode: single

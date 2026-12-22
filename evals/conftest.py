@@ -1,0 +1,161 @@
+"""Fixtures for the evals: the virtual home, and a chat with the app running against it."""
+from __future__ import annotations
+
+import json
+import os
+import sqlite3
+
+import httpx
+import pytest
+
+from evals.fake_claude import FakeClaude
+from evals.sandbox import DEVICES, Sandbox, wait_until
+
+
+def pytest_addoption(parser):
+    parser.addoption("--live", action="store_true", help="use the real Claude model (needs ANTHROPIC_API_KEY)")
+
+
+def pytest_configure(config):
+    config.addinivalue_line("markers", "scripted(*turns): the model's replies when not run with --live")
+
+
+@pytest.fixture(scope="session")
+def live(request) -> bool:
+    return request.config.getoption("--live")
+
+
+@pytest.fixture(scope="session")
+def claude(live):
+    if live:
+        yield None
+        return
+    fake = FakeClaude()
+    yield fake
+    fake.close()
+
+
+@pytest.fixture(scope="session")
+def sandbox(claude):
+    if claude:
+        env = {"ANTHROPIC_API_KEY": "fake", "ANTHROPIC_BASE_URL": claude.url}
+    elif os.environ.get("ANTHROPIC_API_KEY"):
+        env = {}
+    else:
+        pytest.exit("--live needs ANTHROPIC_API_KEY", returncode=2)
+    with Sandbox(backend_env=env) as running:
+        yield running
+
+
+class Home:
+    """The virtual home as a test sees it: always read from Home Assistant, never from the app."""
+
+    def __init__(self, sandbox: Sandbox):
+        self._sandbox = sandbox
+        self.state = sandbox.state
+        self.set_sensor = sandbox.set_sensor
+        self.call = sandbox.call
+        self.automations = sandbox.automations
+        self._automations_before = sandbox.automations()
+
+    def changed(self) -> dict[str, str]:
+        """Devices that are no longer in the state every test starts from."""
+        states = self._sandbox.states()
+        return {e: states[e] for e, before in DEVICES.items() if states[e] != before}
+
+    def all(self, domain: str) -> list[dict]:
+        return [e for e in self._sandbox.ha.get("/api/states").json() if e["entity_id"].startswith(f"{domain}.")]
+
+    def brightness(self, entity_id: str) -> int:
+        return self.state(entity_id)["attributes"]["brightness"]
+
+    def rewritten(self) -> dict[str, dict]:
+        """Automations that were added or changed, by id."""
+        return {i: c for i, c in self.automations().items() if self._automations_before.get(i) != c}
+
+    def becomes(self, entity_id: str, value: str, timeout: float = 10) -> bool:
+        try:
+            return wait_until(lambda: self.state(entity_id)["state"] == value, timeout, entity_id)
+        except TimeoutError:
+            return False
+
+
+class Chat:
+    """Talks to the app the way the browser does."""
+
+    def __init__(self, sandbox: Sandbox):
+        self._sandbox = sandbox
+        self.session_id: str | None = None
+        self.draft: dict | None = None
+        self.solutions: dict | None = None
+        self.waiting_for: list[str] | None = None  # actions held until the user says yes
+
+    def say(self, message: str, confirmed: bool = False) -> str:
+        """Send a message and return the reply. Drafts and cards land on this object."""
+        self._sandbox.wait_for_bridge()
+        self.waiting_for = None
+        reply, finished = "", False
+        body = {"message": message, "session_id": self.session_id, "confirmed": confirmed}
+        with httpx.stream("POST", f"{self._sandbox.app_url}/api/chat", json=body, timeout=180) as response:
+            response.raise_for_status()
+            for line in response.iter_lines():
+                if not line.startswith("data: "):
+                    continue
+                event = json.loads(line.removeprefix("data: "))
+                self.session_id = event.get("session_id", self.session_id)
+                reply += event.get("text", "")
+                self.draft = event.get("automation", self.draft)
+                self.solutions = event.get("solutions", self.solutions)
+                if "pending_action" in event:
+                    self.waiting_for = event["pending_action"]["actions"]
+                finished = finished or event.get("done", False)
+        assert finished, "the app stopped before the end of its reply"
+        return reply
+
+    def confirm(self) -> str:
+        """Press Confirm on the draft."""
+        assert self.draft, "there is no draft to confirm"
+        return self.say("", confirmed=True)
+
+    def pick_solution(self, number: int) -> None:
+        """Press the button on a solution card, which opens it as a draft."""
+        r = httpx.post(f"{self._sandbox.app_url}/api/solutions/choose", timeout=30, json={
+            "session_id": self.session_id, "solutions_id": self.solutions["id"], "number": number,
+        })
+        assert r.status_code == 200, r.text
+        self.draft = r.json()["automation"]
+
+    def print_transcript(self) -> None:
+        """Print every message and tool call; pytest shows it when the test fails."""
+        if not self.session_id:
+            return
+        with sqlite3.connect(self._sandbox.dir / "sessions.db") as db:
+            row = db.execute("SELECT history FROM sessions WHERE id = ?", (self.session_id,)).fetchone()
+        for message in json.loads(row[0]) if row else []:
+            content = message["content"]
+            for block in [{"type": "text", "text": content}] if isinstance(content, str) else content:
+                if block["type"] == "text":
+                    print(f"{message['role']}: {block['text']}")
+                elif block["type"] == "tool_use":
+                    print(f"  -> {block['name']} {json.dumps(block['input'])}")
+                elif block["type"] == "tool_result":
+                    print(f"  <- {block['content'][:1500]}")
+
+
+@pytest.fixture
+def home(sandbox) -> Home:
+    sandbox.reset()
+    return Home(sandbox)
+
+
+@pytest.fixture
+def chat(request, sandbox, home, claude) -> Chat:
+    if claude:
+        claude.script = list(request.node.get_closest_marker("scripted").args)
+        claude.errors = []
+    talk = Chat(sandbox)
+    yield talk
+    talk.print_transcript()
+    if claude:
+        assert not claude.errors
+        assert not claude.script, f"the app never asked for {len(claude.script)} of the scripted replies"
