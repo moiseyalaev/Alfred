@@ -1,0 +1,212 @@
+"""Sessions survive a backend restart, and the confirm gate survives with them."""
+import json
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import pytest
+from anthropic.types import TextBlock, ToolUseBlock
+
+from backend import claude_client, main, session, tools
+
+PROPOSAL = {"name": "Porch", "description": "Porch light at sunset", "yaml": "alias: Porch 🌅\n"}
+
+
+def restart():
+    """Drop everything held in memory, as a new backend process would."""
+    session.sessions.clear()
+
+
+def text(value):
+    return TextBlock(type="text", text=value)
+
+
+def tool_use(name, inp, id="toolu_1"):
+    return ToolUseBlock(type="tool_use", id=id, name=name, input=inp)
+
+
+class FakeClaude:
+    """Plays scripted replies, built from real SDK blocks, through the streaming interface."""
+
+    def __init__(self, *replies):
+        self.replies = list(replies)
+        self.requests = []
+        self.messages = self
+
+    def stream(self, *, messages, **_kwargs):
+        self.requests.append(json.loads(json.dumps(messages)))
+        reply = self.replies.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return FakeStream(*reply)
+
+
+class FakeStream:
+    def __init__(self, stop_reason, *blocks):
+        self.final = SimpleNamespace(stop_reason=stop_reason, content=list(blocks))
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *_exc):
+        return False
+
+    @property
+    async def text_stream(self):
+        for block in self.final.content:
+            if block.type == "text":
+                yield block.text
+
+    async def get_final_message(self):
+        return self.final
+
+
+@pytest.fixture
+def claude(monkeypatch):
+    monkeypatch.setattr(main, "get_entities", AsyncMock(return_value=([], True)))
+
+    def script(*replies):
+        fake = FakeClaude(*replies)
+        monkeypatch.setattr(claude_client, "client", fake)
+        return fake
+
+    return script
+
+
+@pytest.fixture
+def write_automation(monkeypatch):
+    write = AsyncMock()
+    monkeypatch.setattr(tools.bridge, "write_automation", write)
+    return write
+
+
+def chat(client, message="", **body):
+    resp = client.post("/api/chat", json={"message": message, **body})
+    assert resp.status_code == 200
+    first = resp.text.splitlines()[0]
+    return json.loads(first.removeprefix("data: "))["session_id"]
+
+
+def propose(client, claude):
+    claude(
+        ("tool_use", text("Drafting. "), tool_use("propose_automation", PROPOSAL)),
+        ("end_turn", text("Confirm if it looks right.")),
+    )
+    return chat(client, "porch light at sunset")
+
+
+def test_save_and_reload_after_restart():
+    sid, sess = session.get_or_create(None)
+    sess["history"].append({"role": "user", "content": "hi"})
+    sess["pending_automation"] = {"id": "a1", **PROPOSAL}
+    session.save(sid)
+
+    restart()
+    reloaded_id, reloaded = session.get_or_create(sid)
+    assert reloaded_id == sid
+    assert reloaded is not sess
+    assert reloaded == sess
+
+
+def test_unknown_session_gets_a_new_id():
+    sid, sess = session.get_or_create("never-seen")
+    assert sid != "never-seen"
+    assert sess == {"history": [], "pending_automation": None}
+
+
+def test_clear_removes_saved_session_and_late_save_does_not_restore_it():
+    sid, _ = session.get_or_create(None)
+    session.save(sid)
+    session.clear(sid)
+    session.save(sid)  # a reply that was still streaming
+    restart()
+    assert session.get(sid) is None
+
+
+def test_streamed_reply_and_tool_calls_survive_restart(client, claude):
+    sid = propose(client, claude)
+    before = session.sessions[sid]
+
+    restart()
+    after = session.get(sid)
+    assert after == before
+    assert after["pending_automation"]["yaml"] == PROPOSAL["yaml"]
+    assert [m["role"] for m in after["history"]] == ["user", "assistant", "user", "assistant"]
+
+    # The restored history, tool blocks included, is what Claude receives next.
+    restart()
+    fake = claude(("end_turn", text("Sure.")))
+    assert chat(client, "make it 11pm", session_id=sid, edited_yaml="alias: Edited\n") == sid
+    assert fake.requests[0] == before["history"] + [{"role": "user", "content": "make it 11pm"}]
+
+    restart()
+    assert session.get(sid)["pending_automation"]["yaml"] == "alias: Edited\n"
+
+
+def test_failure_after_a_tool_call_keeps_the_draft_and_a_valid_history(client, claude):
+    claude(("tool_use", tool_use("propose_automation", PROPOSAL)), RuntimeError("API down"))
+    with pytest.raises(RuntimeError):
+        chat(client, "porch light at sunset")
+
+    [sid] = session.sessions
+    restart()
+    saved = session.get(sid)
+    assert saved["pending_automation"]["name"] == "Porch"
+    assert saved["history"][1]["content"][0]["type"] == "tool_use"
+    assert saved["history"][2]["content"][0]["type"] == "tool_result"
+
+
+def test_tool_call_cut_off_by_token_limit_is_not_saved(client, claude):
+    claude(("max_tokens", text("Here is"), tool_use("propose_automation", {})))
+    sid = chat(client, "porch light at sunset")
+    restart()
+    assert session.get(sid)["history"][-1]["content"] == [{"type": "text", "text": "Here is"}]
+
+
+def test_restored_draft_still_needs_confirmation(client, claude, write_automation):
+    sid = propose(client, claude)
+    restart()
+    draft_id = session.get(sid)["pending_automation"]["id"]
+    create = tool_use("create_automation", {"automation_id": draft_id}, id="toolu_2")
+
+    fake = claude(("tool_use", create), ("end_turn", text("Please confirm.")))
+    chat(client, "yes, deploy it", session_id=sid)
+    write_automation.assert_not_awaited()
+    assert "not confirmed" in fake.requests[1][-1]["content"][0]["content"]
+    restart()
+    assert session.get(sid)["pending_automation"]["id"] == draft_id
+
+    claude(("tool_use", create), ("end_turn", text("Done.")))
+    chat(client, session_id=sid, confirmed=True)
+    write_automation.assert_awaited_once_with(draft_id, PROPOSAL["yaml"])
+    restart()
+    assert session.get(sid)["pending_automation"] is None
+
+    # An earlier confirmation does not carry over to a later request.
+    session.get(sid)["pending_automation"] = {"id": draft_id, "kind": "automation", **PROPOSAL}
+    session.save(sid)
+    restart()
+    claude(("tool_use", create), ("end_turn", text("Please confirm.")))
+    chat(client, "again", session_id=sid)
+    write_automation.assert_awaited_once()
+
+
+def test_restore_endpoint_returns_what_the_browser_showed(client, claude, write_automation):
+    sid = propose(client, claude)
+    claude(("end_turn", text("Written.")))
+    chat(client, session_id=sid, confirmed=True)
+    restart()
+
+    body = client.get(f"/api/session/{sid}").json()
+    assert body["messages"] == [
+        {"role": "user", "content": "porch light at sunset"},
+        {"role": "assistant", "content": "Drafting. Confirm if it looks right."},
+        {"role": "assistant", "content": "Written."},  # the injected confirm message is hidden
+    ]
+    assert body["automation"]["name"] == "Porch"
+
+
+def test_delete_endpoint_forgets_the_session(client, claude):
+    sid = propose(client, claude)
+    restart()
+    assert client.delete(f"/api/session/{sid}").status_code == 204
+    assert client.get(f"/api/session/{sid}").status_code == 404

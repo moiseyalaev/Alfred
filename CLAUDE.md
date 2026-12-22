@@ -47,7 +47,7 @@ Browser (React/Vite :5173 dev / :8000 prod)
   │  POST /api/validate
   ▼
 FastAPI backend (:8000)          Python, .venv/
-  ├── session.py                 in-memory {history, pending_automation} per session
+  ├── session.py                 {history, pending_automation} per session, saved in SQLite
   ├── claude_client.py           Anthropic SDK agentic loop — streams text, dispatches tools
   ├── context_builder.py         builds system prompt (entity list + pending automation YAML)
   ├── tools.py                   read tools + propose_*/create_* for automations and scripts
@@ -94,7 +94,7 @@ When `pendingAutomation` state is non-null, `App.jsx` renders a draggable split 
 
 ### Session state
 
-Sessions are in-memory dicts in `backend/session.py`. Restarting the backend loses all sessions. The structure is:
+Sessions are dicts in `backend/session.py`, cached in memory and written through to SQLite. Callers mutate the dict in place, so call `save(session_id)` after every change. `confirmed` is per request and must never be stored. The browser keeps the session id in `localStorage` and restores the chat with `GET /api/session/{id}`. The structure is:
 ```python
 {"history": [...], "pending_automation": {"id", "name", "description", "yaml"} | None}
 ```
@@ -107,6 +107,7 @@ Sessions are in-memory dicts in `backend/session.py`. Restarting the backend los
 | `HA_URL` | Go bridge | e.g. `http://homeassistant.local:8123` |
 | `HA_TOKEN` | Go bridge | Long-lived HA access token |
 | `BRIDGE_URL` | backend | Go bridge address, default `http://localhost:8080` |
+| `SESSION_DB_PATH` | backend | SQLite file for saved sessions, default `data/sessions.db` |
 
 ### Model
 

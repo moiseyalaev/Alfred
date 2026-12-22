@@ -25,7 +25,10 @@ from .claude_client import CONTEXT_DOMAINS, stream_chat
 from .context_builder import build_system_prompt
 from .models import ChatRequest, LoadForEditRequest, ValidateRequest
 from .session import clear as clear_session
-from .session import get_or_create
+from .session import get as get_session
+from .session import get_or_create, visible_messages
+from .session import init as init_sessions
+from .session import save as save_session
 
 log = logging.getLogger(__name__)
 
@@ -44,6 +47,7 @@ _ENTITY_KEYS = {"entity_id", "entity_ids", "entities"}
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    init_sessions()
     version = await get_ha_version()
     app.state.ha_version = version
     log.info("Home Assistant version detected: %s", version)
@@ -89,8 +93,13 @@ async def chat(req: ChatRequest):
         session["history"].append({"role": "user", "content": req.message})
     elif req.confirmed:
         session["history"].append(
-            {"role": "user", "content": "Yes, I confirm. Please write it to Home Assistant."}
+            {
+                "role": "user",
+                "content": "Yes, I confirm. Please write it to Home Assistant.",
+                "hidden": True,  # the UI never shows it as a user message
+            }
         )
+    save_session(session_id)
 
     entities, registry_available = await get_entities(domains=CONTEXT_DOMAINS)
     system_prompt = build_system_prompt(
@@ -102,11 +111,30 @@ async def chat(req: ChatRequest):
 
     async def event_stream():
         yield f"data: {json.dumps({'session_id': session_id})}\n\n"
-        async for chunk in stream_chat(session, system_prompt, confirmed=req.confirmed):
+        async for chunk in stream_chat(
+            session, system_prompt, confirmed=req.confirmed, save=lambda: save_session(session_id)
+        ):
             yield chunk
         yield "data: {\"done\": true}\n\n"
 
     return StreamingResponse(event_stream(), media_type="text/event-stream")
+
+
+@app.get("/api/session/{session_id}")
+async def restore_session(session_id: str):
+    """Return the visible chat and pending draft so the page can restore them on load."""
+    session = get_session(session_id)
+    if session is None:
+        return JSONResponse({"error": "session not found"}, status_code=404)
+    return JSONResponse({
+        "messages": visible_messages(session),
+        "automation": session["pending_automation"],
+    })
+
+
+@app.delete("/api/session/{session_id}", status_code=204)
+async def delete_session(session_id: str):
+    clear_session(session_id)
 
 
 @app.post("/api/validate")
@@ -232,6 +260,7 @@ async def load_for_edit(req: LoadForEditRequest):
         "kind": req.kind,
         "is_existing": True,
     }
+    save_session(session_id)
 
     entities, registry_available = await get_entities(domains=CONTEXT_DOMAINS)
     system_prompt = build_system_prompt(
@@ -244,7 +273,9 @@ async def load_for_edit(req: LoadForEditRequest):
     async def event_stream():
         yield f"data: {json.dumps({'session_id': session_id})}\n\n"
         yield f"data: {json.dumps({'automation': session['pending_automation']})}\n\n"
-        async for chunk in stream_chat(session, system_prompt, confirmed=False):
+        async for chunk in stream_chat(
+            session, system_prompt, confirmed=False, save=lambda: save_session(session_id)
+        ):
             yield chunk
         yield "data: {\"done\": true}\n\n"
 
