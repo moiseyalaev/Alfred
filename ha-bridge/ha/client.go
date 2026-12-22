@@ -191,7 +191,6 @@ func (c *Client) WriteAutomation(id string, config map[string]interface{}) error
 	if err != nil {
 		return fmt.Errorf("failed to encode automation config: %w", err)
 	}
-	log.Printf("write automation: payload=%s", body)
 
 	req, err := c.newRequest("POST", configPath("automation", id), bytes.NewReader(body))
 	if err != nil {
@@ -224,7 +223,6 @@ func (c *Client) WriteScript(id string, config map[string]interface{}) error {
 	if err != nil {
 		return fmt.Errorf("failed to encode script config: %w", err)
 	}
-	log.Printf("write script: payload=%s", body)
 
 	req, err := c.newRequest("POST", configPath("script", id), bytes.NewReader(body))
 	if err != nil {

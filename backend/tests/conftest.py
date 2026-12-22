@@ -15,7 +15,7 @@ from backend.main import app
 @pytest.fixture
 def client():
     """FastAPI test client. Each test gets a fresh client with lifespan fired."""
-    with TestClient(app) as c:
+    with TestClient(app, base_url="http://localhost:8000") as c:
         yield c
 
 
