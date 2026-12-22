@@ -2,6 +2,7 @@ import { useRef, useEffect, useCallback, useState } from 'react'
 import useChat from './hooks/useChat'
 import useVoice from './hooks/useVoice'
 import useMediaQuery, { PHONE_QUERY } from './hooks/useMediaQuery'
+import useRegistryStatus from './hooks/useRegistryStatus'
 import Header from './components/Header'
 import EmptyState from './components/EmptyState'
 import ChatMessage from './components/ChatMessage'
@@ -24,19 +25,7 @@ export default function App() {
   const scrollRef = useRef(null)
   const prevMessageCount = useRef(0)
 
-  // Registry availability — checked once on mount
-  const [registryAvailable, setRegistryAvailable] = useState(true)
-
-  useEffect(() => {
-    fetch('/api/status')
-      .then(r => r.json())
-      .then(data => {
-        if (data.registry_available === false) setRegistryAvailable(false)
-      })
-      .catch(() => {
-        // Backend unreachable — don't show the banner, that's a different problem
-      })
-  }, [])
+  const registryAvailable = useRegistryStatus()
 
   // Split-pane state
   const [splitDir, setSplitDir] = useState('horizontal')
@@ -192,7 +181,7 @@ export default function App() {
 
       {showHistory && <HistoryPanel onClose={closeHistory} />}
 
-      {registryAvailable === false && <StatusBanner />}
+      {!registryAvailable && <StatusBanner />}
 
       {showPanel && isPhone && (
         <div className={styles.tabs} role="tablist">
