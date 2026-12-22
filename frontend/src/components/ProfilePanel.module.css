@@ -1,0 +1,140 @@
+.panel {
+  composes: panel from './HistoryPanel.module.css';
+}
+
+.header {
+  composes: header from './HistoryPanel.module.css';
+}
+
+.title {
+  composes: title from './HistoryPanel.module.css';
+}
+
+.iconBtn {
+  composes: iconBtn from './HistoryPanel.module.css';
+}
+
+.body {
+  composes: body from './HistoryPanel.module.css';
+}
+
+.note {
+  composes: note from './HistoryPanel.module.css';
+}
+
+.error {
+  composes: error from './HistoryPanel.module.css';
+}
+
+.field {
+  composes: field from './SignIn.module.css';
+}
+
+.hint {
+  composes: hint from './SignIn.module.css';
+}
+
+.submit {
+  composes: submit from './SignIn.module.css';
+}
+
+.badge {
+  composes: badge from './HistoryPanel.module.css';
+}
+
+.note,
+.error {
+  padding: 0;
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 20px 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.section .submit {
+  align-self: flex-start;
+}
+
+.heading {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.done {
+  font-size: 13px;
+  color: var(--ha-green);
+}
+
+.field textarea {
+  resize: vertical;
+}
+
+.signOut,
+.smallBtn,
+.remove {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 6px 12px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--text-primary);
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.remove {
+  align-self: flex-start;
+  color: var(--ha-red);
+}
+
+.person {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.person summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 48px;
+  padding: 10px 14px;
+  cursor: pointer;
+}
+
+.personName {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.personBody {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 6px 14px 16px;
+}
+
+.person .section {
+  padding: 0;
+  border: 0;
+}
+
+.suggestion {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  font-size: 14px;
+  background: var(--accent-glow);
+  border-radius: var(--radius-sm);
+}

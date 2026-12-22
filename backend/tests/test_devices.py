@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock, patch
 import httpx
 import pytest
 
+from backend.tests.conftest import OWNER
 from backend import devices, session as session_module
 
 ENTITIES = {
@@ -62,8 +63,8 @@ def bridge():
         yield devices.bridge
 
 
-async def control(session, entity_id, service, data=None):
-    return await devices.control({"entity_ids": [entity_id], "service": service, "data": data or {}}, session)
+async def control(session, entity_id, service, data=None, is_admin=True):
+    return await devices.control({"entity_ids": [entity_id], "service": service, "data": data or {}}, session, is_admin=is_admin)
 
 
 @pytest.mark.asyncio
@@ -124,7 +125,7 @@ async def test_script_variables_need_confirmation(bridge):
 ])
 async def test_refused_calls_change_nothing(bridge, call):
     session = {}
-    result = await devices.control(call, session)
+    result = await devices.control(call, session, is_admin=True)
     assert "Nothing was changed" in result
     bridge.call_service.assert_not_awaited()
     assert "pending_action" not in session
@@ -189,7 +190,7 @@ async def test_code_is_never_shown(bridge):
 
 
 def test_confirm_button_runs_action_without_the_model(client, bridge):
-    session_id, session = session_module.get_or_create(None)
+    session_id, session = session_module.get_or_create(None, OWNER)
     session["pending_action"] = {"id": "abc", "created_at": time.time(), "calls": [{
         "domain": "lock", "service": "unlock", "entity_ids": ["lock.front"], "data": {}, "text": "Unlock: Front Door",
     }]}
@@ -200,3 +201,19 @@ def test_confirm_button_runs_action_without_the_model(client, bridge):
     assert re.search(r"Front Door now reports unlocked", resp.text)
     bridge.call_service.assert_awaited_once_with("lock", "unlock", ["lock.front"], {})
     assert [m["role"] for m in session["history"]] == ["user", "assistant"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("entity_id,service", [
+    ("lock.front", "unlock"), ("cover.garage", "open_cover"), ("automation.any", "turn_off"),
+])
+async def test_only_admins_reach_risky_devices_and_automations(bridge, entity_id, service):
+    session = {}
+    assert "only an admin" in await control(session, entity_id, service, is_admin=False)
+    assert "pending_action" not in session
+    bridge.call_service.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_members_control_ordinary_devices(bridge):
+    assert json.loads(await control({}, "light.desk", "turn_on", is_admin=False))["ok"]

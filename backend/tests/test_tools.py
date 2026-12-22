@@ -17,7 +17,7 @@ async def test_propose_script_stores_pending_with_kind_script():
         "description": "Speaks a greeting",
         "yaml": "alias: Say Hi\nsequence:\n  - service: notify.notify\n    data:\n      message: hi\n",
     })
-    result = await tools.dispatch(block, session, confirmed=False)
+    result = await tools.dispatch(block, session, confirmed=False, is_admin=True)
     assert "Script proposed" in result
     pending = session["pending_automation"]
     assert pending["kind"] == "script"
@@ -31,7 +31,7 @@ async def test_create_script_blocked_when_not_confirmed():
         "id": "say_hi", "kind": "script", "name": "Say Hi", "description": "", "yaml": "alias: x\n", "is_existing": False,
     }}
     block = make_block("create_script", {"automation_id": "say_hi"})
-    result = await tools.dispatch(block, session, confirmed=False)
+    result = await tools.dispatch(block, session, confirmed=False, is_admin=True)
     assert "not confirmed" in result.lower()
 
 
@@ -43,7 +43,7 @@ async def test_create_script_dispatches_to_bridge_write_script():
     block = make_block("create_script", {"automation_id": "say_hi"})
     with patch.object(tools.bridge, "get_script_config", new=AsyncMock(return_value={"alias": "Say hi"})), \
          patch.object(tools.bridge, "write_script", new=AsyncMock(return_value=None)) as mock_write:
-        result = await tools.dispatch(block, session, confirmed=True)
+        result = await tools.dispatch(block, session, confirmed=True, is_admin=True)
     mock_write.assert_awaited_once_with("say_hi", "alias: Say Hi\n")
     assert "successfully" in result.lower() or "written" in result.lower()
     assert session["pending_automation"] is None
@@ -56,7 +56,7 @@ async def test_create_automation_does_not_dispatch_when_kind_is_script():
         "id": "say_hi", "kind": "script", "name": "Say Hi", "description": "", "yaml": "alias: Say Hi\n", "is_existing": False,
     }}
     block = make_block("create_automation", {"automation_id": "say_hi"})
-    result = await tools.dispatch(block, session, confirmed=True)
+    result = await tools.dispatch(block, session, confirmed=True, is_admin=True)
     assert "kind" in result.lower() or "mismatch" in result.lower()
 
 
@@ -72,7 +72,7 @@ async def test_list_existing_returns_automations_and_scripts():
     session = {"history": [], "pending_automation": None}
     with patch.object(tools.bridge, "list_automations", new=AsyncMock(return_value=[{"id": "111", "alias": "Sunset"}])), \
          patch.object(tools.bridge, "list_scripts", new=AsyncMock(return_value=[{"id": "say_hi", "alias": "Say Hi"}])):
-        result = await tools.dispatch(make_block("list_existing", {}), session, confirmed=False)
+        result = await tools.dispatch(make_block("list_existing", {}), session, confirmed=False, is_admin=True)
     assert "111" in result and "Sunset" in result
     assert "say_hi" in result
 
@@ -82,7 +82,7 @@ async def test_read_existing_returns_yaml():
     session = {"history": [], "pending_automation": None}
     cfg = {"id": "111", "alias": "Sunset", "triggers": [{"trigger": "sun", "event": "sunset"}]}
     with patch.object(tools.bridge, "get_automation_config", new=AsyncMock(return_value=cfg)):
-        result = await tools.dispatch(make_block("read_existing", {"kind": "automation", "id": "111"}), session, confirmed=False)
+        result = await tools.dispatch(make_block("read_existing", {"kind": "automation", "id": "111"}), session, confirmed=False, is_admin=True)
     assert "alias: Sunset" in result
     assert "sunset" in result
     assert session["pending_automation"] is None  # reading never stages a write
@@ -94,7 +94,7 @@ async def test_propose_with_existing_id_targets_that_entry():
     with patch.object(tools.bridge, "get_automation_config", new=AsyncMock(return_value={"id": "111", "alias": "Sunset"})):
         result = await tools.dispatch(make_block("propose_automation", {
             "name": "Sunset", "description": "d", "yaml": "alias: Sunset\n", "existing_id": "111",
-        }), session, confirmed=False)
+        }), session, confirmed=False, is_admin=True)
     pending = session["pending_automation"]
     assert pending["id"] == "111"
     assert pending["is_existing"] is True
@@ -107,7 +107,7 @@ async def test_propose_with_unknown_existing_id_is_rejected():
     with patch.object(tools.bridge, "get_script_config", new=AsyncMock(side_effect=Exception("404"))):
         result = await tools.dispatch(make_block("propose_script", {
             "name": "X", "description": "d", "yaml": "alias: X\n", "existing_id": "nope",
-        }), session, confirmed=False)
+        }), session, confirmed=False, is_admin=True)
     assert session["pending_automation"] is None
     assert "not found" in result.lower() or "could not" in result.lower()
 
@@ -118,7 +118,7 @@ async def test_existing_edit_still_requires_confirmation():
         "id": "111", "kind": "automation", "name": "Sunset", "description": "", "yaml": "alias: Sunset\n", "is_existing": True,
     }}
     with patch.object(tools.bridge, "write_automation", new=AsyncMock()) as w:
-        result = await tools.dispatch(make_block("create_automation", {"automation_id": "111"}), session, confirmed=False)
+        result = await tools.dispatch(make_block("create_automation", {"automation_id": "111"}), session, confirmed=False, is_admin=True)
     w.assert_not_awaited()
     assert "not confirmed" in result.lower()
 
@@ -133,7 +133,7 @@ async def test_resolve_ids_maps_registry_ids():
             return {"id": i, "type": "entity", "entity_id": "binary_sensor.desk"}
         raise Exception("404")
     with patch.object(tools.bridge, "resolve_id", new=fake_resolve):
-        result = await tools.dispatch(make_block("resolve_ids", {"ids": ["2b5e", "nope"]}), session, confirmed=False)
+        result = await tools.dispatch(make_block("resolve_ids", {"ids": ["2b5e", "nope"]}), session, confirmed=False, is_admin=True)
     assert "binary_sensor.desk" in result
     assert "nope" in result and "not found" in result.lower()
 
@@ -143,7 +143,7 @@ async def test_get_history_returns_summary():
     session = {"history": [], "pending_automation": None}
     raw = [[{"entity_id": "binary_sensor.desk", "state": "on", "last_changed": "2026-10-21T12:00:00+00:00"}]]
     with patch.object(tools.bridge, "get_history", new=AsyncMock(return_value=raw)) as h:
-        result = await tools.dispatch(make_block("get_history", {"entity_ids": ["binary_sensor.desk"], "hours": 48}), session, confirmed=False)
+        result = await tools.dispatch(make_block("get_history", {"entity_ids": ["binary_sensor.desk"], "hours": 48}), session, confirmed=False, is_admin=True)
     h.assert_awaited_once_with(["binary_sensor.desk"], 48)
     assert "time_in_state_min" in result
 
@@ -156,7 +156,7 @@ async def test_new_proposal_during_edit_session_does_not_target_edited_entry():
     }}
     await tools.dispatch(make_block("propose_automation", {
         "name": "Porch", "description": "d", "yaml": "alias: Porch\n",
-    }), session, confirmed=False)
+    }), session, confirmed=False, is_admin=True)
     assert session["pending_automation"]["id"] != "abc"
     assert session["pending_automation"]["is_existing"] is False
 
@@ -168,7 +168,7 @@ async def test_get_history_honors_zero_trigger_delay():
          patch.object(tools, "summarize", return_value={}) as s:
         await tools.dispatch(make_block("get_history", {
             "entity_ids": ["binary_sensor.x"], "trigger_delay_min": 0, "max_dropout_min": 8,
-        }), session, confirmed=False)
+        }), session, confirmed=False, is_admin=True)
     assert s.call_args.kwargs == {"max_dropout_min": 8.0, "trigger_delay_min": 0.0}
 
 

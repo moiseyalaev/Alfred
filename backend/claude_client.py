@@ -4,6 +4,9 @@ Every message starts with the inexpensive chat model. It controls devices and an
 questions itself, and calls hand_off for building or debugging. The rest of that reply then
 comes from the expert model. The chat model has no tools to draft or diagnose with, so this
 does not depend on it following its prompt.
+
+People who aren't admins get a third role: the chat model, without hand_off or anything else
+that reads or changes automations.
 """
 from __future__ import annotations
 
@@ -43,6 +46,7 @@ class Role:
 
 
 CHAT = Role("chat", settings.chat_model, "low", 8000, tool_module.CHAT_TOOLS)
+MEMBER = Role("member", settings.chat_model, "low", 8000, tool_module.MEMBER_TOOLS)
 # propose_solutions carries up to three complete automations
 EXPERT = Role("expert", settings.expert_model, "medium", 32000, tool_module.EXPERT_TOOLS)
 
@@ -94,16 +98,17 @@ async def stream_chat(
     turn_context: str,
     confirmed: bool = False,
     save: Callable[[], None] = lambda: None,
+    role: Role = CHAT,
 ) -> AsyncIterator[str]:
     """
     Run the agentic loop: stream text, dispatch tool calls, loop until end_turn.
-    `prompts` holds the system prompt of each role, by name.
+    `prompts` holds the system prompt of each role, by name. `role` answers first.
     Yields SSE data lines. Calls save() after every change to
     the session. A tool call joins the history only together with its result, because
     the API rejects a history that has one without the other.
     """
     messages = _build_messages(session["history"], turn_context)
-    role = CHAT
+    is_admin = role is not MEMBER
     said_something = False
     # Confirm covers the draft the user was looking at, not one the model makes during this reply
     approved = session.get("pending_automation") if confirmed else None
@@ -158,7 +163,7 @@ async def stream_chat(
             solutions_before = session.get("solutions")
             if block.name not in role.tool_names:
                 # It can see the other model's calls in the history and try the same
-                result_str = f"You don't have {block.name}. Call hand_off if it is needed."
+                result_str = f"You don't have {block.name}." + (" Call hand_off if it is needed." if is_admin else "")
             elif block.name == "hand_off":
                 next_role = EXPERT
                 result_str = "Handed off to the specialist, who continues from here."
@@ -166,6 +171,7 @@ async def stream_chat(
                 result_str = await tool_module.dispatch(
                     block, session,
                     confirmed=approved is not None and session.get("pending_automation") is approved,
+                    is_admin=is_admin,
                 )
             save()
 

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic import BaseModel, Field
 
@@ -42,3 +42,36 @@ class ChooseSolutionRequest(BaseModel):
     session_id: str
     solutions_id: str
     number: int  # 1-based, as shown on the card
+
+
+class LoginRequest(BaseModel):
+    username: str = Field(max_length=200)
+    password: str = Field(max_length=1000)
+
+
+class SetupRequest(LoginRequest):
+    code: str = Field(max_length=100)
+    name: str
+
+
+class PasswordRequest(BaseModel):
+    current: str = Field(max_length=1000)
+    new: str = Field(max_length=1000)
+
+
+class ProfileRequest(BaseModel):
+    name: str
+    about: str
+
+
+class NewUserRequest(LoginRequest):
+    name: str
+    role: Literal["admin", "member"]
+
+
+class UpdateUserRequest(BaseModel):
+    """Only the fields that are sent change. A null ha_user_id removes the link."""
+
+    role: Literal["admin", "member"] = "member"
+    password: str = Field("", max_length=1000)
+    ha_user_id: Optional[str] = None

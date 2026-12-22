@@ -4,6 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from backend.tests.conftest import OWNER
 from backend import session, tools, usage
 from backend.claude_client import CHAT, EXPERT
 from backend.tests.test_session import PROPOSAL, chat, claude, text, tool_use  # noqa: F401
@@ -43,7 +44,7 @@ def test_expert_finishes_the_reply_and_the_next_message_starts_cheap(client, cla
 def test_chat_model_cannot_draft_even_if_it_tries(client, claude):  # noqa: F811
     fake = claude(("tool_use", tool_use("propose_automation", PROPOSAL)), ("end_turn", text("Hm.")))
     sid = chat(client, "porch light at sunset")
-    assert session.get(sid)["pending_automation"] is None
+    assert session.get(sid, OWNER)["pending_automation"] is None
     assert "hand_off" in fake.requests[1][-1]["content"][0]["content"]
 
 
@@ -72,7 +73,7 @@ def test_thinking_is_replayed_to_the_same_model_only_and_never_saved(client, cla
 
     assert signatures(fake.requests[1]) == [], "the expert must not get the chat model's thinking"
     assert signatures(fake.requests[2]) == ["expert"]
-    assert signatures(session.get(sid)["history"]) == []
+    assert signatures(session.get(sid, OWNER)["history"]) == []
 
 
 def test_live_context_is_sent_once_and_not_saved(client, claude):  # noqa: F811
@@ -81,14 +82,14 @@ def test_live_context_is_sent_once_and_not_saved(client, claude):  # noqa: F811
     chat(client, "hello again", session_id=sid)
     assert str(fake.requests[1]).count("<current_state>") == 1
     assert "<current_state>" in fake.requests[1][-1]["content"][0]["text"]
-    assert "current_state" not in str(session.get(sid)["history"])
+    assert "current_state" not in str(session.get(sid, OWNER)["history"])
     assert fake.kwargs[0]["system"] == fake.kwargs[1]["system"], "a changed prompt would miss the cache"
 
 
 def test_refusal_is_not_an_empty_reply(client, claude):  # noqa: F811
     claude(("refusal",))
     sid = chat(client, "something odd")
-    assert "can't help" in session.visible_messages(session.get(sid))[-1]["content"]
+    assert "can't help" in session.visible_messages(session.get(sid, OWNER))[-1]["content"]
 
 
 def test_usage_is_reported_per_model(client, claude):  # noqa: F811

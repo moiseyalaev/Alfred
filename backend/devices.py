@@ -84,6 +84,8 @@ _STATELESS_DOMAINS = {"scene", "script", "automation", "button", "input_button"}
 
 PENDING_TTL_SECONDS = 120
 
+_ADMINS_ONLY = "this person may not do that, only an admin of this app. Tell them so."
+
 _YES = re.compile(
     r"(yes|yeah|yep|yup|sure|ok|okay|confirm|confirmed|do it|go ahead)"
     r"( (yes|please|sure|confirm|do it|go ahead|thanks|thank you))*"
@@ -128,8 +130,11 @@ TOOL = {
 }
 
 
-async def control(inp: dict, session: dict) -> str:
-    """Handle a control_device tool call: run it, or hold it for the user's confirmation."""
+async def control(inp: dict, session: dict, *, is_admin: bool) -> str:
+    """Handle a control_device tool call: run it, or hold it for the user's confirmation.
+
+    What an admin has to confirm, and turning automations on or off, is refused for others.
+    """
     ids, service, data = inp.get("entity_ids"), inp.get("service"), inp.get("data") or {}
     if not isinstance(ids, list) or not ids or not all(isinstance(i, str) and "." in i for i in ids):
         return "Invalid call: entity_ids must be a non-empty list of entity ids. Nothing was changed."
@@ -146,6 +151,9 @@ async def control(inp: dict, session: dict) -> str:
         return f"Nothing was changed: {domain}.{service} is not allowed. Allowed for {domain}: {allowed}."
     if bad := _TARGET_KEYS & data.keys():
         return f"Nothing was changed: put targets in entity_ids, not in data ({', '.join(sorted(bad))})."
+
+    if domain == "automation" and not is_admin:
+        return f"Nothing was changed: {_ADMINS_ONLY}"
 
     entities = []
     for entity_id in ids:
@@ -170,6 +178,8 @@ async def control(inp: dict, session: dict) -> str:
         "text": _describe(service, entities, data),
     }
     if await _needs_confirmation(domain, service, entities, data):
+        if not is_admin:
+            return f"Nothing was changed: {_ADMINS_ONLY}"
         # One card covers every held call of this turn. The new id retires the older card.
         pending = session.get("pending_action") or {"calls": []}
         session["pending_action"] = {

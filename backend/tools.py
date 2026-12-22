@@ -441,6 +441,9 @@ _CHAT_TOOL_NAMES = {
 }
 CHAT_TOOLS = [t for t in TOOLS if t["name"] in _CHAT_TOOL_NAMES] + [HAND_OFF]
 EXPERT_TOOLS = TOOLS
+# For people who aren't admins. Leave out whatever shows YAML: it can hold alarm codes.
+_MEMBER_TOOL_NAMES = {"control_device", "get_entity_details", "find_entities", "get_history", "get_activity"}
+MEMBER_TOOLS = [t for t in TOOLS if t["name"] in _MEMBER_TOOL_NAMES]
 
 MAX_FOUND = 40  # keeps one lookup cheap in a home with hundreds of sensors
 
@@ -448,7 +451,7 @@ MAX_FOUND = 40  # keeps one lookup cheap in a home with hundreds of sensors
 DRAFT_TOOLS = {"propose_automation", "propose_script", "choose_solution"}
 
 
-async def dispatch(block, session: dict, confirmed: bool) -> str:
+async def dispatch(block, session: dict, confirmed: bool, *, is_admin: bool) -> str:
     name = block.name
     inp = block.input
 
@@ -467,7 +470,7 @@ async def dispatch(block, session: dict, confirmed: bool) -> str:
         return json.dumps(_find_entities(entities, inp.get("query") or ""))
 
     if name == "control_device":
-        return await devices.control(inp, session)
+        return await devices.control(inp, session, is_admin=is_admin)
 
     if name in ("propose_automation", "propose_script"):
         return await _propose(name.removeprefix("propose_"), inp, session)

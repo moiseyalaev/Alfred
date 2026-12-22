@@ -39,6 +39,7 @@ func main() {
 	mux.HandleFunc("/health", h.Health)
 	mux.HandleFunc("/version", h.Version)
 	mux.HandleFunc("/home", h.Home)
+	mux.HandleFunc("/users", h.Users)
 	mux.HandleFunc("/entities", h.Entities)
 	mux.HandleFunc("/entities/", h.EntityByID)
 	mux.HandleFunc("/resolve/", h.Resolve)

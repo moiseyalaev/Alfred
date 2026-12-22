@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
+from backend.tests.conftest import OWNER
 from backend import session as session_store
 from backend import tools
 from backend.diagnose import build_report, find_references, summarize_activity, summarize_trace
@@ -107,7 +108,7 @@ async def test_diagnose_still_reports_when_traces_are_unreadable():
     with patch.object(tools.bridge, "get_automation_config", new=AsyncMock(return_value=CONFIG)), \
          patch.object(tools.bridge, "get_entities", new=AsyncMock(return_value=([], True))), \
          patch.object(tools.bridge, "get_traces", new=AsyncMock(side_effect=Exception("unauthorized"))):
-        report = json.loads(await tools.dispatch(block("diagnose", {"kind": "automation", "id": "1001"}), {}, False))
+        report = json.loads(await tools.dispatch(block("diagnose", {"kind": "automation", "id": "1001"}), {}, False, is_admin=True))
     assert report["config"]["alias"] == "Lights off"
     assert "Could not read traces" in report["runs"]
 
@@ -121,7 +122,7 @@ def solution(**overrides):
 async def propose(session, *solutions, config=AsyncMock(return_value=CONFIG)):
     with patch.object(tools.bridge, "get_automation_config", new=config):
         return await tools.dispatch(
-            block("propose_solutions", {"problem": "P", "solutions": list(solutions)}), session, False)
+            block("propose_solutions", {"problem": "P", "solutions": list(solutions)}), session, False, is_admin=True)
 
 
 async def test_solutions_are_shown_without_staging_a_draft():
@@ -152,11 +153,11 @@ async def test_solution_for_an_unknown_entry_is_not_shown():
 async def test_chosen_solution_still_needs_confirmation():
     session = {"pending_automation": None}
     await propose(session, solution(), solution(yaml="alias: Second\n"))
-    await tools.dispatch(block("choose_solution", {"number": 2}), session, False)
+    await tools.dispatch(block("choose_solution", {"number": 2}), session, False, is_admin=True)
     assert session["pending_automation"]["yaml"] == "alias: Second\n"
     assert session["pending_automation"]["id"] == "1001"
     with patch.object(tools.bridge, "write_automation", new=AsyncMock()) as write:
-        result = await tools.dispatch(block("create_automation", {"automation_id": "1001"}), session, False)
+        result = await tools.dispatch(block("create_automation", {"automation_id": "1001"}), session, False, is_admin=True)
     write.assert_not_awaited()
     assert "not confirmed" in result
 
@@ -165,17 +166,17 @@ async def test_choosing_a_manual_or_missing_solution_leaves_the_draft_alone():
     session = {"pending_automation": None}
     await propose(session, solution(), solution(yaml=None))
     for number in (0, 2, 3):
-        await tools.dispatch(block("choose_solution", {"number": number}), session, False)
+        await tools.dispatch(block("choose_solution", {"number": number}), session, False, is_admin=True)
     assert session["pending_automation"] is None
 
 
 def test_choose_endpoint_opens_the_draft_and_rejects_old_cards(client):
-    sid, session = session_store.get_or_create(None)
+    sid, session = session_store.get_or_create(None, OWNER)
     session["solutions"] = {"id": "new", "problem": "P", "solutions": [solution(), solution()]}
     body = {"session_id": sid, "solutions_id": "new", "number": 1}
     assert client.post("/api/solutions/choose", json=body).json()["automation"]["id"] == "1001"
     session_store.sessions.clear()  # as after a restart
-    assert session_store.get(sid)["pending_automation"]["yaml"] == "alias: Fixed\n"
+    assert session_store.get(sid, OWNER)["pending_automation"]["yaml"] == "alias: Fixed\n"
     session_store.sessions[sid] = session
     assert client.post("/api/solutions/choose", json={**body, "number": 9}).status_code == 400
     assert client.post("/api/solutions/choose", json={**body, "solutions_id": "old"}).status_code == 409

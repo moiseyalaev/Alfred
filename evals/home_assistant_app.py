@@ -31,7 +31,6 @@ from evals.sandbox import ROOT, Sandbox, _free_port, wait_until
 INGRESS_PATH = "/api/hassio_ingress/made-up-ingress-token"
 LOGIN = "made-up-ingress-session"  # Home Assistant's page gets one of these for a signed-in admin
 # Who is signed in. Like the real one, the stand-in drops such headers when the browser sends them
-USER = {"id": "made-up-user-id", "name": "sandbox", "display-name": "Sandbox"}
 APP_TOKEN = "made-up-supervisor-token"
 # Linux answers on all of 127.0.0.0/8, so the stand-in can have an address of its own
 SUPERVISOR = "127.0.0.2"
@@ -49,6 +48,7 @@ class HomeAssistantApp:
     def __init__(self, sandbox: Sandbox, env: dict[str, str], port: int | None = None):
         self._sandbox = sandbox
         self._env = env
+        self.user = {"id": sandbox.ha_user_id, "name": "sandbox", "display-name": "Sandbox"}
         self._token = sandbox.ha.headers["Authorization"].removeprefix("Bearer ")
         self.port = port or _free_port()  # Home Assistant's address, for the browser
         self.app_port, self.bridge_port = _free_port(), _free_port()
@@ -96,7 +96,7 @@ class HomeAssistantApp:
 
     def _is_ready(self) -> bool:
         try:
-            return httpx.get(f"{self.url}/api/status", cookies=self.cookies).json()["registry_available"]
+            return httpx.get(f"{self.url}/api/status", cookies=self.cookies).json().get("registry_available")
         except (httpx.HTTPError, ValueError):
             return False
 
@@ -117,7 +117,7 @@ class HomeAssistantApp:
                 return PlainTextResponse("401: Unauthorized", status_code=401)
             headers = [(k, v) for k, v in request.headers.items()
                        if k not in _HOP_BY_HOP and not k.startswith("x-remote-user-")]
-            headers += [(f"x-remote-user-{k}", v) for k, v in USER.items()]
+            headers += [(f"x-remote-user-{k}", v) for k, v in self.user.items()]
             headers += [("x-ingress-path", INGRESS_PATH), ("x-forwarded-for", request.client.host)]
             upstream = await app.send(app.build_request(
                 request.method, "/" + request.path_params["path"], params=request.query_params,

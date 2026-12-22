@@ -61,7 +61,9 @@ Browser (React/Vite :5173 dev / :8000 prod)
   ▼
 FastAPI backend (:8000)          Python, .venv/
   ├── access.py                  who may talk to the app: host and origin checks, CSP
-  ├── session.py                 {history, pending_automation} per session, saved in SQLite
+  ├── auth.py                    who is signed in and what they may do; login, profile and people routes
+  ├── users.py                   accounts, profiles and logins, in the sessions database
+  ├── session.py                 {history, pending_automation, user_id} per session, saved in SQLite
   ├── versions.py                version history in SQLite; every HA write goes through deploy()
   ├── claude_client.py           Anthropic SDK agentic loop — streams text, dispatches tools
   ├── context_builder.py         one stable system prompt per model, plus the live context of each message
@@ -86,7 +88,7 @@ Home Assistant (:8123)
 
 **Chat request:** Browser `POST /api/chat` → backend syncs `edited_yaml` into session → builds the system prompts and the live context (device states, pending automation YAML) → streams Claude response as SSE → tool calls dispatched inline → `propose_automation` tool stores automation in `session["pending_automation"]` and emits `data: {"automation": ...}` SSE event.
 
-**Model routing:** `claude_client.py::stream_chat` starts every message with the `CHAT` role (cheap). Calling `hand_off` switches the rest of that reply to the `EXPERT` role; the next message starts with `CHAT` again. The split is enforced by tools, not the prompt: `_CHAT_TOOL_NAMES` in `tools.py` lists what the chat model gets, so a new tool is expert-only until it is added there.
+**Model routing:** `claude_client.py::stream_chat` starts every message with the `CHAT` role (cheap). Calling `hand_off` switches the rest of that reply to the `EXPERT` role; the next message starts with `CHAT` again. The split is enforced by tools, not the prompt: `_CHAT_TOOL_NAMES` in `tools.py` lists what the chat model gets, so a new tool is expert-only until it is added there. People who aren't admins get a third list, `_MEMBER_TOOL_NAMES`.
 
 **Prompt caching:** `build_chat_prompt` and `build_expert_prompt` must return the same text for every message. Anything that changes (states, the draft, the time) belongs in `build_turn_context`, which goes into the newest user message and is never saved. Thinking blocks are replayed only within one reply and to the same model.
 
@@ -94,7 +96,9 @@ Home Assistant (:8123)
 
 **Bridge access:** the bridge skips every confirm step, so it listens on loopback and requires a key derived from `HA_TOKEN` on everything but `/health`. `api/auth.go` and `bridge_client.bridge_key` must stay in step.
 
-**Access:** there is no login, so `APP_HOST` defaults to loopback and `backend/access.py` refuses unknown hosts, other sites' origins and Tailscale Funnel, and sets the CSP. A page resource from a new host needs a CSP change there. Confirm covers only the draft that was pending when the request started (`approved` in `stream_chat`).
+**Access:** `APP_HOST` defaults to loopback, and `backend/access.py` runs first and refuses unknown hosts, other sites' origins and Tailscale Funnel, and sets the CSP. A page resource from a new host needs a CSP change there. Confirm covers only the draft that was pending when the request started (`approved` in `stream_chat`).
+
+**Login and roles:** `backend/auth.py` refuses every `/api/` request without a login, and everything outside `_FOR_MEMBERS` to people who aren't admins, so a new route is admin-only by default. `test_auth.py` walks all routes; update its lists on purpose. Members get the `MEMBER` role in `claude_client.py`, with only `_MEMBER_TOOL_NAMES` and no `hand_off`; `devices.control` refuses them whatever an admin would have to confirm. A session belongs to one person: always pass `user_id` to `session.get`. With `TRUSTED_PEER` set, passwords are off, the person comes from `X-Remote-User-Id`, and only Home Assistant says who is an administrator (bridge `GET /users`), never our database. A matching name only suggests a Home Assistant link. What the app learns about a person later belongs to their `users` row, and reaches the model through `_user_section` in `context_builder.py`, never through the cached system prompt.
 
 **On Home Assistant:** `homeassistant-app/` packages everything as one image for Home Assistant OS. `start.py` turns the app's options into environment variables and runs the bridge and the backend. The page is served under a path, so the frontend's URLs never start with a slash (`fetch('api/…')`; ESLint checks). `TRUSTED_PEER` replaces the checks in `access.py`: only the Supervisor's address gets in, because Home Assistant does the login. The Supervisor says who that is in `X-Remote-User-Id`, `-Name` and `-Display-Name`; believe these only while `TRUSTED_PEER` is set, because anyone can send them otherwise. `config.yaml` must not gain ports or permissions; a test lists what it has. Bump its `version` to release.
 
@@ -144,7 +148,7 @@ At phone width (`PHONE_QUERY` in `hooks/useMediaQuery.js`) the split becomes Cha
 
 Sessions are dicts in `backend/session.py`, cached in memory and written through to SQLite. Callers mutate the dict in place, so call `save(session_id)` after every change. `confirmed` is per request and must never be stored. The browser keeps the session id in `localStorage` and restores the chat with `GET /api/session/{id}`. The structure is:
 ```python
-{"history": [...], "pending_automation": {"id", "name", "description", "yaml"} | None,
+{"history": [...], "pending_automation": {"id", "name", "description", "yaml"} | None, "user_id": "...",
  "solutions": {"id", "problem", "solutions": [...]}}  # only after propose_solutions
 ```
 

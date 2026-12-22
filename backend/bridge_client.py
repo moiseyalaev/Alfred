@@ -51,6 +51,13 @@ async def get_home() -> dict:
     return r.json()
 
 
+async def get_ha_users() -> list[dict]:
+    """The people with a Home Assistant login: {id, name, username, is_active, is_admin}."""
+    r = await get_client().get(f"{settings.bridge_url}/users", timeout=10)
+    r.raise_for_status()
+    return r.json()
+
+
 async def get_entities(domains: Optional[str] = None) -> tuple[list[dict], bool]:
     params = {"domains": domains} if domains else {}
     r = await get_client().get(f"{settings.bridge_url}/entities", params=params)

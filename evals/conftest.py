@@ -87,8 +87,9 @@ class Home:
 class Chat:
     """Talks to the app the way the browser does."""
 
-    def __init__(self, sandbox: Sandbox):
+    def __init__(self, sandbox: Sandbox, app: httpx.Client | None = None):
         self._sandbox = sandbox
+        self._app = app or sandbox.app  # signed in as an admin, unless given someone else
         self.session_id: str | None = None
         self.draft: dict | None = None
         self.solutions: dict | None = None
@@ -100,7 +101,7 @@ class Chat:
         self.waiting_for = None
         reply, finished = "", False
         body = {"message": message, "session_id": self.session_id, "confirmed": confirmed}
-        with httpx.stream("POST", f"{self._sandbox.app_url}/api/chat", json=body, timeout=180) as response:
+        with self._app.stream("POST", "/api/chat", json=body, timeout=180) as response:
             response.raise_for_status()
             for line in response.iter_lines():
                 if not line.startswith("data: "):
@@ -118,7 +119,7 @@ class Chat:
 
     def validate(self, config: dict) -> dict:
         """What the YAML panel shows for this config."""
-        r = httpx.post(f"{self._sandbox.app_url}/api/validate", json={"yaml": json.dumps(config)}, timeout=30)
+        r = self._app.post("/api/validate", json={"yaml": json.dumps(config)}, timeout=30)
         return r.json()
 
     def confirm(self) -> str:
@@ -128,7 +129,7 @@ class Chat:
 
     def pick_solution(self, number: int) -> None:
         """Press the button on a solution card, which opens it as a draft."""
-        r = httpx.post(f"{self._sandbox.app_url}/api/solutions/choose", timeout=30, json={
+        r = self._app.post("/api/solutions/choose", timeout=30, json={
             "session_id": self.session_id, "solutions_id": self.solutions["id"], "number": number,
         })
         assert r.status_code == 200, r.text

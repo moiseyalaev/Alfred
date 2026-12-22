@@ -3,6 +3,8 @@
 Callers mutate the session dict in place, so they must call save() after each
 change. Only the history and the pending draft are stored. Confirmation belongs
 to a single request and is never saved, so a restored draft still needs it.
+
+A session belongs to one person. Someone else's id is treated like one that doesn't exist.
 """
 from __future__ import annotations
 
@@ -31,7 +33,7 @@ def open_db() -> Iterator[sqlite3.Connection]:
         with conn:  # commit on success, roll back on error
             conn.execute(
                 "CREATE TABLE IF NOT EXISTS sessions ("
-                "id TEXT PRIMARY KEY, history TEXT NOT NULL, pending_automation TEXT NOT NULL)"
+                "id TEXT PRIMARY KEY, history TEXT NOT NULL, pending_automation TEXT NOT NULL, user_id TEXT)"
             )
             yield conn
     finally:
@@ -40,32 +42,35 @@ def open_db() -> Iterator[sqlite3.Connection]:
 
 def init() -> None:
     """Create the database, so a bad path fails at startup rather than mid-chat."""
-    with open_db():
-        pass
+    with open_db() as conn:
+        if "user_id" not in {column[1] for column in conn.execute("PRAGMA table_info(sessions)")}:
+            conn.execute("ALTER TABLE sessions ADD COLUMN user_id TEXT")  # made before there were accounts
     Path(settings.session_db_path).chmod(0o600)  # chats say who is home and when
 
 
-def get(session_id: str) -> Optional[dict]:
-    """Return a session from memory or, after a restart, from the database."""
+def get(session_id: str, user_id: str) -> Optional[dict]:
+    """Return this person's session from memory or, after a restart, from the database."""
     if session_id not in sessions:
         with open_db() as conn:
             row = conn.execute(
-                "SELECT history, pending_automation FROM sessions WHERE id = ?", (session_id,)
+                "SELECT history, pending_automation, user_id FROM sessions WHERE id = ?", (session_id,)
             ).fetchone()
         if row is None:
             return None
         sessions[session_id] = {
             "history": json.loads(row[0]),
             "pending_automation": json.loads(row[1]),
+            "user_id": row[2],
         }
-    return sessions[session_id]
+    session = sessions[session_id]
+    return session if session["user_id"] == user_id else None
 
 
-def get_or_create(session_id: Optional[str]) -> Tuple[str, dict]:
-    session = get(session_id) if session_id else None
+def get_or_create(session_id: Optional[str], user_id: str) -> Tuple[str, dict]:
+    session = get(session_id, user_id) if session_id else None
     if session is None:
         session_id = str(uuid.uuid4())
-        session = sessions[session_id] = {"history": [], "pending_automation": None}
+        session = sessions[session_id] = {"history": [], "pending_automation": None, "user_id": user_id}
     return session_id, session
 
 
@@ -81,18 +86,31 @@ def save(session_id: str) -> None:
     try:
         with open_db() as conn:
             conn.execute(
-                "INSERT OR REPLACE INTO sessions (id, history, pending_automation) VALUES (?, ?, ?)",
-                (session_id, json.dumps(session["history"]), json.dumps(session["pending_automation"])),
+                "INSERT OR REPLACE INTO sessions (id, history, pending_automation, user_id) VALUES (?, ?, ?, ?)",
+                (session_id, json.dumps(session["history"]), json.dumps(session["pending_automation"]), session["user_id"]),
             )
     except (sqlite3.Error, OSError):
         # The live session still works; losing the chat over a full disk would be worse.
         log.exception("could not save session %s", session_id)
 
 
-def clear(session_id: str) -> None:
+def clear(session_id: str, user_id: str) -> None:
+    if get(session_id, user_id) is None:
+        return
     sessions.pop(session_id, None)
     with open_db() as conn:
         conn.execute("DELETE FROM sessions WHERE id = ?", (session_id,))
+
+
+def clear_all_of(conn: sqlite3.Connection, user_id: str) -> None:
+    for session_id in [i for i, s in sessions.items() if s["user_id"] == user_id]:
+        del sessions[session_id]
+    conn.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))
+
+
+def give_unowned_to(conn: sqlite3.Connection, user_id: str) -> None:
+    """Chats from before there were accounts belong to whoever creates the first one."""
+    conn.execute("UPDATE sessions SET user_id = ? WHERE user_id IS NULL", (user_id,))
 
 
 def visible_messages(session: dict) -> list[dict]:

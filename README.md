@@ -124,11 +124,34 @@ just install   # Go modules, Python virtualenv, npm packages
 just run       # builds everything and serves the app at http://localhost:8000
 ```
 
+The first time you open the app, it asks you to [create an account](#people-and-profiles).
+
 For development with hot reload (frontend on `:5173`, backend on `:8000`, bridge on `:8080`):
 
 ```bash
 just dev
 ```
+
+## People and profiles
+
+Everyone signs in with their own username and password, and a device stays signed in until it goes unused for 90 days. Creating the first account needs a code that the app prints where it runs (the terminal, or `docker compose logs automation-builder`), so nobody else on your network can claim the app before you. Chats from before there were accounts go to that first account.
+
+The person button in the header opens your profile. What you write there about yourself, such as which room is yours, is given to Claude with each of your messages. Admins also add and remove people there. There are two roles:
+
+| | Admin | Member |
+|---|---|---|
+| Control ordinary devices, ask about the home | yes | yes |
+| Locks, alarms, garage doors and the like | after confirming | no |
+| Automations and scripts: see, build, fix, restore | yes | no |
+| See spending, manage people | yes | no |
+
+Members only ever use the inexpensive model. Each person sees only their own chats.
+
+An admin can link an account to a Home Assistant user, so that "when I get home" means the right person. If the names match, the app suggests the link, but never makes it by itself: anyone can pick a name.
+
+If you forget your password, another admin can set a new one. If there is none, run `just reset-password <username>` on the computer that runs the app, or with Docker `docker compose exec automation-builder python -m backend.users reset-password <username>`.
+
+On Home Assistant (next section) there are no separate accounts: Home Assistant's own login applies, and only its administrators can use the app.
 
 ## Run it on Home Assistant
 
@@ -150,7 +173,7 @@ The app is then at http://localhost:8000. In `.env`, set `HA_URL` to Home Assist
 
 ## Open it from your phone
 
-The app has no login, so only the computer running it can open it. There are two ways to let a phone in. Both work with `docker compose up --build` and `just run`.
+Only the computer running the app can open it. There are two ways to let a phone in. Both work with `docker compose up --build` and `just run`.
 
 ### With Tailscale (recommended)
 
@@ -160,11 +183,11 @@ The app has no login, so only the computer running it can open it. There are two
 2. On the computer, run `tailscale serve --bg 8000`.
 3. On the phone, open the `https://….ts.net` address it prints.
 
-Everyone in your Tailscale network can then use the app. Don't use Tailscale Funnel, which would put it on the public internet; the app refuses requests that arrive that way.
+Everyone in your Tailscale network can then open the app and sign in with their account. Don't use Tailscale Funnel, which would put it on the public internet; the app refuses requests that arrive that way.
 
 ### Over your Wi-Fi
 
-This lets in **every** device on your network, including guests' phones and smart devices: they could control your home, deploy automations and spend your API credit.
+Every device on your network can then reach the sign-in page. There is no HTTPS, so someone on the same network could read what you send, including your password. Prefer Tailscale.
 
 Set `APP_HOST=0.0.0.0` in `.env` and restart the app. Then:
 
@@ -283,7 +306,7 @@ plan.md       original architecture plan
 
 ## Limitations
 
-- Built for personal use on a home network. There is no login on the app itself: whoever can reach it can use it, so do not expose it to the internet.
+- Built for personal use on a home network. It has a login, but it was not made to face the internet, so do not expose it.
 - The browser remembers one conversation at a time. Starting a new one, or picking an entry to edit with `/`, deletes the previous one.
 - Chats are stored unencrypted in the SQLite file, including device names and states the agent looked up. Only your user account on the computer can read the file.
 - Version history starts when the app first connects. If an entry is edited twice in Home Assistant between two checks, only the later edit is saved.

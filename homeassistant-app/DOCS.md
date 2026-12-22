@@ -24,7 +24,7 @@ The microphone button uses the browser's own speech recognition. It needs HTTPS,
 
 ## Move from another computer
 
-This brings over version history and spending. The open chat stays behind, because each browser remembers it by address.
+This brings over version history and spending. Accounts, profiles and chats stay behind: here, Home Assistant decides who gets in, and everyone starts with a new profile.
 
 1. Start the app here once, then stop it.
 2. Stop the app on the other computer, so the files are complete.
@@ -46,6 +46,7 @@ Local speech recognition is not included, because it needs about 2 GB of memory.
 | Way in | Who can use it | What stops everyone else |
 |---|---|---|
 | Sidebar | Home Assistant administrators | Home Assistant's login. The app gets the request only from the Supervisor's own address and refuses every other one, whatever its headers say. |
+| The app's own accounts | Nobody | Passwords are off here. The app takes your identity from the Supervisor and asks Home Assistant whether you are an administrator. |
 | Home network, internet | Nobody | The app opens no port. |
 | Other apps on the device | Nobody | They share an internal network with this app, but have a different address, so they are refused. |
 | The part that talks to Home Assistant without asking you to confirm | Only the app itself | It listens inside the app's own container and needs a key. |

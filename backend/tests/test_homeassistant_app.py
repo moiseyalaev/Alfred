@@ -60,6 +60,17 @@ def test_import_takes_over_a_database_and_keeps_the_old_one(start):
     assert not list(start.INBOX.iterdir())  # or the next start would import it again
 
 
+def test_import_brings_in_spending_but_no_accounts_or_chats(start):
+    with sqlite3.connect(start.INBOX / "sessions.db") as db:
+        for table in ("users", "logins", "sessions", "usage"):
+            db.execute(f"CREATE TABLE {table} (v)")
+    db.close()
+    start.import_databases()
+    db = sqlite3.connect(start.DATA / "sessions.db")
+    assert db.execute("SELECT name FROM sqlite_master").fetchall() == [("usage",)]
+    db.close()
+
+
 def test_import_leaves_a_damaged_copy_alone(start):
     _database(start.DATA / "sessions.db", "old")
     (start.INBOX / "sessions.db").write_bytes(b"not a database, not a database")

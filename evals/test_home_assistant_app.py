@@ -65,6 +65,17 @@ def test_writes_an_automation_with_the_token_it_is_given(app, home, claude):
     assert [c["alias"] for c in home.rewritten().values()] == ["Porch light at sunset"]
 
 
+def test_home_assistant_says_who_is_using_it(app, claude):
+    status = httpx.get(f"{app.url}/api/auth/status", cookies=app.cookies).json()
+    assert status["home_assistant_login"] and status["user"]["name"] == "Sandbox"
+
+    signed_in, app.user = app.user, {"id": "someone-else", "name": "sandbox"}
+    try:
+        assert httpx.get(f"{app.url}/api/usage", cookies=app.cookies).status_code == 403
+    finally:
+        app.user = signed_in
+
+
 def test_nobody_else_gets_in(app, home):
     unlock = {"message": "unlock the front door"}
     forged = {"X-Forwarded-For": "127.0.0.2", "X-Ingress-Path": "/x", "X-Remote-User-Name": "admin"}

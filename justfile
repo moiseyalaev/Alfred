@@ -87,6 +87,10 @@ dev: build
 
     wait
 
+# Set a new password for someone who forgot theirs
+reset-password username:
+    @.venv/bin/python -m backend.users reset-password {{username}}
+
 # Start both services (production) — Ctrl+C shuts both down cleanly
 run: build
     #!/usr/bin/env bash

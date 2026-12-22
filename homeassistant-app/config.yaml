@@ -9,7 +9,7 @@ arch:
   - aarch64
 
 # Home Assistant's sidebar is the only way in, and Home Assistant does the login.
-# Don't add `ports`: the app itself has no login.
+# Don't add `ports`: here the app's own login is off, and it believes what the Supervisor says.
 ingress: true
 panel_admin: true # only Home Assistant administrators
 panel_icon: mdi:robot-happy-outline

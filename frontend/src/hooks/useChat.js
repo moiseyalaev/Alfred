@@ -2,13 +2,21 @@ import { useState, useCallback, useEffect, useRef } from 'react'
 import { reach } from './request'
 
 // The backend stores the conversation; the browser only remembers which one it was
-// and whether its draft was dismissed.
-const SESSION_KEY = 'ha-assistant-session'
-const DISMISSED_KEY = 'ha-assistant-draft-dismissed'
+// and whether its draft was dismissed, for each person who uses this browser.
+const OLD_SESSION_KEY = 'ha-assistant-session' // from before there were accounts
 
-export default function useChat() {
+function startingSession(key) {
+  const old = localStorage.getItem(OLD_SESSION_KEY)
+  localStorage.removeItem(OLD_SESSION_KEY)
+  if (old && !localStorage.getItem(key)) localStorage.setItem(key, old)
+  return localStorage.getItem(key)
+}
+
+export default function useChat(userId) {
+  const SESSION_KEY = `ha-assistant-session-${userId}`
+  const DISMISSED_KEY = `ha-assistant-draft-dismissed-${userId}`
   const [messages, setMessages] = useState([])
-  const [isLoading, setIsLoading] = useState(() => !!localStorage.getItem(SESSION_KEY))
+  const [isLoading, setIsLoading] = useState(() => !!startingSession(SESSION_KEY))
   const [isStreaming, setIsStreaming] = useState(false)
   const [pendingAutomation, setPendingAutomation] = useState(null)
   const [isConfirming, setIsConfirming] = useState(false)
@@ -24,14 +32,14 @@ export default function useChat() {
     sessionIdRef.current = id
     if (id) localStorage.setItem(SESSION_KEY, id)
     else localStorage.removeItem(SESSION_KEY)
-  }, [])
+  }, [SESSION_KEY])
 
   const showAutomation = useCallback((automation) => {
     // New proposal from LLM — reset edited YAML to the fresh proposal
     editedYamlRef.current = null
     localStorage.removeItem(DISMISSED_KEY)
     setPendingAutomation(automation)
-  }, [])
+  }, [DISMISSED_KEY])
 
   // Restore the previous conversation after a page reload
   useEffect(() => {
@@ -42,7 +50,7 @@ export default function useChat() {
 
     const restore = async () => {
       try {
-        const resp = await fetch(`api/session/${id}`, { signal: controller.signal })
+        const resp = await reach(`api/session/${id}`, { signal: controller.signal })
         if (sessionIdRef.current !== id) return // reset while loading
         if (resp.status === 404) {
           rememberSession(null)
@@ -63,7 +71,7 @@ export default function useChat() {
     }
     restore()
     return () => controller.abort()
-  }, [rememberSession])
+  }, [rememberSession, DISMISSED_KEY])
 
   const send = useCallback(async (message, confirmed = false, actionDecision = null) => {
     setError(null)
@@ -318,7 +326,7 @@ export default function useChat() {
     setPendingAutomation(null)
     editedYamlRef.current = null
     localStorage.setItem(DISMISSED_KEY, '1')
-  }, [])
+  }, [DISMISSED_KEY])
 
   const reset = useCallback(() => {
     setMessages([])

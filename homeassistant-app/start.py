@@ -64,6 +64,16 @@ def copy_in(source: Path, target: Path) -> None:
             shutil.copyfileobj(incoming, copy)
 
 
+def leave_people_behind(db: sqlite3.Connection) -> None:
+    """Other apps can write to the inbox, and Home Assistant alone decides who gets in here.
+
+    Chats belong to those people, and no browser here knows them, so they go too.
+    """
+    for table in ("logins", "users", "sessions"):
+        db.execute(f"DROP TABLE IF EXISTS {table}")
+    db.commit()
+
+
 def import_databases() -> None:
     """Take over databases the user copied from another computer, keeping the ones they replace."""
     for name in DATABASES:
@@ -75,6 +85,8 @@ def import_databases() -> None:
             db = sqlite3.connect(copy)
             try:
                 healthy = db.execute("PRAGMA quick_check").fetchone() == ("ok",)
+                if healthy and name == "sessions.db":
+                    leave_people_behind(db)
             finally:
                 db.close()
         except (OSError, sqlite3.DatabaseError):

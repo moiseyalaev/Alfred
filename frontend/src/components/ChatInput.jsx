@@ -33,7 +33,8 @@ export default function ChatInput({
   const [pendingItem, setPendingItem] = useState(null)
   const inputRef = useRef(null)
   const wrapperRef = useRef(null)
-  const editable = useEditableList()
+  const canEdit = !!onLoadForEdit // only admins
+  const editable = useEditableList(canEdit)
   const isTouch = useMediaQuery(TOUCH_QUERY)
 
   useEffect(() => {
@@ -56,7 +57,7 @@ export default function ChatInput({
     })
   }
 
-  const showPicker = text.startsWith('/') && !pendingItem
+  const showPicker = canEdit && text.startsWith('/') && !pendingItem
 
   useEffect(() => {
     if (showPicker) editable.refresh()
@@ -147,6 +148,7 @@ export default function ChatInput({
               isListening ? 'Listening...'
               : isDeploying ? 'Deploying to Home Assistant — please wait…'
               : disabled ? 'Waiting for response…'
+              : !canEdit ? 'Control a device or ask about the home…'
               : isTouch ? 'Control a device or describe an automation…'
               : 'Control a device, describe an automation, or type / to edit one…'
             }
@@ -179,6 +181,7 @@ export default function ChatInput({
           {isFinishing ? 'Working out the last words…'
             : isListening ? 'Tap stop when you are done. You can edit before sending.'
             : isDeploying ? 'Writing to Home Assistant and reloading…'
+            : !canEdit ? (isTouch ? '' : 'Press Enter to send · Shift+Enter for new line')
             : isTouch ? 'Type / to edit an existing automation or script'
             : 'Press Enter to send · Shift+Enter for new line · / to edit existing'}
         </p>

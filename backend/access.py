@@ -1,8 +1,8 @@
 """Turns away requests that don't come from the app's own page.
 
-The app has no login: being able to reach it is what counts, so it listens on this
-computer only and Tailscale brings in the phone. A browser on this computer can reach it
-too, though, on behalf of any website it has open. These checks stop that.
+The app listens on this computer only, and Tailscale brings in the phone. A browser on this
+computer can reach it too, though, on behalf of any website it has open. These checks stop
+that. auth.py then checks who is signed in.
 
 On Home Assistant, TRUSTED_PEER takes their place: only Home Assistant's sidebar gets
 through, and Home Assistant does the login and keeps other websites out.

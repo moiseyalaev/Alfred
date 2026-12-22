@@ -7,7 +7,7 @@ import { useState, useCallback, useEffect } from 'react'
  * `items` is a flat array, each item: { id, name, kind, last_modified }
  * — sorted by last_modified desc (most-recently-changed first).
  */
-export default function useEditableList() {
+export default function useEditableList(enabled) {
   const [items, setItems] = useState([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(null)
@@ -33,8 +33,8 @@ export default function useEditableList() {
   }, [])
 
   useEffect(() => {
-    refresh()
-  }, [refresh])
+    if (enabled) refresh()
+  }, [enabled, refresh])
 
   return { items, loading, error, refresh }
 }
