@@ -9,10 +9,10 @@ from contextlib import asynccontextmanager
 import httpx
 import yaml as pyyaml
 from fastapi import FastAPI, Request
-from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
+from .access import AccessMiddleware
 from . import scenes, speech, tools, usage, versions
 from .bridge_client import (
     close_client,
@@ -76,16 +76,10 @@ async def lifespan(app: FastAPI):
     await close_client()
 
 
-app = FastAPI(title="HA Automation Assistant", lifespan=lifespan)
-
-# CORS — allow Vite dev server during development
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["http://localhost:5173"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+app = FastAPI(
+    title="HA Automation Assistant", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None
 )
+app.add_middleware(AccessMiddleware)
 
 
 @app.get("/health")

@@ -1,6 +1,8 @@
 """HTTP client for the Go HA bridge."""
 from __future__ import annotations
 
+import hashlib
+import hmac
 from typing import Optional
 
 import httpx
@@ -13,10 +15,15 @@ from .config import settings
 _client: httpx.AsyncClient | None = None
 
 
+def bridge_key(ha_token: str) -> str:
+    """What the bridge asks for on every request; see ha-bridge/api/auth.go."""
+    return hmac.new(ha_token.encode(), b"ha-bridge", hashlib.sha256).hexdigest()
+
+
 def get_client() -> httpx.AsyncClient:
     global _client
     if _client is None or _client.is_closed:
-        _client = httpx.AsyncClient()
+        _client = httpx.AsyncClient(headers={"Authorization": f"Bearer {bridge_key(settings.ha_token)}"})
     return _client
 
 

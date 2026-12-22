@@ -42,6 +42,7 @@ def init() -> None:
     """Create the database, so a bad path fails at startup rather than mid-chat."""
     with open_db():
         pass
+    Path(settings.session_db_path).chmod(0o600)  # chats say who is home and when
 
 
 def get(session_id: str) -> Optional[dict]:

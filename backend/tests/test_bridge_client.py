@@ -52,3 +52,17 @@ async def test_write_script_posts_yaml_as_config():
         body = route.calls[0].request.content
         assert b'"id":"say_hi"' in body
         assert b'"sequence"' in body
+
+
+def test_bridge_key_matches_the_bridge():
+    # ha-bridge/api/auth_test.go checks the same value
+    assert bridge_client.bridge_key("test-token") == "f9fb0f1b541ce437ece55d2fed393656c20ae0111e475327f2050ae975052471"
+
+
+@pytest.mark.asyncio
+async def test_every_request_carries_the_bridge_key():
+    await bridge_client.close_client()  # drop a client made by another test
+    with respx.mock(base_url=settings.bridge_url) as mock:
+        route = mock.get("/home").mock(return_value=httpx.Response(200, json={}))
+        await bridge_client.get_home()
+    assert route.calls[0].request.headers["Authorization"] == f"Bearer {bridge_client.bridge_key(settings.ha_token)}"

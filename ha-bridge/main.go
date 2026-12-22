@@ -2,6 +2,7 @@ package main
 
 import (
 	"log"
+	"net"
 	"net/http"
 	"os"
 
@@ -12,6 +13,13 @@ import (
 func main() {
 	haURL := os.Getenv("HA_URL")
 	haToken := os.Getenv("HA_TOKEN")
+	if haToken == "" {
+		log.Fatal("HA_TOKEN is not set")
+	}
+	host := os.Getenv("BRIDGE_HOST")
+	if host == "" {
+		host = "127.0.0.1" // only this machine; the Docker image overrides it
+	}
 	port := os.Getenv("BRIDGE_PORT")
 	if port == "" {
 		port = "8080"
@@ -48,6 +56,7 @@ func main() {
 	mux.HandleFunc("/scenes/list", h.ListScenes)
 	mux.HandleFunc("/scenes/", h.SceneByID)
 
-	log.Printf("ha-bridge listening on :%s", port)
-	log.Fatal(http.ListenAndServe(":"+port, mux))
+	addr := net.JoinHostPort(host, port)
+	log.Printf("ha-bridge listening on %s", addr)
+	log.Fatal(http.ListenAndServe(addr, api.RequireKey(api.Key(haToken), mux)))
 }

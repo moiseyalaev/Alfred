@@ -66,6 +66,7 @@ def init() -> None:
     """Create the database, so a bad path fails at startup rather than mid-deploy."""
     with _db():
         pass
+    Path(settings.version_db_path).chmod(0o600)  # automations can hold alarm codes
 
 
 # ── Reading history ──────────────────────────────────────────────────────────

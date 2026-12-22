@@ -58,7 +58,7 @@ A request goes like this:
 
 ## The confirm gate
 
-The model is told not to deploy without confirmation, but the system does not rely on that. `create_automation`, `create_script` and `create_scene` are rejected in `backend/tools.py` unless the request carries `confirmed: true` from the UI, and the ID must match the pending draft. Editing an existing entry also requires the model to name it explicitly and the entry to exist, so a new draft can never overwrite one by accident. A model that tries to skip ahead gets an error back, and your house is unchanged. Confirmation is never saved: a draft restored after a restart still needs you to press Confirm.
+The model is told not to deploy without confirmation, but the system does not rely on that. `create_automation`, `create_script` and `create_scene` are rejected in `backend/tools.py` unless the request carries `confirmed: true` from the UI, and the ID must match the pending draft. Confirm covers only the draft that was open when you pressed it: if the model replaces the draft during that reply, you have to confirm again. Editing an existing entry also requires the model to name it explicitly and the entry to exist, so a new draft can never overwrite one by accident. A model that tries to skip ahead gets an error back, and your house is unchanged. Confirmation is never saved: a draft restored after a restart still needs you to press Confirm.
 
 Direct control ("turn off the desk lamp") acts at once, except where a mistake could open up the house or do harm: locks, alarms, garage doors and gates, valves, sirens, and any scene, group or script that reaches them. Those are held in `backend/devices.py` until you press Confirm or answer with a plain "yes". Then exactly the held action runs, without the model in between. Any other message drops it, and it expires after two minutes. A garage opener that shows up as a plain switch is recognized only by words such as "garage" or "door" in its name.
 
@@ -145,7 +145,23 @@ The app is then at http://localhost:8000. In `.env`, set `HA_URL` to Home Assist
 
 ## Open it from your phone
 
-This works with both `docker compose up --build` and `just run`.
+The app has no login, so only the computer running it can open it. There are two ways to let a phone in. Both work with `docker compose up --build` and `just run`.
+
+### With Tailscale (recommended)
+
+[Tailscale](https://tailscale.com/) connects your own devices privately, at home and away, and gives the app an HTTPS address, which voice input needs.
+
+1. Install Tailscale on the computer and the phone, and sign in to the same account on both.
+2. On the computer, run `tailscale serve --bg 8000`.
+3. On the phone, open the `https://….ts.net` address it prints.
+
+Everyone in your Tailscale network can then use the app. Don't use Tailscale Funnel, which would put it on the public internet; the app refuses requests that arrive that way.
+
+### Over your Wi-Fi
+
+This lets in **every** device on your network, including guests' phones and smart devices: they could control your home, deploy automations and spend your API credit.
+
+Set `APP_HOST=0.0.0.0` in `.env` and restart the app. Then:
 
 1. Connect the phone to the same home network as the computer running the app. Guest networks often block access to other devices.
 2. Find the computer's IP address: `hostname -I` on Linux, `ipconfig getifaddr en0` on macOS (Wi-Fi), or `ipconfig` on Windows.
@@ -156,7 +172,11 @@ If the page doesn't load, allow incoming connections on port 8000 in the compute
 
 On a phone, the draft opens in a **Draft YAML** tab next to **Chat** instead of a split pane.
 
-Anyone on your network can open the app and deploy automations with it, so only run it on a network you trust. Compose publishes the bridge (`:8080`) to the computer itself only, because it can write to Home Assistant without the confirm step. `just run` does not restrict it.
+The bridge (`:8080`) can write to Home Assistant without the confirm step, so it only accepts connections from the computer itself, and only with a key that the backend derives from `HA_TOKEN`.
+
+### Requests from other websites
+
+A website you visit can make your browser send requests to `localhost`. The app refuses requests that come from another site, or that use an address it doesn't know. It knows `localhost`, IP addresses and `*.ts.net`. If you open it under another name, for example behind a reverse proxy, add that name to `APP_ALLOWED_HOSTS` in `.env`.
 
 ### Install it as an app
 
@@ -217,8 +237,11 @@ just evals -k test_control
 | `CHAT_MODEL` | backend | Answers every message first, default `claude-haiku-5-5` |
 | `EXPERT_MODEL` | backend | Builds and debugs, default `claude-opus-5-6` |
 | `HA_URL` | bridge | For example `http://homeassistant.local:8123` |
-| `HA_TOKEN` | bridge | Long-lived Home Assistant access token |
+| `HA_TOKEN` | bridge, backend | Long-lived Home Assistant access token. The backend only derives the bridge's key from it |
+| `BRIDGE_HOST` | bridge | Address the bridge listens on, default `127.0.0.1`; the Docker image sets `0.0.0.0` inside its container |
 | `BRIDGE_URL` | backend | Bridge address, default `http://localhost:8080`; set by Compose when using Docker |
+| `APP_HOST` | `just`, Docker Compose | Address the app listens on, default `127.0.0.1` (this computer only); `0.0.0.0` lets in your whole network |
+| `APP_ALLOWED_HOSTS` | backend | Extra names the app is opened under, comma-separated |
 | `SESSION_DB_PATH` | backend | SQLite file for saved chats, default `data/sessions.db` |
 | `VERSION_DB_PATH` | backend | SQLite file for version history, default `data/versions.db` |
 | `SIMULATOR_PYTHON` | backend | Python of the simulator's environment, default `.venv-sim/bin/python` |
@@ -254,9 +277,9 @@ plan.md       original architecture plan
 
 ## Limitations
 
-- Built for personal use on a home network. There is no authentication on the app itself, so do not expose it to the internet.
+- Built for personal use on a home network. There is no login on the app itself: whoever can reach it can use it, so do not expose it to the internet.
 - The browser remembers one conversation at a time. Starting a new one, or picking an entry to edit with `/`, deletes the previous one.
-- Chats are stored unencrypted in the SQLite file, including device names and states the agent looked up.
+- Chats are stored unencrypted in the SQLite file, including device names and states the agent looked up. Only your user account on the computer can read the file.
 - Version history starts when the app first connects. If an entry is edited twice in Home Assistant between two checks, only the later edit is saved.
 - Version history covers what Home Assistant lets the app read and write: automations and scenes with an `id`, and scripts, stored in its own files. It does not cover scenes from a device's own app (such as Hue), helpers, dashboards or devices.
 - Voice input needs HTTPS or `localhost`; see [Voice input on a phone](#voice-input-on-a-phone).

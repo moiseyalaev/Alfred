@@ -7,6 +7,8 @@ so it can't reach your real home.
 from __future__ import annotations
 
 import argparse
+import hashlib
+import hmac
 import json
 import os
 import shutil
@@ -146,6 +148,10 @@ class Sandbox:
         self._assign_areas(token)
         self.reset()
 
+        # The same key as backend/bridge_client.py, which can't be imported without the app's settings
+        key = hmac.new(token.encode(), b"ha-bridge", hashlib.sha256).hexdigest()
+        self.bridge = httpx.Client(
+            base_url=self.bridge_url, headers={"Authorization": f"Bearer {key}"}, timeout=10)
         self._spawn("bridge", [str(ROOT / "ha-bridge/bin/ha-bridge")], {
             "HA_URL": self.ha_url, "HA_TOKEN": token, "BRIDGE_PORT": self.bridge_url.rsplit(":", 1)[1],
         })
@@ -154,6 +160,7 @@ class Sandbox:
             sys.executable, "-m", "uvicorn", "backend.main:app", "--port", self.app_url.rsplit(":", 1)[1],
         ], {
             "BRIDGE_URL": self.bridge_url,
+            "HA_TOKEN": token,
             "SESSION_DB_PATH": str(self.dir / "sessions.db"),
             "VERSION_DB_PATH": str(self.dir / "versions.db"),
             "VERSION_SYNC_SECONDS": "0",
@@ -250,7 +257,7 @@ class Sandbox:
     def wait_for_bridge(self) -> None:
         """Wait until the bridge has caught up, so the model isn't told about old states."""
         def caught_up():
-            entities = httpx.get(f"{self.bridge_url}/entities", timeout=10).json()["entities"]
+            entities = self.bridge.get("/entities").json()["entities"]
             return {e["entity_id"]: e["state"] for e in entities}.items() >= {
                 k: v for k, v in self.states().items() if k in DEVICES or k in SENSORS
             }.items()

@@ -213,7 +213,8 @@ func (c *Client) writeConfig(kind, id string, config map[string]interface{}) err
 	if err != nil {
 		return fmt.Errorf("failed to encode %s config: %w", kind, err)
 	}
-	log.Printf("write %s: id=%q payload=%s", kind, id, body)
+	// Not the payload: it can hold alarm codes.
+	log.Printf("write %s: id=%q", kind, id)
 
 	status, respBody, err := c.post(configPath(kind, id), bytes.NewReader(body))
 	if err != nil {
