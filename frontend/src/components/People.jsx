@@ -39,8 +39,8 @@ export default function People({ me, Form }) {
       <section className={styles.section}>
         <h3 className={styles.heading}>People</h3>
         <p className={styles.note}>
-          Members control ordinary devices and ask questions. Only admins open locks, garage doors
-          and the like, work on automations, see spending and manage people.
+          Members control ordinary devices and ask questions. Only admins use the devices listed under
+          “Admin-only devices”, work on automations, see spending and manage people.
         </p>
         {error && <p className={styles.error} role="alert">{error}</p>}
         {people?.users.map(user => (

@@ -245,6 +245,18 @@ class Sandbox:
         attributes = self.state(entity_id)["attributes"]
         self.ha.post(f"/api/states/{entity_id}", json={"state": value, "attributes": attributes}).raise_for_status()
 
+    def rename(self, entity_id: str, new_id: str) -> None:
+        """Give an entity another id, and wait until the bridge knows."""
+        token = self.ha.headers["Authorization"].removeprefix("Bearer ")
+        self._websocket(token, [
+            {"type": "config/entity_registry/update", "entity_id": entity_id, "new_entity_id": new_id}])
+
+        def known():
+            r = self.bridge.get(f"/entities/{new_id}")
+            return r.status_code == 200 and r.json().get("registry_id")
+
+        wait_until(known, 10, f"{new_id} to reach the bridge")
+
     def automations(self) -> dict[str, dict]:
         """Every automation's full config, by id."""
         ids = [e["attributes"]["id"] for e in self.ha.get("/api/states").json()

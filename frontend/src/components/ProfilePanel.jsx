@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { LogOut, X } from 'lucide-react'
 import { sendJson } from '../hooks/request'
+import AdminOnly from './AdminOnly'
 import People from './People'
 import styles from './ProfilePanel.module.css'
 
@@ -92,7 +93,7 @@ export default function ProfilePanel({ user, onUserChange, onSignOut, onClose })
           </Form>
         )}
 
-        {onSignOut && user.role === 'admin' && <People me={user} Form={Form} />}
+        {onSignOut && user.role === 'admin' && <><People me={user} Form={Form} /><AdminOnly /></>}
         {!onSignOut && <p className={styles.note}>You are signed in through Home Assistant, which also decides who can open this app.</p>}
       </div>
     </div>

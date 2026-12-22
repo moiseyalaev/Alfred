@@ -75,3 +75,7 @@ class UpdateUserRequest(BaseModel):
     role: Literal["admin", "member"] = "member"
     password: str = Field("", max_length=1000)
     ha_user_id: Optional[str] = None
+
+
+class AdminOnlyRequest(BaseModel):
+    admin_only: bool

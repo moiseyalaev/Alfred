@@ -138,3 +138,25 @@
   background: var(--accent-glow);
   border-radius: var(--radius-sm);
 }
+
+.device {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.device input {
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+}
+
+.deviceName {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}

@@ -15,6 +15,7 @@ from typing import Any, Optional
 
 import httpx
 
+from . import admin_only
 from . import bridge_client as bridge
 
 log = logging.getLogger(__name__)
@@ -150,7 +151,8 @@ TOOL = {
 async def control(inp: dict, session: dict, *, is_admin: bool) -> str:
     """Handle a control_device tool call: run it, or hold it for the user's confirmation.
 
-    What an admin has to confirm, and turning automations on or off, is refused for others.
+    What an admin has to confirm, turning automations on or off, and whatever `admin_only`
+    lists is refused for others.
     """
     ids, service, data = inp.get("entity_ids"), inp.get("service"), inp.get("data") or {}
     if not isinstance(ids, list) or not ids or not all(isinstance(i, str) and "." in i for i in ids):
@@ -194,6 +196,8 @@ async def control(inp: dict, session: dict, *, is_admin: bool) -> str:
         "data": data,
         "text": _describe(service, entities, data),
     }
+    if not is_admin and await _is_refused(domain, ids, data):
+        return f"Nothing was changed: {_ADMINS_ONLY}"
     if await _needs_confirmation(domain, service, entities, data):
         if not is_admin:
             return f"Nothing was changed: {_ADMINS_ONLY}"
@@ -332,6 +336,18 @@ def _describe(service: str, entities: list[dict], data: dict) -> str:
     return f"{text} ({', '.join(options)})" if options else text
 
 
+async def _is_refused(domain: str, entity_ids: list[str], data: dict) -> bool:
+    """Whether the call reaches something only admins may use, or can't be judged."""
+    try:
+        home = {e["entity_id"]: e for e in (await bridge.get_entities())[0]}
+        steps = [
+            (await bridge.get_script_config(i.split(".", 1)[1]))["sequence"] for i in entity_ids
+        ] if domain == "script" else None
+    except (KeyError, httpx.HTTPError):
+        return True
+    return admin_only.is_refused(entity_ids, data, home, steps)
+
+
 async def _needs_confirmation(domain: str, service: str, entities: list[dict], data: dict) -> bool:
     if domain in ("script", "automation"):
         if service in ("turn_off",) or (domain == "automation" and service != "trigger"):
@@ -341,21 +357,24 @@ async def _needs_confirmation(domain: str, service: str, entities: list[dict], d
     return any([await _entity_is_risky(e, set()) for e in entities])
 
 
-async def _entity_is_risky(entity: dict, seen: set[str]) -> bool:
+def is_risky_itself(entity: dict) -> bool:
+    """Whether changing this needs a yes, leaving aside what it may be a group of."""
     entity_id = entity["entity_id"]
-    seen.add(entity_id)
     domain = entity_id.split(".", 1)[0]
-    attributes: dict[str, Any] = entity.get("attributes") or {}
     if domain in _ALWAYS_CONFIRM:
         return True
-    if domain == "cover" and attributes.get("device_class") in _ENTRY_COVERS:
+    if domain == "cover" and (entity.get("attributes") or {}).get("device_class") in _ENTRY_COVERS:
         return True
-    if domain in _NAMED_DOMAINS:
-        if _sounds_risky(f"{entity_id} {_name(entity)}"):
-            return True
+    return domain in _NAMED_DOMAINS and _sounds_risky(f"{entity_id} {_name(entity)}")
+
+
+async def _entity_is_risky(entity: dict, seen: set[str]) -> bool:
+    seen.add(entity["entity_id"])
+    if is_risky_itself(entity):
+        return True
 
     # Groups and scenes list the entities they change.
-    members = attributes.get("entity_id")
+    members = (entity.get("attributes") or {}).get("entity_id")
     for member in members if isinstance(members, list) else []:
         if member in seen:
             continue

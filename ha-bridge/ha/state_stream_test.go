@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -111,7 +112,7 @@ func (fc *fakeConn) expect(id int, typ string) {
 	if cmd.ID != id || cmd.Type != typ {
 		fc.t.Fatalf("got command %+v, want id %d type %s", cmd, id, typ)
 	}
-	if typ == "subscribe_events" && cmd.EventType != "state_changed" {
+	if typ == "subscribe_events" && cmd.EventType != "state_changed" && !strings.HasSuffix(cmd.EventType, "_registry_updated") {
 		fc.t.Fatalf("subscribed to %q", cmd.EventType)
 	}
 }

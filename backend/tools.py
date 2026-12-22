@@ -8,6 +8,7 @@ import uuid
 
 import yaml
 
+from . import admin_only
 from . import bridge_client as bridge
 from . import devices
 from . import simulator
@@ -455,6 +456,14 @@ async def dispatch(block, session: dict, confirmed: bool, *, is_admin: bool) -> 
     name = block.name
     inp = block.input
 
+    if not is_admin and name in ("get_entity_details", "get_history", "get_activity"):
+        try:
+            known = {e["entity_id"] for e in admin_only.visible((await bridge.get_entities())[0])}
+        except Exception as e:
+            return f"Error looking up entities: {e}"
+        if not {*(inp.get("entity_ids") or []), inp.get("entity_id")} <= known | {None}:
+            return "That doesn't exist, or only an admin of this app may see it. Tell the user so."
+
     if name == "get_entity_details":
         try:
             entity = await bridge.get_entity(inp["entity_id"])
@@ -464,7 +473,11 @@ async def dispatch(block, session: dict, confirmed: bool, *, is_admin: bool) -> 
 
     if name == "find_entities":
         try:
-            entities, _ = await bridge.get_entities(domains=inp.get("domain"))
+            if is_admin:
+                entities, _ = await bridge.get_entities(domains=inp.get("domain"))
+            else:
+                entities = [e for e in admin_only.visible((await bridge.get_entities())[0])
+                            if not inp.get("domain") or e["entity_id"].startswith(f"{inp['domain']}.")]
         except Exception as e:
             return f"Error searching entities: {e}"
         return json.dumps(_find_entities(entities, inp.get("query") or ""))
@@ -539,6 +552,8 @@ async def dispatch(block, session: dict, confirmed: bool, *, is_admin: bool) -> 
             entries = await bridge.get_logbook(inp["entity_ids"][:4], hours)
         except Exception as e:
             return f"Error fetching activity: {e}"
+        if not is_admin:  # what set it off could be someone coming home, or a camera
+            entries = [{k: v for k, v in e.items() if not k.startswith("context_")} for e in entries]
         return json.dumps({"window_hours": hours, **summarize_activity(entries)})
 
     if name == "test_automation":

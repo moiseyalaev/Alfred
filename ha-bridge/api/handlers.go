@@ -65,6 +65,7 @@ func (h *Handler) Entities(w http.ResponseWriter, r *http.Request) {
 		areaName, deviceName, manufacturer, model := h.registryCache.Enrich(e.EntityID)
 		enriched = append(enriched, ha.EnrichedEntity{
 			Entity:       e,
+			RegistryID:   h.registryCache.RegistryID(e.EntityID),
 			AreaName:     areaName,
 			DeviceName:   deviceName,
 			Manufacturer: manufacturer,
@@ -96,6 +97,7 @@ func (h *Handler) EntityByID(w http.ResponseWriter, r *http.Request) {
 	areaName, deviceName, manufacturer, model := h.registryCache.Enrich(entity.EntityID)
 	enriched := ha.EnrichedEntity{
 		Entity:       entity,
+		RegistryID:   h.registryCache.RegistryID(entity.EntityID),
 		AreaName:     areaName,
 		DeviceName:   deviceName,
 		Manufacturer: manufacturer,

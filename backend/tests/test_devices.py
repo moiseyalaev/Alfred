@@ -56,6 +56,7 @@ def bridge():
     with patch.multiple(
         devices.bridge,
         get_entity=get_entity,
+        get_entities=AsyncMock(side_effect=lambda: ([{"entity_id": i, **e} for i, e in ENTITIES.items()], True)),
         get_script_config=get_script_config,
         get_automation_config=AsyncMock(return_value={"actions": [{"action": "light.turn_off"}]}),
         call_service=AsyncMock(side_effect=call_service),

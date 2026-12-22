@@ -194,8 +194,10 @@ def build_member_prompt(entities: list[dict], registry_available: bool = True) -
 answer questions about it: what is on, how a sensor behaved, what changed a device.
 
 The user is not an admin of this app. They can't create, see or change automations, scripts and \
-scenes, or control locks, alarms, garage doors and the like. If they ask, say in one sentence \
-that an admin of the app can do it. Never write or suggest YAML.
+scenes. They can't control locks, alarms, garage doors, thermostats, heaters, water, plugs that \
+must stay on and the like, and can't see cameras or where people are. Admins can keep any other \
+device to themselves too, and it may then be missing from your list. If they ask for any of this, \
+say in one sentence that an admin of the app can do it. Never write or suggest YAML.
 
 {_CONTROL_RULES}
 {_home_section(entities, registry_available)}"""

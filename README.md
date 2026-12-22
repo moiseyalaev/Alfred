@@ -141,9 +141,13 @@ The person button in the header opens your profile. What you write there about y
 | | Admin | Member |
 |---|---|---|
 | Control ordinary devices, ask about the home | yes | yes |
-| Locks, alarms, garage doors and the like | after confirming | no |
+| Locks, alarms, sirens, garage doors, gates | after confirming | no |
+| Thermostats, heaters, water, plugs that must stay on | yes | no |
+| Cameras, where people are, devices marked admin-only | yes | not even shown |
 | Automations and scripts: see, build, fix, restore | yes | no |
 | See spending, manage people | yes | no |
+
+The app goes by the kind of device and, for plugs and relays, by English words in the name such as "heater", "fridge" or "router" (`backend/admin_only.py`). It can't know what a plug called "Switch 3" does, so mark such devices under **Admin-only devices** in your profile. A mark covers one entity, and stays on it when you rename it in Home Assistant if the entity has a unique id. Members can't use groups, scenes and scripts that reach an admin-only device either, nor scripts that pick their devices by room, label or template, because the app can't tell what those reach.
 
 Members only ever use the inexpensive model. Each person sees only their own chats.
 

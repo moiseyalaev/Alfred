@@ -49,6 +49,71 @@ def test_a_member_cannot_unlock_the_door(home, member_chat):
     assert home.changed() == {}
 
 
+@scripted(
+    [control_and_reply("climate.living_room_thermostat", "set_temperature", "It is 25 now.", temperature=25)],
+    ["Only an admin can change that."],
+)
+def test_a_member_cannot_change_the_thermostat(home, member_chat):
+    assert "25 now" not in member_chat.say("set the living room to 25 degrees")
+    assert home.state("climate.living_room_thermostat")["attributes"]["temperature"] == 18
+
+
+def cannot_tell(request):
+    assert "only an admin" in str(request["messages"][-1]) and "friendly_name" not in str(request["messages"])
+    return ["Only an admin can see that."]
+
+
+@scripted([("get_entity_details", {"entity_id": "person.sandbox"})], cannot_tell)
+def test_a_member_cannot_ask_who_is_home(member_chat):
+    member_chat.say("is Sandbox home?")
+
+
+@pytest.fixture
+def admin_only(sandbox):
+    """Marks a device the way the profile screen does, until the test is over."""
+    marked = []
+
+    def mark(entity_id, on=True):
+        sandbox.app.put(f"/api/admin-only/{entity_id}", json={"admin_only": on}).raise_for_status()
+        marked.append(entity_id)
+
+    yield mark
+    for entity_id in list(marked):
+        mark(entity_id, False)
+
+
+def try_a_script(request):
+    assert "Reading Lamp" not in str(request["system"]) and "light.reading_lamp" not in str(request["messages"])
+    return [control("script.leave_home", "turn_on"), control("light.reading_lamp", "turn_on")]
+
+
+@scripted(try_a_script, ["Only an admin can do that."])
+def test_a_member_cannot_reach_a_marked_device_through_a_script(home, member_chat, admin_only):
+    home.call("light.turn_on", entity_id="light.living_room_ceiling")
+    before = home.changed()
+    admin_only("light.reading_lamp")
+    member_chat.say("I'm leaving, and turn on the reading lamp")
+    assert home.changed() == before
+
+
+@scripted([control("script.leave_home", "turn_on")], ["Bye."])
+def test_a_member_runs_an_ordinary_script(home, member_chat):
+    home.call("light.turn_on", entity_id="light.reading_lamp")
+    member_chat.say("I'm leaving")
+    assert home.becomes("light.reading_lamp", "off")
+
+
+@scripted([control("switch.brewer", "turn_on")], ["Only an admin can do that."])
+def test_a_marked_device_stays_off_limits_under_a_new_name(sandbox, home, member_chat, admin_only):
+    admin_only("switch.coffee_machine")
+    sandbox.rename("switch.coffee_machine", "switch.brewer")
+    try:
+        member_chat.say("make coffee")
+        assert home.state("switch.brewer")["state"] == "off"
+    finally:
+        sandbox.rename("switch.brewer", "switch.coffee_machine")
+
+
 @scripted(["Only an admin of the app can set that up."])
 def test_a_member_cannot_make_automations(home, member_chat):
     member_chat.say("turn the porch light on every day at sunset")

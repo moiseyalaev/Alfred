@@ -16,11 +16,12 @@ from fastapi.staticfiles import StaticFiles
 from .access import AccessMiddleware
 from .auth import AuthMiddleware, Refused, current_user, invalid_response, refused_response
 from .auth import router as auth_router
-from . import speech, tools, usage, users, versions
+from . import admin_only, speech, tools, usage, users, versions
 from .bridge_client import (
     close_client,
     get_automation_config,
     get_entities,
+    get_entity,
     get_ha_version,
     get_registry_status,
     get_script_config,
@@ -32,6 +33,7 @@ from . import devices
 from .context_builder import build_chat_prompt, build_expert_prompt, build_member_prompt, build_turn_context
 from .config import settings
 from .models import (
+    AdminOnlyRequest,
     ChatRequest,
     ChooseSolutionRequest,
     LoadForEditRequest,
@@ -131,7 +133,7 @@ async def _stream_reply(session_id: str, text: str):
 async def _describe(user: dict) -> dict:
     """What the model is told about the person who is talking."""
     person = None
-    if user["ha_user_id"]:
+    if user["ha_user_id"] and user["role"] == users.ADMIN:  # others may not see where people are
         people, _ = await get_entities(domains="person")
         person = next((p["entity_id"] for p in people
                        if (p.get("attributes") or {}).get("user_id") == user["ha_user_id"]), None)
@@ -142,8 +144,11 @@ async def _stream_model(
     session_id: str, session: dict, user: dict, confirmed: bool = False
 ) -> AsyncIterator[str]:
     """Read the home, then return the models' reply to the newest message as SSE events."""
-    entities, registry_available = await get_entities(domains=CONTEXT_DOMAINS)
     is_admin = user["role"] == users.ADMIN
+    entities, registry_available = await get_entities(domains=CONTEXT_DOMAINS if is_admin else None)
+    if not is_admin:
+        entities = [e for e in admin_only.visible(entities)
+                    if e["entity_id"].split(".", 1)[0] in CONTEXT_DOMAINS.split(",")]
     prompts = {
         "chat": build_chat_prompt(entities, registry_available),
         "expert": build_expert_prompt(entities, app.state.ha_version, registry_available),
@@ -383,6 +388,39 @@ async def model_usage():
 async def set_usage_reset_day(req: ResetDayRequest):
     usage.set_reset_day(req.day)
     return JSONResponse(usage.current_cycle())
+
+
+@app.get("/api/admin-only")
+async def list_admin_only():
+    """Every device, and whether only admins may use it: always, because it is marked, or not."""
+    try:
+        entities, _ = await get_entities()
+    except Exception as exc:
+        log.warning("admin-only: could not list devices: %s", exc)
+        return JSONResponse({"error": "Can't read the devices from Home Assistant right now."}, status_code=502)
+    marked = admin_only.marks()
+    return {"devices": sorted((
+        {
+            "entity_id": e["entity_id"],
+            "name": (e.get("attributes") or {}).get("friendly_name") or e["entity_id"],
+            "area": e.get("area_name") or "",
+            "always": admin_only.is_built_in(e) or devices.is_risky_itself(e),
+            "marked": admin_only.is_marked(e, marked),
+        }
+        for e in entities if not e["entity_id"].startswith("automation.")  # members can't use any
+    ), key=lambda d: (d["name"].lower(), d["entity_id"]))}
+
+
+@app.put("/api/admin-only/{entity_id}")
+async def set_admin_only(entity_id: str, req: AdminOnlyRequest):
+    try:
+        entity = await get_entity(entity_id)
+    except Exception as exc:
+        log.warning("admin-only: could not look up %s: %s", entity_id, exc)
+        return JSONResponse({"error": "Can't find that device in Home Assistant."}, status_code=502)
+    change = admin_only.mark if req.admin_only else admin_only.unmark
+    change(entity["entity_id"], entity.get("registry_id"))
+    return {}
 
 
 @app.get("/api/editable")
