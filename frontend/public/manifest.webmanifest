@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "Home Assistant Automation Assistant",
-  "short_name": "HA Assistant",
+  "name": "Alfred",
+  "short_name": "Alfred",
   "description": "Control devices and build automations by chat or voice",
   "start_url": "./",
   "scope": "./",

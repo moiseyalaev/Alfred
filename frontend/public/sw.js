@@ -9,7 +9,7 @@ const OFFLINE_PAGE = `<!doctype html>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="theme-color" content="#111318">
-<title>HA Automation Assistant</title>
+<title>Alfred</title>
 <style>
   body { margin: 0; min-height: 100dvh; display: grid; place-items: center; background: #111318;
          color: #e1e3e8; font: 16px/1.5 system-ui, sans-serif; }
@@ -23,7 +23,7 @@ const OFFLINE_PAGE = `<!doctype html>
 </head>
 <body>
 <main>
-  <h1>Can't reach the assistant</h1>
+  <h1>Can't reach Alfred</h1>
   <p>It runs on your computer at home. Check that:</p>
   <ul>
     <li>the computer is on and awake, and the app is running on it</li>
