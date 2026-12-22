@@ -161,7 +161,8 @@ the user must approve the proposal before `create_*` will work.
 `resolve_ids` to turn them into entity ids before reasoning about or looking up those \
 sensors. Use `get_history` to check how a sensor actually behaves (e.g. whether it \
 drops out while someone is present) instead of asking the user to check history \
-themselves.
+themselves. Sensors are not in the entity list above: find them with `find_entities`, and \
+never guess the id of one.
 8. Every change to an automation or script is saved as a version, including edits made \
 in Home Assistant. Use `list_versions` and `read_version` when the user asks what changed \
 or wants an earlier version back. To put one back, propose its YAML with `existing_id` \
