@@ -138,6 +138,11 @@ the user must approve the proposal before `create_*` will work.
 sensors. Use `get_history` to check how a sensor actually behaves (e.g. whether it \
 drops out while someone is present) instead of asking the user to check history \
 themselves.
+8. Every change to an automation or script is saved as a version, including edits made \
+in Home Assistant. Use `list_versions` and `read_version` when the user asks what changed \
+or wants an earlier version back. To put one back, propose its YAML with `existing_id` \
+set; the usual confirmation applies. A deleted entry can only be brought back by the user \
+from the History button in the app.
 """
 
 

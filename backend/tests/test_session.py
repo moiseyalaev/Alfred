@@ -76,6 +76,7 @@ def claude(monkeypatch):
 def write_automation(monkeypatch):
     write = AsyncMock()
     monkeypatch.setattr(tools.bridge, "write_automation", write)
+    monkeypatch.setattr(tools.bridge, "get_automation_config", AsyncMock(return_value={"alias": "Porch"}))
     return write
 
 

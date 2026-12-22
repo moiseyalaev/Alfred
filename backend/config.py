@@ -5,6 +5,8 @@ class Settings(BaseSettings):
     anthropic_api_key: str
     bridge_url: str = "http://localhost:8080"
     session_db_path: str = "data/sessions.db"
+    version_db_path: str = "data/versions.db"
+    version_sync_seconds: float = 300  # how often to look for outside edits; 0 turns it off
 
     model_config = {"env_file": ".env", "extra": "ignore"}
 

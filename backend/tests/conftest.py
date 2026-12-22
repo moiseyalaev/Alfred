@@ -24,6 +24,8 @@ def reset_sessions(tmp_path, monkeypatch):
     """Give each test an empty session store and its own database file."""
     from backend import session
     monkeypatch.setattr(session.settings, "session_db_path", str(tmp_path / "db" / "sessions.db"))
+    monkeypatch.setattr(session.settings, "version_db_path", str(tmp_path / "db" / "versions.db"))
+    monkeypatch.setattr(session.settings, "version_sync_seconds", 0)
     session.sessions.clear()
     yield
     session.sessions.clear()

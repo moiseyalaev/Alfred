@@ -1,0 +1,228 @@
+"""Version history for automations and scripts, kept in SQLite.
+
+Every write to Home Assistant goes through deploy(), which first saves what is there
+now. Edits made elsewhere (Home Assistant's own editor) are picked up by sync(), which
+compares Home Assistant with the last saved version. An edit that is itself replaced
+between two syncs is never seen.
+"""
+from __future__ import annotations
+
+import asyncio
+import difflib
+import json
+import logging
+import sqlite3
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Optional
+
+import httpx
+import yaml
+
+from . import bridge_client as bridge
+from .config import settings
+
+log = logging.getLogger(__name__)
+
+KINDS = ("automation", "script")
+
+# Where a version came from
+BASELINE = "baseline"  # what was there when history started for this entry
+APP = "app"
+RESTORE = "restore"
+EXTERNAL = "home_assistant"  # changed outside this app
+
+# Reading Home Assistant, writing to it and recording the result must not interleave,
+# or a sync could file the app's own write as an outside change.
+_lock = asyncio.Lock()
+
+
+class NotSavedError(Exception):
+    """The current version could not be saved, so nothing was written."""
+
+
+@contextmanager
+def _db() -> Iterator[sqlite3.Connection]:
+    path = Path(settings.version_db_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(path)
+    conn.row_factory = sqlite3.Row
+    try:
+        with conn:  # commit on success, roll back on error
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS versions ("
+                "id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, entry_id TEXT NOT NULL, "
+                "name TEXT NOT NULL, config TEXT NOT NULL, source TEXT NOT NULL, created_at TEXT NOT NULL)"
+            )
+            conn.execute("CREATE INDEX IF NOT EXISTS versions_entry ON versions (kind, entry_id, id)")
+            yield conn
+    finally:
+        conn.close()
+
+
+def init() -> None:
+    """Create the database, so a bad path fails at startup rather than mid-deploy."""
+    with _db():
+        pass
+
+
+# ── Reading history ──────────────────────────────────────────────────────────
+
+
+# The bridge returns keys alphabetically; show them in the order people write them.
+_KEY_ORDER = ("alias", "description", "triggers", "trigger", "conditions", "condition",
+              "actions", "action", "sequence")
+
+
+def to_yaml(config: dict) -> str:
+    ordered = {k: config[k] for k in _KEY_ORDER if k in config}
+    return yaml.safe_dump({**ordered, **config}, sort_keys=False, allow_unicode=True)
+
+
+def diff(old: Optional[dict], new: Optional[dict]) -> list[str]:
+    """Line diff between two configs; None stands for an entry that doesn't exist."""
+    before, after = (to_yaml(c).splitlines() if c is not None else [] for c in (old, new))
+    lines = difflib.unified_diff(before, after, n=3, lineterm="")
+    return [line for line in lines if not line.startswith(("---", "+++"))] if before != after else []
+
+
+def _latest(kind: str, entry_id: str) -> Optional[dict]:
+    with _db() as conn:
+        row = conn.execute(
+            "SELECT * FROM versions WHERE kind = ? AND entry_id = ? ORDER BY id DESC LIMIT 1",
+            (kind, entry_id),
+        ).fetchone()
+    return _to_dict(row) if row else None
+
+
+def _to_dict(row: sqlite3.Row) -> dict:
+    return {**dict(row), "config": json.loads(row["config"])}
+
+
+def get(version_id: int) -> Optional[dict]:
+    with _db() as conn:
+        row = conn.execute("SELECT * FROM versions WHERE id = ?", (version_id,)).fetchone()
+    return _to_dict(row) if row else None
+
+
+def list_versions(kind: str, entry_id: str) -> list[dict]:
+    """Newest first, each with how many lines it added and removed."""
+    with _db() as conn:
+        rows = conn.execute(
+            "SELECT * FROM versions WHERE kind = ? AND entry_id = ? ORDER BY id", (kind, entry_id)
+        ).fetchall()
+    out, previous = [], None
+    for version in map(_to_dict, rows):
+        config = version.pop("config")
+        changes = diff(previous, config) if previous is not None else []
+        version["added"] = sum(line.startswith("+") for line in changes)
+        version["removed"] = sum(line.startswith("-") for line in changes)
+        out.append(version)
+        previous = config
+    return out[::-1]
+
+
+def list_entries() -> list[dict]:
+    """Every entry with saved history, most recently changed first."""
+    with _db() as conn:
+        rows = conn.execute(
+            "SELECT v.kind, v.entry_id, v.name, v.created_at AS last_saved, c.count AS versions "
+            "FROM versions v JOIN (SELECT MAX(id) AS id, COUNT(*) AS count FROM versions "
+            "GROUP BY kind, entry_id) c ON v.id = c.id ORDER BY v.id DESC"
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+# ── Recording and writing ────────────────────────────────────────────────────
+
+
+async def fetch_current(kind: str, entry_id: str) -> Optional[dict]:
+    """What Home Assistant has now, or None if the entry doesn't exist there."""
+    fetch = bridge.get_automation_config if kind == "automation" else bridge.get_script_config
+    try:
+        config = await fetch(entry_id)
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code == 404:
+            return None
+        raise
+    return _without_id(config)
+
+
+def _without_id(config: dict) -> dict:
+    return {k: v for k, v in config.items() if k != "id"}
+
+
+def _record(kind: str, entry_id: str, config: dict, source: str) -> None:
+    """Save a version unless it matches the latest one."""
+    latest = _latest(kind, entry_id)
+    if latest and latest["config"] == config:
+        return
+    if latest is None and source == EXTERNAL:
+        source = BASELINE
+    with _db() as conn:
+        conn.execute(
+            "INSERT INTO versions (kind, entry_id, name, config, source, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+            (kind, entry_id, config.get("alias") or entry_id, json.dumps(config), source,
+             datetime.now(timezone.utc).isoformat(timespec="seconds")),
+        )
+
+
+async def capture(kind: str, entry_id: str) -> Optional[dict]:
+    """Save the entry if it changed outside the app. Returns its current config."""
+    async with _lock:
+        config = await fetch_current(kind, entry_id)
+        if config is not None:
+            _record(kind, entry_id, config, EXTERNAL)
+        return config
+
+
+async def deploy(kind: str, entry_id: str, yaml_content: str, source: str = APP) -> None:
+    """Write to Home Assistant, keeping the version being replaced and the new one."""
+    async with _lock:
+        try:
+            current = await fetch_current(kind, entry_id)
+            if current is not None:
+                _record(kind, entry_id, current, EXTERNAL)
+        except Exception as exc:
+            raise NotSavedError(
+                f"Nothing was written: the current version could not be saved first ({exc})"
+            ) from exc
+
+        write = bridge.write_automation if kind == "automation" else bridge.write_script
+        await write(entry_id, yaml_content)
+
+        # Home Assistant tidies what it stores, so record what it kept, not what was sent.
+        # The write has happened, so a failure from here on must not be reported as one.
+        try:
+            try:
+                written = await fetch_current(kind, entry_id)
+            except Exception:
+                written = None
+            _record(kind, entry_id, written or _without_id(yaml.safe_load(yaml_content)), source)
+        except Exception:
+            log.exception("wrote %s %s but could not save it to version history", kind, entry_id)
+
+
+async def sync() -> int:
+    """Save every automation and script that changed. Returns how many were checked."""
+    automations, scripts = await asyncio.gather(bridge.list_automations(), bridge.list_scripts())
+    entries = [("automation", a["id"]) for a in automations] + [("script", s["id"]) for s in scripts]
+    for kind, entry_id in entries:
+        try:
+            await capture(kind, entry_id)
+        except Exception as exc:
+            log.warning("version sync: could not save %s %s: %s", kind, entry_id, exc)
+    return len(entries)
+
+
+async def sync_forever(interval: float) -> None:
+    while True:
+        try:
+            checked = await sync()
+        except Exception as exc:
+            log.warning("version sync failed: %s", exc)
+            checked = 0
+        # Nothing found usually means the bridge or Home Assistant is still starting.
+        await asyncio.sleep(interval if checked else min(interval, 15))
