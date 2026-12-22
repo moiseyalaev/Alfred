@@ -40,6 +40,13 @@ def test_asks_for_nothing_that_would_open_a_way_in():
     assert config["schema"]["anthropic_api_key"] == "password"
 
 
+def test_starts_before_anything_is_configured():
+    """Home Assistant refuses to start an app with an option at null, and doesn't say which one."""
+    config = yaml.safe_load((FOLDER / "config.yaml").read_text())
+    assert config["options"].keys() == config["schema"].keys()
+    assert None not in config["options"].values()
+
+
 def _versions(path: Path, *names: str) -> None:
     """A versions.db as the app makes it, with a version of an automation for each name."""
     with patch.object(settings, "version_db_path", str(path)):

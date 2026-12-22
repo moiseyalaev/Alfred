@@ -214,6 +214,8 @@ def main() -> int:
     DATA.chmod(0o711)  # the simulator's user may pass through to its own folder, not look around
     (DATA / "options.json").chmod(0o600)
     options = json.loads((DATA / "options.json").read_text())
+    if not options["anthropic_api_key"]:
+        print("No Anthropic API key yet. Enter it on the Configuration tab and restart the app.")
     import_databases()
     simulator = prepare_simulator(options["simulated_tests"])
     return run(environment(options, os.environ["SUPERVISOR_TOKEN"], simulator))

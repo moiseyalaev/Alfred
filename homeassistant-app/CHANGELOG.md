@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.1
+
+- Alfred now starts without an Anthropic API key and tells you where to enter it. Before, Home Assistant only said "Error starting the app".
+- A key that Claude refuses is explained in the chat.
+
 ## 1.1.0
 
 - Each person has a profile, matched to who is signed in to Home Assistant. What they write there is shared with Claude.
