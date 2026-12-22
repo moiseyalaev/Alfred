@@ -10,6 +10,7 @@ All commands assume a `.env` file exists (copy from `.env.example`).
 # First-time setup
 just setup    # create .env from template
 just install  # Go deps + Python venv + npm install
+just install-simulator  # optional, ~700 MB: Home Assistant engine for simulated test runs
 
 # Development (hot-reload frontend at localhost:5173, backend at :8000)
 just dev
@@ -89,6 +90,8 @@ Home Assistant (:8123)
 
 **Confirm/deploy:** Browser sends `confirmed: true` → backend enforces gate in `tools.py` → `create_automation` tool calls `versions.deploy`, which saves the current HA version, then calls `bridge_client.write_automation` → Go bridge parses YAML, POSTs config to HA, triggers reload.
 
+**Simulated test runs:** `backend/simulator.py::run(config, scenarios, ...)` starts `simulator/run_scenarios.py` in `.venv-sim` as a separate process and returns one result per scenario. It needs no bridge or HA, so tests and scripts can call it directly. The runner is a pytest file because HA's test harness is a pytest plugin. `run_with_live_home` adds the real home's states and location, read-only. Its tests skip when the simulator isn't installed.
+
 **Version history:** `backend/versions.py`. Never call `bridge_client.write_*` directly; use `versions.deploy`, which refuses to write if the version being replaced can't be saved. `versions.sync_forever` runs from the lifespan handler to pick up edits made in HA. `GET /api/history`, `GET /api/history/{kind}/{id}` and `GET /api/version/{id}` read; `POST /api/version/restore` writes, after the user confirms in `HistoryPanel.jsx`.
 
 **YAML validation:** Browser `POST /api/validate` → pyyaml parse → field checks → entity ID walk (only under `entity_id`/`entity_ids` keys in parsed structure, not raw regex, to avoid matching service names).
@@ -108,6 +111,7 @@ Home Assistant (:8123)
 | `read_existing` | before editing an entry | returns that entry's full YAML (read-only) |
 | `list_versions` / `read_version` | user asks what changed or wants a version back | reads saved versions (`list_versions` also saves outside edits first) |
 | `resolve_ids` | YAML has opaque hex ids (device triggers) | bridge `GET /resolve/{id}` → entity id, device, area |
+| `test_automation` | trying a draft, reproducing a problem or checking a fix | `backend/simulator.py`; results go to the UI as a `tests` SSE event |
 | `diagnose` | something misbehaves | config, states and `GET /traces`, summarized by `backend/diagnose.py` |
 | `get_activity` | what changed a device | bridge `GET /logbook` → each change with its cause |
 | `propose_solutions` | cause found | stores 2-3 options in session, SSE push `solutions` (cards in chat) |
@@ -146,6 +150,7 @@ Sessions are dicts in `backend/session.py`, cached in memory and written through
 | `BRIDGE_URL` | backend | Go bridge address, default `http://localhost:8080`; `docker-compose.yml` overrides it with `http://ha-bridge:8080` |
 | `SESSION_DB_PATH` | backend | SQLite file for saved sessions, default `data/sessions.db` |
 | `VERSION_DB_PATH` | backend | SQLite file for version history, default `data/versions.db` |
+| `SIMULATOR_PYTHON` | backend | Python of the simulator venv, default `.venv-sim/bin/python` |
 | `VERSION_SYNC_SECONDS` | backend | Seconds between checks for outside edits, default `300`, `0` = off |
 
 ### Models

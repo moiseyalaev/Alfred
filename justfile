@@ -24,6 +24,19 @@ install:
     cd frontend && npm install
     @echo "✓ Done — run 'just run' to start"
 
+# Install Home Assistant's engine for simulated test runs (about 700 MB, needs Python 3.14)
+install-simulator:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if command -v uv >/dev/null; then
+        uv venv --python 3.14 .venv-sim
+        uv pip install --python .venv-sim/bin/python -r simulator/requirements.txt
+    else
+        python3.14 -m venv .venv-sim
+        .venv-sim/bin/pip install -q -r simulator/requirements.txt
+    fi
+    echo "✓ Done — simulated test runs are ready"
+
 # Build the Go bridge binary + frontend
 build:
     mkdir -p ha-bridge/bin

@@ -1,8 +1,8 @@
 import { useState, useEffect, useRef } from 'react'
-import { Cog, X, Copy, Check, Rocket, ShieldCheck, AlertTriangle, AlertCircle, ChevronDown, ChevronRight, Wand2 } from 'lucide-react'
+import { Cog, X, Copy, Check, Rocket, ShieldCheck, AlertTriangle, AlertCircle, ChevronDown, ChevronRight, FlaskConical, Wand2 } from 'lucide-react'
 import styles from './AutomationPanel.module.css'
 
-export default function AutomationPanel({ automation, onConfirm, onDismiss, onYamlChange, onFixWithAI, isConfirming }) {
+export default function AutomationPanel({ automation, onConfirm, onDismiss, onYamlChange, onFixWithAI, isConfirming, isBusy }) {
   const [yaml, setYaml] = useState(automation.yaml)
   const [copied, setCopied] = useState(false)
   const [validation, setValidation] = useState(null)   // null | { valid, errors, warnings, missing_entities }
@@ -206,6 +206,14 @@ export default function AutomationPanel({ automation, onConfirm, onDismiss, onYa
             ? <><span className={styles.spinner} /> Checking…</>
             : <><ShieldCheck size={14} /> Validate YAML</>
           }
+        </button>
+        <button
+          className={styles.validateBtn}
+          onClick={() => onFixWithAI(`Test this ${kind} with simulated scenarios and tell me if it does what it should.`)}
+          disabled={isBusy}
+          title="Try it on fake devices; nothing real is touched"
+        >
+          <FlaskConical size={14} /> Test
         </button>
         <button
           className={styles.deployBtn}

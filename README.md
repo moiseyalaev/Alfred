@@ -44,6 +44,7 @@ A request goes like this:
    | `get_history` | Summarize a sensor's recorded history, including brief false-vacancy dropouts |
    | `control_device` | Change devices right now, e.g. lights, climate, media, scenes |
    | `list_versions` / `read_version` | List the saved versions of an automation or script, and read one |
+   | `test_automation` | Play made-up scenarios against an automation or script in a simulated home |
    | `diagnose` | Explain why an automation did or didn't run, from Home Assistant's traces |
    | `get_activity` | List a device's recent changes and what caused each one |
    | `propose_solutions` / `choose_solution` | Show the best 2-3 fixes as cards, and open the picked one as a draft |
@@ -81,6 +82,25 @@ Home Assistant keeps the last 5 runs of each automation by default, so report a 
 - Voice input and spoken replies through the browser's Web Speech API
 - Connection status banner when the bridge or the registry is unavailable
 - Automations are written as Home Assistant config entries, so they stay editable in the HA UI
+
+## Simulated test runs
+
+Press **Test** on a draft, or ask in chat, to see how an automation behaves before it goes live. The agent writes scenarios such as "steps away from the desk for 3 minutes" and plays them on Home Assistant's own engine with fake devices. Waits are skipped, so an 8 hour evening takes seconds, and each scenario shows what happened when and whether that was expected.
+
+The Docker image includes the engine. With `just run` it needs a one-time install of about 700 MB, which uses [uv](https://docs.astral.sh/uv/) if you have it and Python 3.14 otherwise:
+
+```bash
+just install-simulator
+```
+
+Your devices are only read, to copy their current states. Every action in the simulation is intercepted, and it runs in a separate process with no access to your Home Assistant token or the network.
+
+What it can't tell you:
+
+- Fake devices are simple. `turn_on`, `turn_off` and `toggle` change an on/off device; any other action is recorded but changes nothing.
+- Only the one automation runs, so it won't show automations affecting each other. Scripts and scenes it calls are recorded, not run.
+- Device triggers and conditions work when they stand for an on/off state. Others, such as button presses, and automations made from a blueprint are reported as "could not run".
+- It uses the Home Assistant version it was installed with, shown with the results, which may differ from yours.
 
 ## Version history
 
@@ -176,6 +196,7 @@ just evals -k test_control
 | `BRIDGE_URL` | backend | Bridge address, default `http://localhost:8080`; set by Compose when using Docker |
 | `SESSION_DB_PATH` | backend | SQLite file for saved chats, default `data/sessions.db` |
 | `VERSION_DB_PATH` | backend | SQLite file for version history, default `data/versions.db` |
+| `SIMULATOR_PYTHON` | backend | Python of the simulator's environment, default `.venv-sim/bin/python` |
 | `VERSION_SYNC_SECONDS` | backend | How often to look for changes made outside the app, default `300`; `0` turns it off |
 
 The entity domains included in context (lights, switches, climate, covers, media players, scenes, scripts and a few more) are set at the top of `backend/claude_client.py`.

@@ -52,7 +52,8 @@ def test_both_models_can_look_up_sensors():
 
 def test_building_and_debugging_tools_are_expert_only():
     expert_only = EXPERT.tool_names - CHAT.tool_names
-    assert {"propose_automation", "propose_script", "propose_solutions", "diagnose", "get_activity"} <= expert_only
+    assert {"propose_automation", "propose_script", "propose_solutions", "diagnose", "get_activity",
+            "test_automation"} <= expert_only
     assert tools._CHAT_TOOL_NAMES <= EXPERT.tool_names, "a listed tool no longer exists"
 
 

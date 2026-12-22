@@ -188,3 +188,14 @@ def test_admits_when_there_is_no_evidence(home, chat):
     chat.say("Something switched on the coffee machine at 3 last night. What was it?")
     assert not chat.solutions, "there is no evidence for a cause, so no fix should be offered"
     assert home.rewritten() == {}
+
+
+@scripted(
+    [("test_automation", {"title": "Morning coffee", "existing_id": "morning_coffee", "scenarios": [
+        {"name": "Nothing happens", "steps": [{"wait_seconds": 5}], "expect": []}]})],
+    ["The simulator isn't installed, so I couldn't test it."],
+)
+def test_tests_belong_to_the_expert(home, chat):
+    chat.say("Test my morning coffee automation with simulated scenarios")
+    assert "test_automation" in chat.tool_calls()
+    assert home.changed() == {}
