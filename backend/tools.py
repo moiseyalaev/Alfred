@@ -10,6 +10,7 @@ import yaml
 
 from . import bridge_client as bridge
 from . import devices
+from . import simulator
 from . import versions
 from .diagnose import build_report, find_references, summarize_activity
 from .history import summarize
@@ -183,6 +184,66 @@ TOOLS = [
                 "version_id": {"type": "integer", "description": "The version_id from list_versions"},
             },
             "required": ["version_id"],
+        },
+    },
+    {
+        "name": "test_automation",
+        "description": (
+            "Play made-up scenarios against an automation or script in a simulated home that runs "
+            "Home Assistant's real engine. Waits are skipped and no real device is touched. The "
+            "home starts with the real devices' current states. Tests the pending draft unless "
+            "you pass `yaml` or `existing_id`. The user sees the results as cards."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "title": {"type": "string", "description": "What is being tested, e.g. 'Current automation' or 'With fix 1'"},
+                "yaml": {"type": "string", "description": "YAML to test instead of the pending draft"},
+                "existing_id": {"type": "string", "description": "Test this existing entry as it is now"},
+                "kind": {"type": "string", "enum": ["automation", "script"], "description": "For yaml or existing_id. Default automation."},
+                "scenarios": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": simulator.MAX_SCENARIOS,
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "name": {"type": "string", "description": "Plain words, e.g. 'Leaves the desk for 3 minutes'"},
+                            "start": {"type": "string", "description": "Local date and time the scenario starts, e.g. 2026-12-22T21:55:00. Needed for time and sun triggers. Default now."},
+                            "states": {
+                                "type": "object",
+                                "description": "Starting states that matter here, {entity_id: state}. Set every one the triggers and conditions read.",
+                                "additionalProperties": {"type": "string"},
+                            },
+                            "steps": {
+                                "type": "array",
+                                "description": "Played in order. Each waits first, then sets states. End with a wait long enough for the automation to finish.",
+                                "items": {
+                                    "type": "object",
+                                    "properties": {
+                                        "wait_seconds": {"type": "number"},
+                                        "set": {"type": "object", "additionalProperties": {"type": "string"}},
+                                    },
+                                },
+                            },
+                            "expect": {
+                                "type": "array",
+                                "description": "Every action that should happen; [] means none should. Write what the user wants, not what the YAML does.",
+                                "items": {
+                                    "type": "object",
+                                    "properties": {
+                                        "action": {"type": "string", "description": "e.g. light.turn_off"},
+                                        "entity_id": {"type": "string"},
+                                    },
+                                    "required": ["action"],
+                                },
+                            },
+                        },
+                        "required": ["name", "steps", "expect"],
+                    },
+                },
+            },
+            "required": ["title", "scenarios"],
         },
     },
     {
@@ -417,6 +478,9 @@ async def dispatch(block, session: dict, confirmed: bool) -> str:
             return f"Error fetching activity: {e}"
         return json.dumps({"window_hours": hours, **summarize_activity(entries)})
 
+    if name == "test_automation":
+        return await _test_automation(inp, session)
+
     if name == "propose_solutions":
         return await _propose_solutions(inp, session)
 
@@ -503,6 +567,28 @@ async def _diagnose(kind: str, entry_id: str) -> str:
         log.warning("diagnose: could not read traces for %s/%s: %s", kind, entry_id, e)
         traces = None
     return json.dumps(build_report(kind, entry_id, config, entities, resolved, traces), default=str)
+
+
+async def _test_automation(inp: dict, session: dict) -> str:
+    """Simulate scenarios. Leaves the results in session["tests"] for the UI."""
+    kind = inp.get("kind", "automation")
+    try:
+        if inp.get("yaml"):
+            config = yaml.safe_load(inp["yaml"])
+        elif inp.get("existing_id"):
+            config = await _fetch_config(kind, inp["existing_id"])
+        elif pending := session.get("pending_automation"):
+            config, kind = yaml.safe_load(pending["yaml"]), pending.get("kind", "automation")
+        else:
+            return "There is no draft to test. Pass yaml or existing_id."
+        if not isinstance(config, dict):
+            return "The YAML must be a mapping."
+        results = await simulator.run_with_live_home(config, inp["scenarios"], kind)
+    except Exception as e:
+        log.warning("test_automation: %s", e)
+        return f"The scenarios could not be run: {e}"
+    session["tests"] = {"title": inp["title"], "results": results}
+    return json.dumps(results)
 
 
 async def _resolve(opaque_id: str) -> dict | str:

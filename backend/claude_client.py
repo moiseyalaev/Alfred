@@ -91,6 +91,8 @@ async def stream_chat(
                 yield f"data: {json.dumps({'automation': session['pending_automation']})}\n\n"
             if session.get("solutions") is not solutions_before:
                 yield f"data: {json.dumps({'solutions': session['solutions']})}\n\n"
+            if tests := session.pop("tests", None):
+                yield f"data: {json.dumps({'tests': tests})}\n\n"
 
             for event in devices.drain_events(session):
                 yield f"data: {json.dumps(event)}\n\n"

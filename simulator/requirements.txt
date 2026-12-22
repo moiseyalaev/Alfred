@@ -1,0 +1,3 @@
+# Home Assistant itself plus its test harness (simulated clock, no network).
+# Kept out of backend/requirements.txt: it is large and needs its own Python version.
+pytest-homeassistant-custom-component

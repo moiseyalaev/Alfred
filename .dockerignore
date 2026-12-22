@@ -4,6 +4,7 @@
 
 .git
 .venv
+.venv-sim
 **/node_modules
 **/__pycache__
 frontend-dist

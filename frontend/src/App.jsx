@@ -261,6 +261,7 @@ export default function App() {
               onYamlChange={chat.updateEditedYaml}
               onFixWithAI={fixWithAI}
               isConfirming={chat.isConfirming}
+              isBusy={chat.isLoading || chat.isStreaming}
             />
           </div>
         </div>
