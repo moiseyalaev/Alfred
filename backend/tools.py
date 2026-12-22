@@ -458,7 +458,7 @@ async def dispatch(block, session: dict, confirmed: bool, *, is_admin: bool) -> 
 
     if not is_admin and name in ("get_entity_details", "get_history", "get_activity"):
         try:
-            known = {e["entity_id"] for e in admin_only.visible((await bridge.get_entities())[0])}
+            known = {e["entity_id"] for e in admin_only.visible(*await bridge.get_entities())}
         except Exception as e:
             return f"Error looking up entities: {e}"
         if not {*(inp.get("entity_ids") or []), inp.get("entity_id")} <= known | {None}:
@@ -476,7 +476,7 @@ async def dispatch(block, session: dict, confirmed: bool, *, is_admin: bool) -> 
             if is_admin:
                 entities, _ = await bridge.get_entities(domains=inp.get("domain"))
             else:
-                entities = [e for e in admin_only.visible((await bridge.get_entities())[0])
+                entities = [e for e in admin_only.visible(*await bridge.get_entities())
                             if not inp.get("domain") or e["entity_id"].startswith(f"{inp['domain']}.")]
         except Exception as e:
             return f"Error searching entities: {e}"

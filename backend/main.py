@@ -147,7 +147,7 @@ async def _stream_model(
     is_admin = user["role"] == users.ADMIN
     entities, registry_available = await get_entities(domains=CONTEXT_DOMAINS if is_admin else None)
     if not is_admin:
-        entities = [e for e in admin_only.visible(entities)
+        entities = [e for e in admin_only.visible(entities, registry_available)
                     if e["entity_id"].split(".", 1)[0] in CONTEXT_DOMAINS.split(",")]
     prompts = {
         "chat": build_chat_prompt(entities, registry_available),

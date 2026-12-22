@@ -66,7 +66,10 @@ _ENTRY_COVERS = {"garage", "door", "gate"}
 
 # A garage opener is often just a relay that shows up as a switch or button, so go by its name.
 _NAMED_DOMAINS = {"cover", "switch", "button", "input_button", "input_boolean"}
-_RISKY_WORDS = {"garage", "gate", "door", "lock", "unlock", "alarm", "siren", "oven", "stove"}
+_RISKY_WORDS = {
+    "garage", "garages", "gate", "gates", "door", "doors", "lock", "locks", "unlock", "alarm", "alarms",
+    "siren", "sirens", "oven", "ovens", "stove", "stoves",
+}
 _LIGHT_WORDS = {"light", "lights", "lamp", "lamps"}
 
 # Anything in a script or automation that might reach a risky device, or hide one:
@@ -339,13 +342,14 @@ def _describe(service: str, entities: list[dict], data: dict) -> str:
 async def _is_refused(domain: str, entity_ids: list[str], data: dict) -> bool:
     """Whether the call reaches something only admins may use, or can't be judged."""
     try:
-        home = {e["entity_id"]: e for e in (await bridge.get_entities())[0]}
+        entities, registry_available = await bridge.get_entities()
         steps = [
             (await bridge.get_script_config(i.split(".", 1)[1]))["sequence"] for i in entity_ids
         ] if domain == "script" else None
     except (KeyError, httpx.HTTPError):
         return True
-    return admin_only.is_refused(entity_ids, data, home, steps)
+    home = {e["entity_id"]: e for e in entities}
+    return admin_only.is_refused(entity_ids, data, home, registry_available, steps)
 
 
 async def _needs_confirmation(domain: str, service: str, entities: list[dict], data: dict) -> bool:

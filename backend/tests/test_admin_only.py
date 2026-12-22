@@ -34,16 +34,27 @@ HOME = {e["entity_id"]: e for e in [
     entity("sensor.mias_phone_geocoded_location", "Main Street 1"),
     entity("sensor.temperature", "21"),
     entity("media_player.tv"),
+    entity("media_player.office", group_members=["media_player.office", "media_player.nursery"]),
+    entity("media_player.nursery"),
+    entity("switch.wi_fi_plug"),
+    entity("switch.corner", friendly_name="Wi-Fi extender"),
+    entity("scene.made_by_a_hub"),
+    entity("image.doorbell"),
+    entity("automation.arrival", "on"),
+    entity("sensor.pixel_wi_fi_connection", "Work"),
+    entity("sensor.home_pixel_distance", "1200", device_class="distance"),
+    entity("sensor.home_pixel_direction_of_travel", "towards"),
     entity("script.any"),
 ]}
 
 
 def refused(entity_id, script=None, /, **data):
-    return admin_only.is_refused([entity_id], data, HOME, script)
+    return admin_only.is_refused([entity_id], data, HOME, True, script)
 
 
 @pytest.mark.parametrize("entity_id", [
     "switch.kitchen", "fan.bathroom_heater", "climate.hall", "cover.skylight", "scene.warm", "water_heater.new",
+    "switch.wi_fi_plug", "switch.corner", "scene.made_by_a_hub",
 ])
 def test_recognized_by_kind_or_name(entity_id):
     assert refused(entity_id)
@@ -65,6 +76,20 @@ def test_a_marked_device_is_refused_also_inside_groups():
     assert not refused("switch.switch_3")
 
 
+def test_a_marked_speaker_does_not_play_along():
+    assert not refused("media_player.office")
+    admin_only.mark("media_player.nursery", None)
+    assert refused("media_player.office")
+
+
+def test_marks_hold_while_new_names_are_unknown():
+    everything = list(HOME.values())
+    assert admin_only.visible(everything, False) and not admin_only.is_refused(["light.desk"], {}, HOME, False)
+    admin_only.mark("switch.old_name", "abc")
+    assert admin_only.visible(everything, False) == []
+    assert admin_only.is_refused(["light.desk"], {}, HOME, False)
+
+
 def test_a_mark_survives_a_new_name():
     admin_only.mark("switch.old_name", "abc")
     assert refused("switch.switch_3")
@@ -74,7 +99,8 @@ def test_a_mark_survives_a_new_name():
 
 def test_a_camera_on_the_tv():
     assert refused("media_player.tv", media_content_id="media-source://camera/camera.porch")
-    assert not refused("media_player.tv", media_content_id="https://example.com/a.mp3")
+    assert refused("media_player.tv", media_content_id="media-source://image/image.doorbell")
+    assert not refused("media_player.tv", media_content_id="https://example.com/image.png")
 
 
 @pytest.mark.parametrize("step", [
@@ -110,10 +136,11 @@ def test_an_ordinary_script():
 
 def test_what_is_not_shown():
     admin_only.mark("switch.switch_3", None)
-    shown = {e["entity_id"] for e in admin_only.visible(list(HOME.values()))}
+    shown = {e["entity_id"] for e in admin_only.visible(list(HOME.values()), True)}
     assert HOME.keys() - shown == {
         "switch.switch_3", "group.plugs", "group.inner", "group.family", "person.mia", "camera.porch",
-        "sensor.mias_phone_geocoded_location",
+        "sensor.mias_phone_geocoded_location", "image.doorbell", "automation.arrival",
+        "sensor.pixel_wi_fi_connection", "sensor.home_pixel_distance", "sensor.home_pixel_direction_of_travel",
     }
 
 
@@ -141,6 +168,7 @@ def bridge():
 async def test_tools_tell_members_nothing_hidden(bridge):
     for tool in ("get_history", "get_activity"):
         assert "only an admin" in await use(tool, entity_ids=["light.desk", "person.mia"])
+        assert "only an admin" in await use(tool, entity_ids=["automation.arrival"])
     assert "only an admin" in await use("get_entity_details", entity_id="camera.porch")
     bridge.get_history.assert_not_awaited()
     assert json.loads(await use("find_entities", query="", domain="person"))["entities"] == []

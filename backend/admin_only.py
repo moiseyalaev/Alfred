@@ -14,11 +14,14 @@ from typing import Any, Optional
 
 from . import session
 
-_DOMAINS = {"climate", "water_heater", "camera"}
+_DOMAINS = {"climate", "water_heater", "camera", "image"}  # image: such as a doorbell's last picture
 
-# Where people are. Like cameras and marked devices, these aren't even shown.
-_HIDDEN_DOMAINS = {"camera", "person", "device_tracker", "zone", "geo_location"}
-_LOCATION_WORDS = {"geocoded", "location", "ssid", "bssid"}  # sensors of the Home Assistant phone app
+# Where people are, which an automation's log also tells. Like cameras and marked devices, not even shown.
+_HIDDEN_DOMAINS = {
+    "camera", "image", "person", "device_tracker", "zone", "geo_location", "proximity", "automation",
+}
+# Sensors of the Home Assistant phone app and of its proximity integration
+_LOCATION_WORDS = {"geocoded", "location", "ssid", "bssid", "wifi", "travel"}
 
 # Plugs, relays and helpers say what they are for only in their name
 _NAMED_DOMAINS = {
@@ -26,16 +29,18 @@ _NAMED_DOMAINS = {
 }
 _WORDS = {
     # Thermostats, cameras, water and heat
-    "thermostat", "thermostats", "camera", "cameras", "heater", "heaters", "heating", "boiler", "furnace",
-    "radiator", "radiators", "water", "valve", "shutoff",
+    "thermostat", "thermostats", "hvac", "camera", "cameras", "cam", "cams", "cctv", "heater", "heaters",
+    "heating", "boiler", "boilers", "furnace", "radiator", "radiators", "fireplace", "sauna", "water", "valve",
+    "valves", "shutoff", "sprinkler", "sprinklers", "irrigation", "pump", "pumps",
     # What must stay on
-    "fridge", "refrigerator", "freezer", "router", "modem", "internet", "wifi", "network", "server", "nas",
+    "fridge", "fridges", "refrigerator", "freezer", "freezers", "router", "routers", "modem", "internet", "wifi", "network", "server", "servers",
+    "nas",
     "medical", "cpap", "oxygen", "ventilator", "dialysis",
 }
 _LIGHT_WORDS = {"light", "lights", "lamp", "lamps"}
 
 _ENTITY_ID = re.compile(r"[a-z_]+\.[a-z0-9_]+")
-_SHOWS_CAMERA = re.compile(r"\bcamera\.", re.IGNORECASE)  # such as on a TV
+_SHOWS_CAMERA = re.compile(r"\bcamera\.|media-source://(camera|image)|/(camera|image)_proxy", re.IGNORECASE)  # such as on a TV
 _CHOSEN_LATER = {"area_id", "floor_id", "label_id", "device_id"}
 
 
@@ -68,7 +73,7 @@ def is_marked(entity: dict, marked: set[str]) -> bool:
 
 
 def _words(text: str) -> set[str]:
-    return set(re.findall(r"[a-z]+", text.lower()))
+    return set(re.findall(r"[a-z]+", re.sub(r"wi[ _-]fi", "wifi", text.lower())))
 
 
 def _named(entity: dict) -> set[str]:
@@ -76,9 +81,9 @@ def _named(entity: dict) -> set[str]:
 
 
 def _members(entity: dict) -> list[str]:
-    """What a group or scene is made of."""
-    members = (entity.get("attributes") or {}).get("entity_id")
-    return members if isinstance(members, list) else []
+    """What a group or scene is made of, or the speakers that play along."""
+    attributes = entity.get("attributes") or {}
+    return [m for key in ("entity_id", "group_members") if isinstance(attributes.get(key), list) for m in attributes[key]]
 
 
 def is_built_in(entity: dict) -> bool:
@@ -95,10 +100,11 @@ def is_built_in(entity: dict) -> bool:
 def is_hidden(entity: dict, home: dict[str, dict], marked: set[str]) -> bool:
     """Whether people who aren't admins may not even know about this."""
     def hides(e: dict) -> bool:
-        domain = e["entity_id"].split(".", 1)[0]
+        domain, attributes = e["entity_id"].split(".", 1)[0], e.get("attributes") or {}
         return (
-            domain in _HIDDEN_DOMAINS or is_marked(e, marked) or "latitude" in (e.get("attributes") or {})
-            or domain in ("sensor", "binary_sensor") and bool(_named(e) & _LOCATION_WORDS)
+            domain in _HIDDEN_DOMAINS or is_marked(e, marked) or "latitude" in attributes
+            or domain in ("sensor", "binary_sensor")
+            and (bool(_named(e) & _LOCATION_WORDS) or attributes.get("device_class") == "distance")
         )
 
     # A light group stays visible with a marked light in it, but a group of people says who is home
@@ -106,9 +112,14 @@ def is_hidden(entity: dict, home: dict[str, dict], marked: set[str]) -> bool:
     return hides(entity) or group and any(hides(e) for e in _reach(entity, home))
 
 
-def visible(entities: list[dict]) -> list[dict]:
-    """The entities that someone who isn't an admin may know about. Needs all of the home's for groups."""
+def visible(entities: list[dict], registry_available: bool) -> list[dict]:
+    """The entities that someone who isn't an admin may know about.
+
+    Takes what `bridge.get_entities()` returns for the whole home, because of groups.
+    """
     home, marked = {e["entity_id"]: e for e in entities}, marks()
+    if marked and not registry_available:
+        return []  # a marked device may have been renamed, and that can't be seen yet
     return [e for e in entities if not is_hidden(e, home, marked)]
 
 
@@ -124,14 +135,18 @@ def _reach(entity: dict, home: dict[str, dict]) -> Iterator[dict]:
             left.extend(_members(found))
 
 
-def is_refused(entity_ids: list[str], data: dict, home: dict[str, dict], script: Any = None) -> bool:
+def is_refused(
+    entity_ids: list[str], data: dict, home: dict[str, dict], registry_available: bool, script: Any = None
+) -> bool:
     """Whether a call reaches anything admin-only. `script` is what the called script does."""
+    if not registry_available and marks():
+        return True  # as in `visible`
     named = _find_ids(script)
     if named is None or _SHOWS_CAMERA.search(json.dumps([data, script], default=str)):
         return True
     marked = marks()
     return any(
-        is_built_in(e) or is_marked(e, marked)
+        is_built_in(e) or is_marked(e, marked) or e["entity_id"].startswith("scene.") and not _members(e)
         for i in [*entity_ids, *named] for e in _reach(home.get(i) or {"entity_id": i}, home)
     )
 
