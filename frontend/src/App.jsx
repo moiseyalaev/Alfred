@@ -1,6 +1,7 @@
 import { useRef, useEffect, useCallback, useState } from 'react'
 import useChat from './hooks/useChat'
 import useVoice from './hooks/useVoice'
+import useMediaQuery, { PHONE_QUERY } from './hooks/useMediaQuery'
 import Header from './components/Header'
 import EmptyState from './components/EmptyState'
 import ChatMessage from './components/ChatMessage'
@@ -43,6 +44,17 @@ export default function App() {
   const splitContainerRef = useRef(null)
   const dragging = useRef(false)
 
+  // Phones are too narrow for a split, so chat and YAML become tabs there.
+  // Both stay mounted, which keeps local YAML edits when switching.
+  const isPhone = useMediaQuery(PHONE_QUERY)
+  const [phoneTab, setPhoneTab] = useState('chat')
+  const [shownAutomation, setShownAutomation] = useState(null)
+  if (chat.pendingAutomation !== shownAutomation) {
+    // A new draft arrived (or was dismissed): bring the relevant tab forward
+    setShownAutomation(chat.pendingAutomation)
+    setPhoneTab(chat.pendingAutomation ? 'yaml' : 'chat')
+  }
+
   const [showHistory, setShowHistory] = useState(false)
   const closeHistory = useCallback(() => setShowHistory(false), [])
 
@@ -64,6 +76,13 @@ export default function App() {
     }
     prevMessageCount.current = chat.messages.length
   }, [chat.isStreaming, chat.messages])
+
+  // A hidden pane can't scroll, so catch up when the chat tab is shown again
+  useEffect(() => {
+    if (isPhone && phoneTab === 'chat') {
+      scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight })
+    }
+  }, [isPhone, phoneTab])
 
   // Speak the last assistant message once streaming completes
   useEffect(() => {
@@ -93,18 +112,30 @@ export default function App() {
 
     const onUp = () => {
       dragging.current = false
-      document.removeEventListener('mousemove', onMove)
-      document.removeEventListener('mouseup', onUp)
+      document.removeEventListener('pointermove', onMove)
+      document.removeEventListener('pointerup', onUp)
+      document.removeEventListener('pointercancel', onUp)
     }
 
-    document.addEventListener('mousemove', onMove)
-    document.addEventListener('mouseup', onUp)
+    document.addEventListener('pointermove', onMove)
+    document.addEventListener('pointerup', onUp)
+    document.addEventListener('pointercancel', onUp)
   }, [splitDir])
 
   const toggleDirection = useCallback(() => {
     setSplitDir(d => d === 'horizontal' ? 'vertical' : 'horizontal')
     setSplitRatio(DEFAULT_RATIO)
   }, [])
+
+  const confirmDeploy = () => {
+    setPhoneTab('chat')
+    chat.confirm()
+  }
+
+  const fixWithAI = (message) => {
+    setPhoneTab('chat')
+    chat.send(message)
+  }
 
   const showPanel = !!chat.pendingAutomation
   const visibleMessages = chat.messages.filter(m => !m.hidden)
@@ -143,6 +174,8 @@ export default function App() {
         onStartListening={voice.startListening}
         onStopListening={voice.stopListening}
         hasRecognition={voice.hasRecognition}
+        voiceError={voice.voiceError}
+        onClearVoiceError={voice.clearVoiceError}
       />
     </div>
   )
@@ -161,6 +194,25 @@ export default function App() {
 
       {registryAvailable === false && <StatusBanner />}
 
+      {showPanel && isPhone && (
+        <div className={styles.tabs} role="tablist">
+          {[['chat', 'Chat'], ['yaml', 'Draft YAML']].map(([id, label]) => (
+            <button
+              key={id}
+              role="tab"
+              aria-selected={phoneTab === id}
+              className={`${styles.tab} ${phoneTab === id ? styles.tabActive : ''}`}
+              onClick={() => setPhoneTab(id)}
+            >
+              {label}
+              {id === 'chat' && phoneTab !== 'chat' && chat.isStreaming && (
+                <span className={styles.tabDot} aria-label="Reply in progress" />
+              )}
+            </button>
+          ))}
+        </div>
+      )}
+
       {showPanel ? (
         <div
           ref={splitContainerRef}
@@ -171,7 +223,9 @@ export default function App() {
           <div
             className={styles.splitChat}
             style={
-              splitDir === 'horizontal'
+              isPhone
+                ? { flex: 1, display: phoneTab === 'chat' ? undefined : 'none' }
+                : splitDir === 'horizontal'
                 ? { width: `${splitRatio}%` }
                 : { height: `${splitRatio}%` }
             }
@@ -182,11 +236,12 @@ export default function App() {
           {/* Draggable divider */}
           <div
             className={`${styles.divider} ${splitDir === 'horizontal' ? styles.dividerH : styles.dividerV}`}
-            onMouseDown={startDrag}
+            style={isPhone ? { display: 'none' } : undefined}
+            onPointerDown={startDrag}
           >
             <button
               className={styles.dirToggle}
-              onMouseDown={e => e.stopPropagation()}
+              onPointerDown={e => e.stopPropagation()}
               onClick={toggleDirection}
               title={splitDir === 'horizontal' ? 'Switch to top / bottom' : 'Switch to left / right'}
             >
@@ -195,13 +250,16 @@ export default function App() {
           </div>
 
           {/* Automation panel */}
-          <div className={styles.splitPanel}>
+          <div
+            className={styles.splitPanel}
+            style={isPhone && phoneTab !== 'yaml' ? { display: 'none' } : undefined}
+          >
             <AutomationPanel
               automation={chat.pendingAutomation}
-              onConfirm={chat.confirm}
+              onConfirm={confirmDeploy}
               onDismiss={chat.dismissAutomation}
               onYamlChange={chat.updateEditedYaml}
-              onFixWithAI={chat.send}
+              onFixWithAI={fixWithAI}
               isConfirming={chat.isConfirming}
             />
           </div>

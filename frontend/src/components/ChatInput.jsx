@@ -3,6 +3,7 @@ import { Send, Mic, Square } from 'lucide-react'
 import SlashPicker from './SlashPicker'
 import ConfirmModal from './ConfirmModal'
 import useEditableList from '../hooks/useEditableList'
+import useMediaQuery, { TOUCH_QUERY } from '../hooks/useMediaQuery'
 import styles from './ChatInput.module.css'
 
 export default function ChatInput({
@@ -14,16 +15,20 @@ export default function ChatInput({
   onStartListening,
   onStopListening,
   hasRecognition,
+  voiceError,
+  onClearVoiceError,
 }) {
   const [text, setText] = useState('')
   const [pendingItem, setPendingItem] = useState(null)
   const inputRef = useRef(null)
   const wrapperRef = useRef(null)
   const editable = useEditableList()
+  const isTouch = useMediaQuery(TOUCH_QUERY)
 
   useEffect(() => {
-    if (!disabled) inputRef.current?.focus()
-  }, [disabled])
+    // On touch devices focusing opens the keyboard over the reply, so wait for a tap
+    if (!disabled && !isTouch) inputRef.current?.focus()
+  }, [disabled, isTouch])
 
   const showPicker = text.startsWith('/') && !pendingItem
 
@@ -98,12 +103,16 @@ export default function ChatInput({
             ref={inputRef}
             className={styles.input}
             value={text}
-            onChange={(e) => setText(e.target.value)}
+            onChange={(e) => {
+              setText(e.target.value)
+              onClearVoiceError()
+            }}
             onKeyDown={handleKeyDown}
             placeholder={
               isListening ? 'Listening...'
               : isDeploying ? 'Deploying to Home Assistant — please wait…'
               : disabled ? 'Waiting for response…'
+              : isTouch ? 'Control a device or describe an automation…'
               : 'Control a device, describe an automation, or type / to edit one…'
             }
             disabled={disabled}
@@ -129,8 +138,11 @@ export default function ChatInput({
             </button>
           </div>
         </div>
+        {voiceError && <p className={styles.voiceError} role="alert">{voiceError}</p>}
         <p className={styles.hint}>
-          {isDeploying ? 'Writing to Home Assistant and reloading…' : 'Press Enter to send · Shift+Enter for new line · / to edit existing'}
+          {isDeploying ? 'Writing to Home Assistant and reloading…'
+            : isTouch ? 'Type / to edit an existing automation or script'
+            : 'Press Enter to send · Shift+Enter for new line · / to edit existing'}
         </p>
       </form>
 
