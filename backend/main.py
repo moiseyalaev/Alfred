@@ -9,11 +9,12 @@ from contextlib import asynccontextmanager
 import httpx
 import yaml as pyyaml
 from fastapi import Depends, FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from .access import AccessMiddleware
-from .auth import AuthMiddleware, Refused, current_user, refused_response
+from .auth import AuthMiddleware, Refused, current_user, invalid_response, refused_response
 from .auth import router as auth_router
 from . import speech, tools, usage, users, versions
 from .bridge_client import (
@@ -82,6 +83,7 @@ app = FastAPI(
 app.add_middleware(AuthMiddleware)
 app.add_middleware(AccessMiddleware)  # added last, so it runs first
 app.add_exception_handler(Refused, refused_response)
+app.add_exception_handler(RequestValidationError, invalid_response)
 app.include_router(auth_router)
 
 

@@ -131,6 +131,14 @@ def test_sign_in_and_out(client):
     assert client.get("/api/usage").status_code == 401
 
 
+def test_refused_input_is_not_repeated(client):
+    for password in (r"\ud800", "secret" * 200):  # half a character, and too long
+        response = client.post("/api/auth/login", content=f'{{"username": "owner", "password": "{password}"}}',
+                               headers={"Content-Type": "application/json"})
+        assert response.status_code == 422
+        assert "password" in response.json()["error"] and "secret" not in response.text
+
+
 def test_cookie_is_secure_over_https(client):
     response = client.post("/api/auth/login", json={"username": "owner", "password": PASSWORD},
                            headers={"X-Forwarded-Proto": "https"})

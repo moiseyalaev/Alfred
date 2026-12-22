@@ -19,6 +19,7 @@ import time
 from typing import Optional
 
 from fastapi import APIRouter, Depends, Request, Response
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.requests import HTTPConnection
@@ -47,6 +48,12 @@ class Refused(Exception):
 
 async def refused_response(_: Request, exc: Refused) -> JSONResponse:
     return JSONResponse({"error": exc.message}, status_code=exc.status)
+
+
+async def invalid_response(_: Request, exc: RequestValidationError) -> JSONResponse:
+    """FastAPI's own answer repeats the input, which can be a password or impossible to encode."""
+    problems = "; ".join(f"{e['loc'][-1]}: {e['msg']}" for e in exc.errors())
+    return JSONResponse({"error": problems}, status_code=422)
 
 
 class AuthMiddleware:

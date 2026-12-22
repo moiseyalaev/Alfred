@@ -66,3 +66,16 @@ async def test_every_request_carries_the_bridge_key():
         route = mock.get("/home").mock(return_value=httpx.Response(200, json={}))
         await bridge_client.get_home()
     assert route.calls[0].request.headers["Authorization"] == f"Bearer {bridge_client.bridge_key(settings.ha_token)}"
+
+
+@pytest.mark.asyncio
+async def test_locations_and_picture_keys_are_left_out():
+    person = {"entity_id": "person.ann", "state": "home", "attributes": {
+        "friendly_name": "Ann", "latitude": 1.5, "longitude": 2.5, "gps_accuracy": 3,
+        "access_token": "key", "entity_picture": "/api/x?token=key"}}
+    clean = {**person, "attributes": {"friendly_name": "Ann"}}
+    with respx.mock(base_url=settings.bridge_url) as mock:
+        mock.get("/entities/person.ann").mock(return_value=httpx.Response(200, json=person))
+        mock.post("/services").mock(return_value=httpx.Response(200, json={"states": [person]}))
+        assert await bridge_client.get_entity("person.ann") == clean
+        assert await bridge_client.call_service("x", "y", ["person.ann"], {}) == [clean]

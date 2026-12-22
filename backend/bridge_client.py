@@ -79,10 +79,19 @@ async def get_registry_status() -> bool:
         return False
 
 
+# Claude has no use for them: where people are to the metre, and keys to camera and cover pictures
+_PRIVATE_ATTRIBUTES = {"latitude", "longitude", "gps_accuracy", "access_token", "entity_picture"}
+
+
+def _without_private(entity: dict) -> dict:
+    attributes = entity.get("attributes") or {}
+    return {**entity, "attributes": {k: v for k, v in attributes.items() if k not in _PRIVATE_ATTRIBUTES}}
+
+
 async def get_entity(entity_id: str) -> dict:
     r = await get_client().get(f"{settings.bridge_url}/entities/{entity_id}")
     r.raise_for_status()
-    return r.json()
+    return _without_private(r.json())
 
 
 async def call_service(domain: str, service: str, entity_ids: list[str], data: dict) -> list[dict]:
@@ -93,7 +102,7 @@ async def call_service(domain: str, service: str, entity_ids: list[str], data: d
         timeout=30,
     )
     r.raise_for_status()
-    return r.json()["states"] or []
+    return [_without_private(e) for e in r.json()["states"] or []]
 
 
 async def write_automation(automation_id: str, yaml_content: str) -> None:
