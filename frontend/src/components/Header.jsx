@@ -9,7 +9,7 @@ export default function Header({ onReset, onOpenHistory, onOpenSpending, voiceEn
           <Zap size={20} />
         </div>
         <div className={styles.titleGroup}>
-          <h1 className={styles.title}>Automation Assistant</h1>
+          <h1 className={styles.title}>Alfred</h1>
           <span className={styles.badge}>Home Assistant</span>
         </div>
       </div>
