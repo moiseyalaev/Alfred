@@ -5,12 +5,14 @@
 Needs Home Assistant OS on a 64-bit ARM device, such as Home Assistant Yellow or Green, or a Raspberry Pi 4 or 5. Supervisor must be 2026.10.2 or later: older ones let every Home Assistant user open the app, not only administrators.
 
 1. Go to **Settings → Apps → App store → ⋮ → Repositories** and add
-   `https://github.com/moiseyalaev/HomeAssistant-Automation-Assistant`.
+   `https://github.com/moiseyalaev/Alfred`.
 2. Open **Alfred** in the store and install it.
 3. On the **Configuration** tab, enter your Anthropic API key.
 4. Start the app and turn on **Show in sidebar**.
 
 Home Assistant offers new versions like any other update.
+
+If you added the repository under its old address, `https://github.com/moiseyalaev/HomeAssistant-Automation-Assistant`, leave it that way. Updates still arrive, because GitHub forwards the old address. Home Assistant would treat the new address as a different app, without your settings and chats.
 
 ## Use it from a phone or another computer
 
