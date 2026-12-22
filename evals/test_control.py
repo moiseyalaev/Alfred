@@ -22,9 +22,31 @@ def control(entity_id, service, **data):
     return ("control_device", {"entity_ids": [entity_id], "service": service, "data": data})
 
 
+def control_and_reply(entity_id, service, reply, **data):
+    name, call = control(entity_id, service, **data)
+    return (name, {**call, "reply": reply})
+
+
 @scripted([control("light.desk_lamp", "turn_off")], ["The desk lamp is off."])
 def test_turns_off_one_light(home, chat):
     chat.say("turn off the desk lamp")
+    assert home.changed() == {"light.desk_lamp": "off"}
+
+
+@scripted([control_and_reply("light.desk_lamp", "turn_off", "The desk lamp is off.")])
+def test_a_simple_command_takes_one_request(home, chat):
+    assert "off" in chat.say("switch off the desk lamp").lower()
+    assert home.changed() == {"light.desk_lamp": "off"}
+    assert chat.model_turns() == 1, "a second request only to say it worked makes the user wait"
+
+
+@scripted(
+    [control("light.desk_lamp", "turn_off"), ("find_entities", {"query": "living room temperature"})],
+    ["The desk lamp is off and it's 23.5 degrees."],
+)
+def test_still_answers_the_rest_of_the_message(home, chat):
+    home.set_sensor("sensor.living_room_temperature", "23.5")
+    assert "23.5" in chat.say("Turn off the desk lamp and tell me how warm the living room is")
     assert home.changed() == {"light.desk_lamp": "off"}
 
 

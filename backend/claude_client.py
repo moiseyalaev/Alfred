@@ -11,6 +11,8 @@ that reads or changes automations.
 from __future__ import annotations
 
 import json
+import logging
+import time
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
 
@@ -20,6 +22,8 @@ from .config import settings
 from . import devices
 from . import tools as tool_module
 from . import usage
+
+log = logging.getLogger(__name__)
 
 client = anthropic.AsyncAnthropic(api_key=settings.anthropic_api_key)
 
@@ -39,18 +43,23 @@ class Role:
     effort: str
     max_tokens: int  # includes thinking
     tools: list[dict]
+    prompt_cache: dict  # how long Claude keeps the system prompt ready to use
 
     @property
     def tool_names(self) -> set[str]:
         return {t["name"] for t in self.tools}
 
 
-CHAT = Role("chat", settings.chat_model, "low", 8000, tool_module.CHAT_TOOLS)
-MEMBER = Role("member", settings.chat_model, "low", 8000, tool_module.MEMBER_TOOLS)
-# propose_solutions carries up to three complete automations
-EXPERT = Role("expert", settings.expert_model, "medium", 32000, tool_module.EXPERT_TOOLS)
+CACHE = {"type": "ephemeral"}  # 5 minutes
+# Costs 2x instead of 1.25x to store, which is little at the chat model's price
+CACHE_FOR_AN_HOUR = {"type": "ephemeral", "ttl": "1h"}
 
-CACHE = {"type": "ephemeral"}
+# Commands come minutes apart, and each should find the description of the home still cached
+CHAT = Role("chat", settings.chat_model, "low", 8000, tool_module.CHAT_TOOLS, CACHE_FOR_AN_HOUR)
+MEMBER = Role("member", settings.chat_model, "low", 8000, tool_module.MEMBER_TOOLS, CACHE_FOR_AN_HOUR)
+# propose_solutions carries up to three complete automations
+EXPERT = Role("expert", settings.expert_model, "medium", 32000, tool_module.EXPERT_TOOLS, CACHE)
+
 REFUSED = "Sorry, I can't help with that request."
 
 
@@ -114,10 +123,11 @@ async def stream_chat(
     approved = session.get("pending_automation") if confirmed else None
 
     while True:
+        asked_at = time.monotonic()
         async with client.messages.stream(
             model=role.model,
             max_tokens=role.max_tokens,
-            system=[{"type": "text", "text": prompts[role.name], "cache_control": CACHE}],
+            system=[{"type": "text", "text": prompts[role.name], "cache_control": role.prompt_cache}],
             messages=messages,
             tools=role.tools,
             output_config={"effort": role.effort},
@@ -133,6 +143,8 @@ async def stream_chat(
 
             final = await stream.get_final_message()
 
+        answered_at = time.monotonic()
+        log.info("timing: %s took %.2fs", role.name, answered_at - asked_at)
         usage.record(role.name, role.model, final.usage)
 
         # Serialize content to dicts for storage and replay.
@@ -192,10 +204,18 @@ async def stream_chat(
                 "content": result_str,
             })
 
+        calls = [b for b in saved_dicts if b["type"] == "tool_use"]
+        log.info("timing: %s took %.2fs", ", ".join(c["name"] for c in calls), time.monotonic() - answered_at)
         results = {"role": "user", "content": tool_results}
         messages.extend([{"role": "assistant", "content": content_dicts}, results])
         session["history"].extend([{"role": "assistant", "content": saved_dicts}, results])
         save()
+
+        if reply := devices.finished_reply(calls, [r["content"] for r in tool_results]):
+            session["history"].append({"role": "assistant", "content": [{"type": "text", "text": reply}]})
+            save()
+            yield f"data: {json.dumps({'text': chr(10) * 2 + reply if said_something else reply})}\n\n"
+            break
 
         if next_role is not role:
             # The chat model's thinking is tied to its own prompt and tools

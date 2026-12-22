@@ -239,3 +239,30 @@ async def test_only_admins_reach_risky_devices_and_automations(bridge, entity_id
 @pytest.mark.asyncio
 async def test_members_control_ordinary_devices(bridge):
     assert json.loads(await control({}, "light.desk", "turn_on", is_admin=False))["ok"]
+
+
+LAMP_ON = {"state": "on", "attributes": {"brightness": 77, "color_temp_kelvin": 2700}}
+HEATING = {"state": "heat", "attributes": {"temperature": 21.0}}
+
+
+@pytest.mark.parametrize("domain,service,data,state,confirmed", [
+    ("light", "turn_on", {}, LAMP_ON, True),
+    ("light", "turn_on", {"brightness_pct": 30, "color_temp_kelvin": 2700}, LAMP_ON, True),
+    ("light", "turn_on", {"brightness_pct": 80}, LAMP_ON, False),
+    ("light", "turn_on", {"brightness_step_pct": -20}, LAMP_ON, False),
+    ("light", "toggle", {}, LAMP_ON, False),
+    ("automation", "turn_off", {}, LAMP_ON, False),
+    ("climate", "set_temperature", {"temperature": 21}, HEATING, True),
+    ("climate", "set_temperature", {"temperature": 23}, HEATING, False),
+    ("climate", "set_hvac_mode", {"hvac_mode": "heat"}, HEATING, True),
+    ("cover", "close_cover", {}, {"state": "closing", "attributes": {}}, False),
+    ("scene", "turn_on", {}, {"state": "2026-12-22T06:00:00", "attributes": {}}, True),
+])
+def test_only_what_the_states_show_counts_as_confirmed(domain, service, data, state, confirmed):
+    call = {"domain": domain, "service": service, "data": data, "entity_ids": [f"{domain}.a"]}
+    assert devices._is_confirmed(call, [state]) is confirmed
+
+
+def test_an_entity_that_was_not_read_back_is_not_confirmed():
+    call = {"domain": "light", "service": "turn_on", "data": {}, "entity_ids": ["light.a", "light.b"]}
+    assert not devices._is_confirmed(call, [LAMP_ON])

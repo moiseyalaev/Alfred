@@ -45,6 +45,9 @@ from .session import get_or_create, visible_messages
 from .session import init as init_sessions
 from .session import save as save_session
 
+# Without this only warnings are printed, and not what each reply took and cost
+logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
+logging.getLogger("httpx").setLevel(logging.WARNING)  # a line for every request to the bridge
 log = logging.getLogger(__name__)
 
 # HA entity domains that can appear as entity_ids in automations
