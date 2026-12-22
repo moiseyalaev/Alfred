@@ -78,7 +78,7 @@ Home Assistant keeps the last 5 runs of each automation by default, so report a 
 - Validation before deploy: YAML parsing, required fields, and a check that every referenced entity exists
 - Chats and unconfirmed drafts survive a page reload or a backend restart
 - Version history for automations and scripts, with one-click restore (see below)
-- Voice input and spoken replies through the browser's Web Speech API
+- Voice input and spoken replies through the browser's Web Speech API: your words appear as you speak, and you can edit them before sending
 - Connection status banner when the bridge or the registry is unavailable
 - Automations are written as Home Assistant config entries, so they stay editable in the HA UI
 

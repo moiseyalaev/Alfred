@@ -3,6 +3,7 @@ import { Send, Mic, Square } from 'lucide-react'
 import SlashPicker from './SlashPicker'
 import ConfirmModal from './ConfirmModal'
 import useEditableList from '../hooks/useEditableList'
+import { appendSpoken } from '../hooks/transcript'
 import useMediaQuery, { TOUCH_QUERY } from '../hooks/useMediaQuery'
 import styles from './ChatInput.module.css'
 
@@ -12,6 +13,7 @@ export default function ChatInput({
   disabled,
   isDeploying,
   isListening,
+  transcript,
   onStartListening,
   onStopListening,
   hasRecognition,
@@ -30,6 +32,21 @@ export default function ChatInput({
     if (!disabled && !isTouch) inputRef.current?.focus()
   }, [disabled, isTouch])
 
+  // While listening, show the words after anything already typed
+  const shownText = isListening ? appendSpoken(text, transcript) : text
+
+  useEffect(() => {
+    if (isListening && inputRef.current) inputRef.current.scrollTop = inputRef.current.scrollHeight
+  }, [isListening, shownText])
+
+  const startListening = () => {
+    onStartListening((spoken) => {
+      setText(prev => appendSpoken(prev, spoken))
+      // Same as above: on touch devices the keyboard opens when they tap to edit
+      if (!isTouch) inputRef.current?.focus()
+    })
+  }
+
   const showPicker = text.startsWith('/') && !pendingItem
 
   useEffect(() => {
@@ -47,7 +64,7 @@ export default function ChatInput({
   const handleSubmit = (e) => {
     e?.preventDefault()
     const trimmed = text.trim()
-    if (!trimmed || disabled) return
+    if (!trimmed || disabled || isListening) return
     if (showPicker || pendingItem) return
     onSend(trimmed)
     setText('')
@@ -57,6 +74,14 @@ export default function ChatInput({
     // The confirm modal owns Enter/Escape; don't also send the "/edit ..." text as chat.
     if (pendingItem) {
       e.preventDefault()
+      return
+    }
+    // Enter ends dictation; a second Enter sends, after a chance to edit
+    if (isListening) {
+      if (e.key === 'Enter') {
+        e.preventDefault()
+        onStopListening()
+      }
       return
     }
     if (showPicker) {
@@ -101,8 +126,9 @@ export default function ChatInput({
           )}
           <textarea
             ref={inputRef}
-            className={styles.input}
-            value={text}
+            className={`${styles.input} ${isListening ? styles.interim : ''}`}
+            value={shownText}
+            readOnly={isListening}
             onChange={(e) => {
               setText(e.target.value)
               onClearVoiceError()
@@ -123,7 +149,7 @@ export default function ChatInput({
               <button
                 type="button"
                 className={`${styles.btn} ${isListening ? styles.listening : ''}`}
-                onClick={isListening ? onStopListening : onStartListening}
+                onClick={isListening ? onStopListening : startListening}
                 title={isListening ? 'Stop listening' : 'Voice input'}
               >
                 {isListening ? <Square size={14} /> : <Mic size={14} />}
@@ -132,7 +158,7 @@ export default function ChatInput({
             <button
               type="submit"
               className={`${styles.btn} ${styles.sendBtn}`}
-              disabled={!text.trim() || disabled || showPicker}
+              disabled={!text.trim() || disabled || showPicker || isListening}
             >
               <Send size={14} />
             </button>
@@ -140,7 +166,8 @@ export default function ChatInput({
         </div>
         {voiceError && <p className={styles.voiceError} role="alert">{voiceError}</p>}
         <p className={styles.hint}>
-          {isDeploying ? 'Writing to Home Assistant and reloading…'
+          {isListening ? 'Tap stop when you are done. You can edit before sending.'
+            : isDeploying ? 'Writing to Home Assistant and reloading…'
             : isTouch ? 'Type / to edit an existing automation or script'
             : 'Press Enter to send · Shift+Enter for new line · / to edit existing'}
         </p>

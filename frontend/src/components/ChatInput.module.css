@@ -34,7 +34,13 @@
   resize: none;
   min-height: 36px;
   max-height: 120px;
+  field-sizing: content;  /* grow with the text, so a long dictation can be read */
   padding: 6px 0;
+}
+
+.interim {
+  color: var(--text-secondary);
+  font-style: italic;
 }
 
 .input::placeholder {
@@ -110,7 +116,6 @@
   }
   .input {
     font-size: 16px;
-    field-sizing: content;  /* grow with the text; one row is unreadable on a phone */
   }
   .btn {
     width: 40px;
