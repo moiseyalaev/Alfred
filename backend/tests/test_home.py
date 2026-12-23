@@ -48,6 +48,31 @@ def test_lists_rooms_with_what_people_use():
     assert seen["is_night"] and [s["name"] for s in seen["scenes"]] == ["Film", "Leave"]
 
 
+def test_scenes_name_the_room_they_are_in():
+    seen = home.describe([entity("scene.relax", area="Office"), entity("scene.away")], True, is_admin=True)
+    assert {s["id"]: s["room"] for s in seen["scenes"]} == {"scene.relax": "Office", "scene.away": ""}
+
+
+@pytest.mark.parametrize("color, expected", [([255, 0, 300], [255, 0, 255]), ((1, 2, 3), [1, 2, 3]), (None, None), ("red", None), ([1], None)])
+def test_a_light_has_its_color(color, expected):
+    seen = home.describe([entity("light.a", rgb_color=color)], True, is_admin=True)
+    assert seen["rooms"][0]["devices"][0]["color"] == expected
+
+
+def test_the_weather_outside():
+    rain = entity("weather.forecast_home", "rainy", temperature=8.4, wind_speed=12, wind_speed_unit="km/h")
+    other = entity("weather.airport", "sunny", temperature=9)
+    seen = home.describe([other, rain], True, is_admin=False)
+    assert seen["weather"] == {"condition": "rainy", "temperature": 8.4, "wind_speed": 12, "wind_unit": "km/h"}
+    assert home.describe([other, entity("weather.forecast_home", "unavailable")], True, is_admin=True)["weather"]["condition"] == "sunny"
+    assert home.describe(HOME, True, is_admin=True)["weather"] is None
+
+
+def test_a_printers_heat_is_not_the_rooms():
+    warm = [entity(f"sensor.p2s_{part}_temperature", "60", "Guest", device_class="temperature") for part in ("chamber", "nozzle", "bed")]
+    assert home.describe(warm, True, is_admin=True)["rooms"] == []
+
+
 @pytest.mark.parametrize("value", ["nan", "unavailable", None, "inf"])
 def test_a_sensor_without_a_reading_is_no_temperature(value):
     seen = home.describe([entity("sensor.t", value, "Office", device_class="temperature")], True, is_admin=True)

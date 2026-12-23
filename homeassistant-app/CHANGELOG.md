@@ -1,7 +1,12 @@
 # Changelog
 
-## 1.5.1
+## 1.6.0
 
+- The home screen is made for phones. The house has at most three stories and fills the screen, and a tap on a room opens its devices below it. One tap shows what is on, your locks and doors, the climate, your scenes and what just happened.
+- Rooms look like what they are called: bedrooms, a laundry, a gym, a workshop, a server closet and many more.
+- The house shows what is really on. Each lamp shines in its own color, and TVs, fans and washers run when they do.
+- It shows the weather outside, with the temperature: rain, snow, fog, wind, clouds and thunderstorms.
+- Alfred's face at the top left is now the menu, with your profile, spending and version history. On a phone there is no bar at the top any more.
 - After an update, Alfred no longer keeps showing his old screens. A page that was open during the update offers to reload.
 
 ## 1.5.0

@@ -30,3 +30,7 @@
 .reload:hover {
   background: var(--accent-glow);
 }
+
+@media (max-width: 640px) {
+  .banner { min-height: 54px; padding-left: 60px; } /* beside Alfred */
+}

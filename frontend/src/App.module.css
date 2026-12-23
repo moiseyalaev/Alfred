@@ -184,6 +184,8 @@
 
 @media (max-width: 640px) {
   .messages {
-    padding: 14px 12px;
+    padding: 58px 12px 14px;
   }
+  .tabs { padding-left: 56px; } /* Alfred floats there */
+  .tabs ~ .splitContainer .messages { padding-top: 14px; }
 }

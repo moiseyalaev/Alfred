@@ -45,3 +45,7 @@
   color: rgb(202, 138, 4);
   background: rgba(234, 179, 8, 0.12);
 }
+
+@media (max-width: 640px) {
+  .banner { min-height: 54px; padding-left: 60px; } /* beside Alfred */
+}

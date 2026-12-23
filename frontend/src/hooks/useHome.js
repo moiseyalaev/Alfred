@@ -74,7 +74,7 @@ export default function useHome({ isShown, withActivity }) {
   })), [home, expected])
 
   return {
-    rooms, scenes: home?.scenes ?? [], isNight: home?.is_night ?? true,
+    rooms, scenes: home?.scenes ?? [], isNight: home?.is_night ?? true, weather: home?.weather ?? null,
     readError, pressError, changes, asking, answer, press, refresh,
   }
 }

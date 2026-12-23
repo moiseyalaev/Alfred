@@ -91,3 +91,45 @@ export function summarize(rooms) {
     warmth: warmth.length ? `${Math.round(warmth.reduce((a, b) => a + b, 0) / warmth.length)}° inside` : null,
   }
 }
+
+/** The room a scene belongs to: Home Assistant's, else the one its name starts with, else ''. */
+export function roomOfScene(scene, rooms) {
+  if (scene.room) return scene.room
+  const name = scene.name.toLowerCase()
+  const found = rooms.filter(r => r.name && name.startsWith(`${r.name.toLowerCase()} `))
+  return found.sort((a, b) => b.name.length - a.name.length)[0]?.name ?? ''
+}
+
+const MANY = 3 // so many scenes with the same first words belong together, as a lamp app names them
+
+/**
+ * Scenes in groups, those for the whole home first: [{ title, room, scenes }]. `title` is a room, the
+ * words that several scenes start with, or ''.
+ */
+export function groupScenes(scenes, rooms) {
+  const groups = new Map()
+  const add = (title, room, scene) => {
+    const key = title.toLowerCase()
+    if (!groups.has(key)) groups.set(key, { title, room, scenes: [] })
+    groups.get(key).scenes.push(scene)
+  }
+  const roomless = []
+  for (const scene of scenes) {
+    const room = roomOfScene(scene, rooms)
+    if (room) add(room, room, scene)
+    else roomless.push(scene)
+  }
+  const firstWord = (scene) => scene.name.split(' ')[0]
+  for (const scene of roomless) {
+    const alike = roomless.filter(s => firstWord(s) === firstWord(scene) && s.name.includes(' '))
+    if (alike.length < MANY || !alike.includes(scene)) {
+      add('', '', scene)
+      continue
+    }
+    // "Living Room Bright" and "Living Room Relax" share two words, but one word has to stay
+    const words = alike.map(s => s.name.split(' ').slice(0, -1))
+    const shared = words[0].filter((_, i) => words.every(w => w.slice(0, i + 1).join(' ') === words[0].slice(0, i + 1).join(' ')))
+    add(shared.join(' '), '', scene)
+  }
+  return [...groups.values()].sort((a, b) => a.title.localeCompare(b.title))
+}
