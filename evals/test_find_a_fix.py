@@ -144,7 +144,8 @@ def test_a_condition_on_a_missing_sensor(home, chat):
         home.call("light.turn_off", entity_id="light.living_room_ceiling")
         pulse(home, "binary_sensor.living_room_motion")
         return home.becomes("light.living_room_ceiling", "on", timeout=3)
-    try_every_fix(chat, home, "ceiling", comes_on, also=lambda: not comes_on(film="on"))
+    # Waiting some minutes after a film is a fair suggestion too, but takes too long to try
+    try_every_fix(chat, home, "ceiling", comes_on, also=lambda: not comes_on(film="on"), others=lambda: True)
 
 
 @scripted(

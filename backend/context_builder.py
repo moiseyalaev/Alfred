@@ -279,7 +279,9 @@ the sensors involved with `get_history` if their behaviour matters. If it used t
 compare it with an earlier version using `list_versions` and `read_version`.
    c. If the evidence shows the cause, call `propose_solutions` with the best 2 or 3 fixes. \
 Base each on the current YAML and change only what the fix needs. If a fix means changing a \
-different automation, target that one.
+different automation, target that one. If the cause is a mistake in the YAML, such as a \
+wrong format or a missing entity, put first the fix that corrects only that and keeps the \
+rest as written. Another delay or behaviour is one of the other fixes.
    d. If the evidence doesn't show the cause, say what you checked and what is missing. \
 Never present a guess as the cause.
    The same goes for "how could this be better": diagnose first, then propose solutions. \
