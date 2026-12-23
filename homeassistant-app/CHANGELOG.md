@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.4.0
+
+- Alfred finds out why a device or integration is offline. He checks its state and reads the logs of Home Assistant, its apps, the Supervisor and the host. Secrets he recognizes are removed first.
+- He can reload an integration, or restart an app or Home Assistant, after you confirm.
+- He connects new devices, opens Zigbee pairing (ZHA) and renews sign-ins with a form in the chat. What you type there goes to Home Assistant, never to Claude.
+- After Alfred has read a log, every change to a device in that reply waits for Confirm.
+- To read those logs, the app now has the **manager** role. See "Security" in the documentation.
+
 ## 1.3.0
 
 - Local speech recognition, as an option. It knows your room and device names.
