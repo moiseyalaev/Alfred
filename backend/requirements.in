@@ -1,0 +1,11 @@
+# What the backend needs. requirements.txt pins it, so every copy of Alfred runs the same versions:
+#   uv pip compile --universal --python-version 3.12 --upgrade backend/requirements.in -o backend/requirements.txt
+fastapi>=0.111.0
+uvicorn[standard]>=0.29.0
+anthropic>=2.24.0
+httpx>=0.27.0
+pydantic-settings>=2.2.0
+pyyaml>=6.0.1
+pytest>=8.0.0
+pytest-asyncio>=0.23.0
+respx>=0.21.0

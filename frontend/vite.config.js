@@ -1,5 +1,8 @@
+import process from 'node:process'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
+
+const backend = `http://localhost:${process.env.APP_PORT || 8000}`
 
 export default defineConfig({
   plugins: [react()],
@@ -8,10 +11,10 @@ export default defineConfig({
     port: 5173,
     proxy: {
       '/api': {
-        target: 'http://localhost:8000',
+        target: backend,
       },
       '/health': {
-        target: 'http://localhost:8000',
+        target: backend,
       },
     },
   },

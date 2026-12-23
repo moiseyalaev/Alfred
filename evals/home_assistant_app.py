@@ -59,26 +59,24 @@ class HomeAssistantApp:
         self.data = Path(tempfile.mkdtemp(prefix="ha-app-"))
         (self.data / "options.json").write_text(json.dumps({
             "anthropic_api_key": self._env.get("ANTHROPIC_API_KEY") or os.environ["ANTHROPIC_API_KEY"],
-            "expert_model": "claude-opus-5-6", "simulated_tests": False,
+            "expert_model": "claude-opus-5-6", "simulated_tests": False, "local_speech": False,
         }))
         self._server = uvicorn.Server(uvicorn.Config(self._supervisor(), port=self.port, log_level="warning"))
         threading.Thread(target=self._server.run, daemon=True).start()
 
         changes = {
-            "APP": ROOT, "DATA": self.data, "INBOX": self.data / "inbox",
-            "PORT": str(self.app_port), "BRIDGE_PORT": str(self.bridge_port), "SUPERVISOR": SUPERVISOR,
+            "DATA": self.data, "INBOX": self.data / "inbox",
+            "PORT": str(self.app_port), "SUPERVISOR": SUPERVISOR,
             "SUPERVISOR_URL": f"http://127.0.0.1:{self.port}",
         }
-        # The image has the bridge next to start.py
         code = (
             f"import sys; from pathlib import PosixPath; sys.path.insert(0, {str(ROOT / 'homeassistant-app')!r}); "
-            f"import start; vars(start).update({changes!r}); start.BRIDGE = start.APP / 'ha-bridge/bin/ha-bridge'; "
-            "sys.exit(start.main())"
+            f"import start; vars(start).update({changes!r}); sys.exit(start.main())"
         )
         with open(self.data / "app.log", "w") as log:
             self._app = subprocess.Popen(
                 [sys.executable, "-c", code], stdout=log, stderr=subprocess.STDOUT,
-                env={**os.environ, **self._env, "SUPERVISOR_TOKEN": APP_TOKEN, "APP_VERSION": "test"},
+                env={**os.environ, **self._env, "SUPERVISOR_TOKEN": APP_TOKEN, "BRIDGE_PORT": str(self.bridge_port)},
             )
         try:
             wait_until(self._is_ready, 30, "the app to start")
