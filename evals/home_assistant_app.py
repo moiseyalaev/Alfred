@@ -53,6 +53,7 @@ class HomeAssistantApp:
         self.port = port or _free_port()  # Home Assistant's address, for the browser
         self.app_port, self.bridge_port = _free_port(), _free_port()
         self.url = f"http://localhost:{self.port}{INGRESS_PATH}"
+        self.restarted: list[str] = []  # slugs of apps
         self.cookies = {"ingress_session": LOGIN}
 
     def __enter__(self) -> HomeAssistantApp:
@@ -128,6 +129,12 @@ class HomeAssistantApp:
                 {k: v for k, v in upstream.headers.items() if k not in _HOP_BY_HOP},
             )
 
+        async def restart_app(request: Request):
+            """Home Assistant's own service, which the virtual home doesn't have."""
+            assert request.headers.get("authorization") == f"Bearer {APP_TOKEN}"
+            self.restarted.append((await request.json())["addon"])
+            return JSONResponse([])
+
         async def core(request: Request):
             if request.headers.get("authorization") != f"Bearer {APP_TOKEN}":
                 return PlainTextResponse("401: Unauthorized", status_code=401)
@@ -146,7 +153,7 @@ class HomeAssistantApp:
                 return PlainTextResponse("403: Forbidden", status_code=403)
             if request.url.path == "/addons":
                 return JSONResponse({"result": "ok", "data": {"addons": [{
-                    "slug": "core_mosquitto", "name": "Mosquitto broker", "state": "error",
+                    "slug": "core_mosquitto", "name": "Mosquitto broker", "state": "started" if self.restarted else "error",
                     "version": "6.5.0", "update_available": False, "options": {"password": "in-the-options"},
                 }]}})
             if request.url.path == "/addons/core_mosquitto/logs":
@@ -185,6 +192,7 @@ class HomeAssistantApp:
             Route(INGRESS_PATH + "/{path:path}", ingress, methods=methods),
             WebSocketRoute("/core/api/websocket", core_websocket),
             Route("/addons{path:path}", supervisor),
+            Route("/core/api/services/hassio/addon_restart", restart_app, methods=["POST"]),
             Route("/core/api/{path:path}", core, methods=["GET", "POST", "DELETE"]),
         ])
 

@@ -17,6 +17,7 @@ import httpx
 
 from . import admin_only
 from . import bridge_client as bridge
+from . import repairs
 
 log = logging.getLogger(__name__)
 
@@ -204,24 +205,39 @@ async def control(inp: dict, session: dict, *, is_admin: bool) -> str:
     if await _needs_confirmation(domain, service, entities, data):
         if not is_admin:
             return f"Nothing was changed: {_ADMINS_ONLY}"
-        # One card covers every held call of this turn. The new id retires the older card.
-        pending = session.get("pending_action") or {"calls": []}
-        session["pending_action"] = {
-            "id": uuid.uuid4().hex,
-            "created_at": time.time(),
-            "calls": pending["calls"] + [call],
-        }
-        _emit(session, {"pending_action": {
-            "id": session["pending_action"]["id"],
-            "actions": [c["text"] for c in session["pending_action"]["calls"]],
-        }})
-        return (f"NOT done yet, waiting for the user: {call['text']}. They see a Confirm button and "
-                "can also just say yes. Ask them in one short sentence whether to go ahead.")
+        return _hold(call, session)
 
     ok, message, states = await _run(call)
     _emit(session, {"device_action": {"text": call["text"] if ok else message, "ok": ok}})
     return json.dumps({"ok": ok, "confirmed": ok and _is_confirmed(call, states),
                        "result": message, "states": states})
+
+
+def _hold(call: dict, session: dict) -> str:
+    """Keep a call until the user's next message, and ask them about it."""
+    # One card covers every held call of this turn. The new id retires the older card.
+    pending = session.get("pending_action") or {"calls": []}
+    session["pending_action"] = {
+        "id": uuid.uuid4().hex,
+        "created_at": time.time(),
+        "calls": pending["calls"] + [call],
+    }
+    _emit(session, {"pending_action": {
+        "id": session["pending_action"]["id"],
+        "actions": [c["text"] for c in session["pending_action"]["calls"]],
+    }})
+    return (f"NOT done yet, waiting for the user: {call['text']}. They see a Confirm button and "
+            "can also just say yes. Ask them in one short sentence whether to go ahead.")
+
+
+async def hold_repair(inp: dict, session: dict) -> str:
+    """Handle a repair_connection tool call. The user always has to say yes first."""
+    try:
+        return _hold(await repairs.prepare(inp), session)
+    except ValueError as e:
+        return f"Nothing was changed: {e}."
+    except httpx.HTTPError as e:
+        return f"Nothing was changed: could not look it up in Home Assistant ({e})."
 
 
 def finished_reply(calls: list[dict], results: list[str]) -> Optional[str]:
@@ -296,6 +312,9 @@ async def answer_pending(session: dict, message: str, decision: Optional[dict]) 
 
     lines = []
     for call in pending["calls"]:
+        if "repair" in call:
+            lines.append((await repairs.run(call))[1])
+            continue
         ok, text, states = await _run(call)
         if ok and states and call["domain"] not in _STATELESS_DOMAINS:
             text = " ".join(f"{s['name']} now reports {s['state']}." for s in states)

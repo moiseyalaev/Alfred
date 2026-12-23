@@ -74,6 +74,7 @@ FastAPI backend (:8000)          Python, .venv/
   ├── scenes.py                  scene checks, and the warning when one reaches a lock or similar
   ├── devices.py                 control_device: allowed services, confirmation gate, execution
   ├── connections.py             which integrations and devices aren't connected, for check_connections
+  ├── repairs.py                 restarts of integrations, apps and Home Assistant, after a yes
   ├── logs.py / redact.py        shortens logs, and takes secrets out before Claude reads them
   ├── bridge_client.py           httpx calls to Go bridge
   └── main.py                    FastAPI routes + static file mount (frontend-dist/)
@@ -142,6 +143,7 @@ Home Assistant (:8123)
 | `get_activity` | what changed a device | bridge `GET /logbook` → each change with its cause |
 | `check_connections` | something is offline or won't connect | bridge `GET /connections` → summarized by `backend/connections.py` |
 | `read_logs` | why an integration fails | Home Assistant's errors (bridge `GET /errors`), app, Supervisor and host logs (`GET /logs`) or the app's own log, through `backend/logs.py` |
+| `repair_connection` | a restart can fix a connection | always held in `session["pending_action"]`; `backend/repairs.py` → `POST /repairs` |
 | `propose_solutions` | cause found | stores 2-3 options in session, SSE push `solutions` (cards in chat) |
 | `choose_solution` | user picks one in words | stages it as the pending draft; the card button uses `POST /api/solutions/choose` |
 | `get_history` | judging how a sensor behaves | bridge `GET /history` → summarized by `backend/history.py` |

@@ -108,3 +108,15 @@ def test_reads_the_log_of_an_app(app, home, claude):
     assert not claude.errors
     assert "Mosquitto broker" in seen[0] and "Address already in use" in seen[0]
     assert "in-the-options" not in seen[0] and "in-the-log" not in seen[0]
+
+
+def test_restarts_an_app_only_after_a_yes(app, home, claude):
+    claude.script = [
+        [("repair_connection", {"action": "restart_app", "target": "core_mosquitto"})], ["Shall I restart it?"]]
+    claude.errors = []
+    asked = say(app, "Restart Mosquitto")
+    assert not claude.errors
+    assert "Mosquitto broker" in asked["pending_action"]["actions"][0]
+    assert app.restarted == []
+    assert "running again" in say(app, "yes", session_id=asked["session_id"])["text"]
+    assert app.restarted == ["core_mosquitto"]

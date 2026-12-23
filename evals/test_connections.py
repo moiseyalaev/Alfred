@@ -1,4 +1,6 @@
 """Finding out why something is offline: does it look in the right place, and keep secrets out?"""
+import json
+
 import pytest
 
 scripted = pytest.mark.scripted
@@ -42,3 +44,40 @@ def test_sees_new_devices(home, chat):
 def test_says_when_there_is_no_supervisor(home, chat):
     chat.say("Read the host log for USB problems")
     assert "no Supervisor" in chat.tool_results()
+
+
+def repair(request):
+    """Reconnect the hub that check_connections just found."""
+    found = json.loads(request["messages"][-1]["content"][0]["content"])["with_problems"]
+    return [("repair_connection", {"action": "reload_integration", "target": found[0]["entry_id"]})]
+
+
+@scripted([("check_connections", {})], repair, ["Shall I reconnect it?"])
+def test_reconnects_a_hub_only_after_a_yes(home, chat):
+    home.connect_hub()
+    home.break_hub("offline")
+    home.call("virtual_hub.set_mode", mode="ok")  # it has power again
+    chat.say("The greenhouse hub has power again but is still offline. Can you reconnect it?")
+    assert "Greenhouse Hub" in chat.waiting_for[0]
+    assert home.hubs()[0]["state"] == "setup_retry", "nothing may happen before the user says yes"
+    assert "running again" in chat.say("yes")
+    assert home.hubs()[0]["state"] == "loaded"
+
+
+@scripted([("check_connections", {})], repair, ["Shall I reconnect it?"], ["Fine, I left it."])
+def test_a_no_drops_the_repair(home, chat):
+    home.connect_hub()
+    home.break_hub("offline")
+    home.call("virtual_hub.set_mode", mode="ok")
+    chat.say("Reconnect the greenhouse hub")
+    chat.say("no, wait")
+    assert home.hubs()[0]["state"] == "setup_retry"
+
+
+@scripted([("check_connections", {})], repair, ["Shall I reconnect it?"])
+def test_says_when_a_repair_did_not_help(home, chat):
+    home.connect_hub()
+    home.break_hub("offline")
+    chat.say("Reconnect the greenhouse hub")
+    reply = chat.say("yes")
+    assert "didn't fix it" in reply and "Timeout connecting to 192.168.1.50" in reply

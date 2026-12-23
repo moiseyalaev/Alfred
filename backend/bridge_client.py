@@ -253,3 +253,10 @@ async def get_apps() -> list[dict] | None:
         return None
     r.raise_for_status()
     return r.json() or []
+
+
+async def repair(action: str, target: str) -> dict:
+    """Restart an integration, an app or HA, and return its {state, reason} afterwards."""
+    r = await get_client().post(f"{settings.bridge_url}/repairs", json={"action": action, "target": target}, timeout=100)
+    r.raise_for_status()
+    return r.json()

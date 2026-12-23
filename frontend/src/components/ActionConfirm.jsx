@@ -1,10 +1,10 @@
 import { ShieldAlert } from 'lucide-react'
 import styles from './ActionConfirm.module.css'
 
-// Asks before a device action that could open up the home. Saying "yes" works too.
+// Asks before a device action that could open up the home, or a repair. Saying "yes" works too.
 export default function ActionConfirm({ actions, onAnswer }) {
   return (
-    <div className={styles.card} role="group" aria-label="Confirm device action">
+    <div className={styles.card} role="group" aria-label="Confirm action">
       <ShieldAlert size={18} className={styles.icon} />
       <ul className={styles.list}>
         {actions.map((text, i) => <li key={i}>{text}</li>)}

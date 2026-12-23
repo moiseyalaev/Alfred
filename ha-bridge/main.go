@@ -51,6 +51,7 @@ func main() {
 	mux.HandleFunc("/connections", h.Connections)
 	mux.HandleFunc("/errors", h.Errors)
 	mux.HandleFunc("/logs", h.Log)
+	mux.HandleFunc("/repairs", h.Repair)
 	mux.HandleFunc("/apps", h.Apps)
 	mux.HandleFunc("/automations", h.WriteAutomation)
 	mux.HandleFunc("/automations/list", h.ListAutomations)
