@@ -43,6 +43,14 @@ from backend.redact import redact
     ("{'lat': 52.37, 'lng': 4.89}", "4.89"),
     ("from 2001:4860:4860::8888", "4860"),
     ("-----BEGIN PRIVATE KEY-----\nMIIE\n-----END PRIVATE KEY-----", "MIIE"),
+    ("network_key:\n  - 1\n  - 3\n  - 201\nchannel: 11", "201"),
+    ('code: "4821"', "4821"),
+    ("alarm code 4821 wrong", "4821"),
+    ("key 5A:69:67:42:65:65:41:6C:6C:69:61:6E:63:65:30:39", "30:39"),
+    ("('password', 'hunter2')", "hunter2"),
+    ("Passwort: hunter2", "hunter2"),
+    ("\x1b[31mpassword\x1b[0m: hunter2", "hunter2"),
+    ("pass\u200bword: hunter2", "hunter2"),
 ])
 def test_removes_secrets_and_private_details(text, gone):
     assert gone not in redact(text)
@@ -93,7 +101,16 @@ def test_keeps_its_own_latest_lines():
     assert "[secret]" in line
 
 
-@pytest.mark.parametrize("text", ["token", "1.", "a-", "x@", "eyJa.", "://a", "aB1", "password=", "1.2345,"])
+def test_a_coloured_label_does_not_hide_its_secret_in_an_error():
+    found = logs.summarize_errors([entry(message="\x1b[31mpassword\x1b[0m: hunter2")])
+    assert "hunter2" not in str(found)
+
+
+def test_what_follows_a_secret_list_stays():
+    assert redact("network_key:\n  - 1\n  - 3\nchannel: 11").endswith("\nchannel: 11")
+
+
+@pytest.mark.parametrize("text", ["\n- 1", "5A:", "password',", "token", "1.", "a-", "x@", "eyJa.", "://a", "aB1", "password=", "1.2345,"])
 def test_a_line_made_to_be_slow_is_not(text):
     started = time.monotonic()
     redact(text * (2000 // len(text)))
