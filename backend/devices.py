@@ -18,6 +18,7 @@ import httpx
 from . import admin_only
 from . import bridge_client as bridge
 from . import repairs
+from .stopping import Stop
 
 log = logging.getLogger(__name__)
 
@@ -356,12 +357,12 @@ def _emit(session: dict, event: dict) -> None:
     session.setdefault("device_events", []).append(event)
 
 
-async def answer_pending(session: dict, message: str, decision: Optional[dict]) -> Optional[str]:
+async def answer_pending(session: dict, message: str, decision: Optional[dict], stop: Optional[Stop] = None) -> Optional[str]:
     """Settle a held action from the user's next message, and return the reply to show.
 
     Returns None when the message is not an answer to a held action, so the model should
     handle it. Whatever the message is, the held action is gone afterwards: a "yes" can only
-    ever confirm what was asked immediately before it.
+    ever confirm what was asked immediately before it. Stop leaves out the calls that haven't begun.
     """
     pending = session.pop("pending_action", None)
     expired = not pending or time.time() - pending["created_at"] > PENDING_TTL_SECONDS
@@ -378,6 +379,9 @@ async def answer_pending(session: dict, message: str, decision: Optional[dict]) 
 
     lines = []
     for call in pending["calls"]:
+        if stop and stop.pressed:
+            lines.append(f"{call['text']}: stopped before it began.")
+            continue
         if "repair" in call:
             lines.append((await repairs.run(call))[1])
             continue

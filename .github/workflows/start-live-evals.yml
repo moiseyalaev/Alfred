@@ -1,0 +1,33 @@
+name: Start live evals
+
+# Lets Claude start "Live evals" after Moisey said yes to that run. Claude's GitHub access can't
+# press "Run workflow", but it can send this event, which only people and apps that can change the
+# code may do. This job never sees the API key. CLAUDE.md has the command.
+on:
+  repository_dispatch:
+    types: [live-evals]
+
+permissions:
+  actions: write # to start the other workflow
+
+jobs:
+  start:
+    if: github.event.sender.login == github.repository_owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Start the run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BRANCH: ${{ github.event.client_payload.branch }}
+          ONLY: ${{ github.event.client_payload.only }}
+          MODEL: ${{ github.event.client_payload.model }}
+        run: |
+          # A forgotten field must not turn into a run of every case
+          if [ -z "$BRANCH" ] || [ -z "$ONLY" ]; then
+            echo "::error::Give a branch, and in \"only\" the cases to run or \"all\""
+            exit 1
+          fi
+          if [ "$ONLY" = all ]; then ONLY=; fi
+          gh workflow run evals.yml --ref "$BRANCH" -f only="$ONLY" -f model="$MODEL"

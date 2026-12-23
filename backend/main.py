@@ -18,7 +18,7 @@ from .auth import AuthMiddleware, Refused, current_user, invalid_response, refus
 from .auth import router as auth_router
 from . import (
     activity, admin_only, connections, home, logs, page, questions, repairs, scenes, setup_forms, simple_commands,
-    speech, tools, usage, users, versions, workshop,
+    speech, stopping, tools, usage, users, versions, workshop,
 )
 from .bridge_client import (
     close_client,
@@ -49,6 +49,7 @@ from .models import (
     RestoreVersionRequest,
     SetupStepRequest,
     StartSetupRequest,
+    StopRequest,
     ValidateRequest,
 )
 from .session import clear as clear_session
@@ -184,7 +185,7 @@ async def _explain_key_problems(reply: AsyncIterator[str]) -> AsyncIterator[str]
 
 
 async def _stream_model(
-    session_id: str, session: dict, user: dict, confirmed: bool = False
+    session_id: str, session: dict, user: dict, stop: stopping.Stop, confirmed: bool = False
 ) -> AsyncIterator[str]:
     """Read the home, then return the models' reply to the newest message as SSE events."""
     is_admin = user["role"] == users.ADMIN
@@ -199,12 +200,13 @@ async def _stream_model(
     turn_context = build_turn_context(entities, session.get("pending_automation"), await _describe(user))
     return _explain_key_problems(stream_chat(
         session, prompts, turn_context, confirmed=confirmed, save=lambda: save_session(session_id),
-        role=CHAT if is_admin else MEMBER,
+        role=CHAT if is_admin else MEMBER, stop=stop,
     ))
 
 
 @app.post("/api/chat")
 async def chat(req: ChatRequest, user: dict = Depends(current_user)):
+    stop = stopping.start(user["id"], req.request_id)
     session_id, session = get_or_create(req.session_id, user["id"])
     if user["role"] != users.ADMIN:
         # Left over from when they were an admin
@@ -218,12 +220,12 @@ async def chat(req: ChatRequest, user: dict = Depends(current_user)):
 
     # A held device action is settled here, without the model
     reply = await devices.answer_pending(
-        session, req.message, req.action_decision.model_dump() if req.action_decision else None
+        session, req.message, req.action_decision.model_dump() if req.action_decision else None, stop
     )
 
     # Home Assistant understands plain commands by itself, which is free and takes no time
     if reply is None and not req.confirmed and not req.action_decision:
-        done = await simple_commands.answer(session, req.message, is_admin=user["role"] == users.ADMIN)
+        done = await simple_commands.answer(session, req.message, is_admin=user["role"] == users.ADMIN, stop=stop)
         if done is not None:
             events = devices.drain_events(session)
             save_session(session_id)
@@ -247,7 +249,7 @@ async def chat(req: ChatRequest, user: dict = Depends(current_user)):
         save_session(session_id)
         return StreamingResponse(_stream_reply(session_id, reply), media_type="text/event-stream")
 
-    reply_stream = await _stream_model(session_id, session, user, confirmed=req.confirmed)
+    reply_stream = await _stream_model(session_id, session, user, stop, confirmed=req.confirmed)
 
     async def event_stream():
         yield f"data: {json.dumps({'session_id': session_id})}\n\n"
@@ -256,6 +258,12 @@ async def chat(req: ChatRequest, user: dict = Depends(current_user)):
         yield "data: {\"done\": true}\n\n"
 
     return StreamingResponse(event_stream(), media_type="text/event-stream")
+
+
+@app.post("/api/chat/stop")
+async def stop_chat(req: StopRequest, user: dict = Depends(current_user)):
+    """End a reply that is still running. It says itself what had already happened."""
+    return JSONResponse({"stopped": stopping.press(user["id"], req.request_id)})
 
 
 @app.post("/api/setup")
@@ -418,6 +426,7 @@ async def load_for_edit(req: LoadForEditRequest, user: dict = Depends(current_us
     """Reset the session and preload an existing automation, script or scene for editing."""
     if req.kind not in versions.KINDS:
         return JSONResponse({"error": f"kind must be one of: {', '.join(versions.KINDS)}"}, status_code=400)
+    stop = stopping.start(user["id"], req.request_id)
 
     try:
         config = await versions.read_config(req.kind, req.id)
@@ -449,7 +458,7 @@ async def load_for_edit(req: LoadForEditRequest, user: dict = Depends(current_us
     }
     save_session(session_id)
 
-    reply_stream = await _stream_model(session_id, session, user)
+    reply_stream = await _stream_model(session_id, session, user, stop)
 
     async def event_stream():
         yield f"data: {json.dumps({'session_id': session_id})}\n\n"

@@ -29,10 +29,11 @@ export default async function request(url, options) {
 }
 
 /** Send JSON to the backend, and return its answer or throw its error message. */
-export function sendJson(method, url, body) {
+export function sendJson(method, url, body, signal) {
   return request(url, {
     method,
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
+    signal,
   })
 }

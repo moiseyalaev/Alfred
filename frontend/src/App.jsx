@@ -119,7 +119,7 @@ export default function App({ user, onUserChange, onSignOut }) {
   useEffect(() => {
     if (!voice.voiceEnabled || chat.isStreaming) return
     const last = chat.messages[chat.messages.length - 1]
-    if (last?.role === 'assistant' && last.content) {
+    if (last?.role === 'assistant' && last.content && !last.isStopped) {
       voice.speak(last.content)
     }
   }, [chat.isStreaming, voice.voiceEnabled])
@@ -212,6 +212,8 @@ export default function App({ user, onUserChange, onSignOut }) {
       }}
       onLoadForEdit={isAdmin ? setEditing : null}
       placeholder={view === 'workshop' ? (about ? `Tell Alfred about “${about.name}”` : 'Ask Alfred about your home') : view === 'home' && isPhone ? 'Ask Alfred…' : null}
+      onStop={chat.canStop ? chat.stop : null}
+      isStopping={chat.isStopping}
       disabled={chat.isLoading || chat.isStreaming}
       isDeploying={chat.isConfirming}
       isListening={voice.isListening}

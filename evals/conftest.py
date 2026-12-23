@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+import uuid
 from contextlib import contextmanager
 
 import httpx
@@ -124,12 +125,15 @@ class Chat:
         self.setup: dict | None = None  # the card with a form
         self.waiting_for: list[str] | None = None  # actions held until the user says yes
 
-    def say(self, message: str, confirmed: bool = False) -> str:
-        """Send a message and return the reply. Drafts and cards land on this object."""
+    def say(self, message: str, confirmed: bool = False, stop_at: str | None = None) -> str:
+        """Send a message and return the reply. Drafts and cards land on this object.
+
+        `stop_at` is the kind of event, such as "text", at which to press Stop.
+        """
         self._sandbox.wait_for_bridge()
         self.waiting_for = None
         reply, finished = "", False
-        body = {"message": message, "session_id": self.session_id, "confirmed": confirmed}
+        body = {"message": message, "session_id": self.session_id, "confirmed": confirmed, "request_id": uuid.uuid4().hex}
         with self._app.stream("POST", "/api/chat", json=body, timeout=180) as response:
             response.raise_for_status()
             for line in response.iter_lines():
@@ -144,6 +148,10 @@ class Chat:
                 if "pending_action" in event:
                     self.waiting_for = event["pending_action"]["actions"]
                 finished = finished or event.get("done", False)
+                if stop_at in event:
+                    stop_at = None
+                    r = self._app.post("/api/chat/stop", json={"request_id": body["request_id"]})
+                    assert r.json() == {"stopped": True}
         assert finished, "the app stopped before the end of its reply"
         return reply
 

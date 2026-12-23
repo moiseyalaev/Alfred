@@ -10,6 +10,7 @@ that reads or changes automations.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import time
@@ -22,6 +23,7 @@ from .config import settings
 from . import devices
 from . import tools as tool_module
 from . import usage
+from .stopping import Stop, Stopped
 
 log = logging.getLogger(__name__)
 
@@ -61,6 +63,7 @@ MEMBER = Role("member", settings.chat_model, "low", 8000, tool_module.MEMBER_TOO
 EXPERT = Role("expert", settings.expert_model, "medium", 32000, tool_module.EXPERT_TOOLS, CACHE)
 
 REFUSED = "Sorry, I can't help with that request."
+NOT_RUN = "Not run: the user pressed Stop."
 
 
 def _block_to_dict(block) -> dict:
@@ -115,6 +118,47 @@ def _working_on(what: str) -> str:
     return f"data: {json.dumps({'working': what})}\n\n"
 
 
+async def _ask(role: Role, prompt: str, messages: list[dict]) -> AsyncIterator:
+    """One request to Claude: the events of its stream, and last the complete message."""
+    asked_at = time.monotonic()
+    async with client.messages.stream(
+        model=role.model,
+        max_tokens=role.max_tokens,
+        system=[{"type": "text", "text": prompt, "cache_control": role.prompt_cache}],
+        messages=messages,
+        tools=role.tools,
+        output_config={"effort": role.effort},
+        cache_control=CACHE,  # the end of the request, for the next step of this loop
+    ) as stream:
+        has_started = False
+        try:
+            async for event in stream:
+                has_started = True
+                yield event
+            final = await stream.get_final_message()
+        except (asyncio.CancelledError, GeneratorExit):
+            if has_started:
+                _record_unfinished(role, stream.current_message_snapshot)
+            raise
+    log.info("timing: %s took %.2fs", role.name, time.monotonic() - asked_at)
+    usage.record(role.name, role.model, final.usage)
+    yield final
+
+
+def _record_unfinished(role: Role, message) -> None:
+    """Claude counts the output only at the end, so go by its length: about 4 characters per token."""
+    written = len(json.dumps([_block_to_dict(b) for b in message.content], default=str)) // 4
+    output = max(message.usage.output_tokens, written)
+    usage.record(role.name, role.model, message.usage.model_copy(update={"output_tokens": output}))
+
+
+def _what_ran(changes: list[str]) -> str:
+    """The end of a stopped reply. It stays in the chat, so the model knows as well."""
+    if not changes:
+        return "Stopped. Nothing in your home was changed."
+    return "Stopped. This had already run and was not undone:\n\n" + "\n".join(f"- {c}" for c in changes)
+
+
 async def stream_chat(
     session: dict,
     prompts: dict[str, str],
@@ -122,6 +166,7 @@ async def stream_chat(
     confirmed: bool = False,
     save: Callable[[], None] = lambda: None,
     role: Role = CHAT,
+    stop: Stop | None = None,
 ) -> AsyncIterator[str]:
     """
     Run the agentic loop: stream text, dispatch tool calls, loop until end_turn.
@@ -129,44 +174,45 @@ async def stream_chat(
     Yields SSE data lines. Calls save() after every change to
     the session. A tool call joins the history only together with its result, because
     the API rejects a history that has one without the other.
+
+    `stop` ends the request to Claude, or a tool that only reads, at once. A change to the home
+    that has begun is finished, so that the reply can say what happened; no other one starts.
     """
+    stop = stop or Stop()
     messages = _build_messages(session["history"], turn_context)
     is_admin = role is not MEMBER
     said_something = False
+    changes: list[str] = []  # made to the home during this reply
     read_outside_text = False
     # Confirm covers the draft the user was looking at, not one the model makes during this reply
     approved = session.get("pending_automation") if confirmed else None
 
     while True:
-        asked_at = time.monotonic()
-        async with client.messages.stream(
-            model=role.model,
-            max_tokens=role.max_tokens,
-            system=[{"type": "text", "text": prompts[role.name], "cache_control": role.prompt_cache}],
-            messages=messages,
-            tools=role.tools,
-            output_config={"effort": role.effort},
-            cache_control=CACHE,  # the end of the request, for the next step of this loop
-        ) as stream:
-            new_step = True
-            async for event in stream:
+        step_text = ""
+        try:
+            async for event in stop.each(_ask(role, prompts[role.name], messages)):
+                final = event  # the last one is the complete message
                 if event.type == "content_block_start" and event.content_block.type == "tool_use":
                     # Said now, because writing the input (a whole automation) can take longest
                     yield _working_on(event.content_block.name)
                 if event.type != "text":
                     continue
-                if new_step and said_something:
+                if not step_text and said_something:
                     # Text before and after a tool call would otherwise run together
                     yield f"data: {json.dumps({'text': chr(10) * 2})}\n\n"
-                new_step, said_something = False, True
+                step_text += event.text
+                said_something = True
                 yield f"data: {json.dumps({'text': event.text})}\n\n"
-
-            final = await stream.get_final_message()
+        except Stopped:
+            note = _what_ran(changes)
+            text = f"{step_text}\n\n{note}" if step_text else note
+            session["history"].append({"role": "assistant", "content": [{"type": "text", "text": text}]})
+            session.pop("pending_action", None)  # a later "yes" must not run what was just stopped
+            save()
+            yield f"data: {json.dumps({'text': chr(10) * 2 + note if said_something else note})}\n\n"
+            break
 
         answered_at = time.monotonic()
-        log.info("timing: %s took %.2fs", role.name, answered_at - asked_at)
-        usage.record(role.name, role.model, final.usage)
-
         # Serialize content to dicts for storage and replay.
         # Only include fields the API accepts — model_dump() adds internal fields that cause 400s.
         content_dicts = [_block_to_dict(b) for b in final.content]
@@ -193,19 +239,26 @@ async def stream_chat(
                 continue
 
             solutions_before = session.get("solutions")
-            if block.name not in role.tool_names:
+            draft_before = session.get("pending_automation")
+            if stop.pressed:
+                result_str = NOT_RUN
+            elif block.name not in role.tool_names:
                 # It can see the other model's calls in the history and try the same
                 result_str = f"You don't have {block.name}." + (" Call hand_off if it is needed." if is_admin else "")
             elif block.name == "hand_off":
                 next_role = EXPERT
                 result_str = "Handed off to the specialist, who continues from here."
             else:
-                result_str = await tool_module.dispatch(
+                work = tool_module.dispatch(
                     block, session,
                     confirmed=approved is not None and session.get("pending_automation") is approved,
                     is_admin=is_admin,
                     read_outside_text=read_outside_text,
                 )
+                try:
+                    result_str = await (work if block.name in tool_module.CHANGES_HOME else stop.until(work))
+                except Stopped:
+                    result_str = NOT_RUN
                 read_outside_text = read_outside_text or block.name in tool_module.OUTSIDE_TEXT_TOOLS
             save()
 
@@ -217,7 +270,13 @@ async def stream_chat(
             if tests := session.pop("tests", None):
                 yield f"data: {json.dumps({'tests': tests})}\n\n"
 
+            if block.name in tool_module.CREATE_TOOLS and draft_before and not session.get("pending_automation"):
+                changes.append(f"Saved to Home Assistant: {draft_before['name']}")
+            elif block.name in tool_module.CREATE_TOOLS and result_str.startswith("Error writing"):
+                changes.append(f"Saving {draft_before['name']} failed, so check it in Home Assistant")
             for event in devices.drain_events(session):
+                if "device_action" in event:
+                    changes.append(event["device_action"]["text"])
                 yield f"data: {json.dumps(event)}\n\n"
 
             tool_results.append({
