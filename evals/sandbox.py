@@ -158,20 +158,18 @@ class Sandbox:
         key = hmac.new(token.encode(), b"ha-bridge", hashlib.sha256).hexdigest()
         self.bridge = httpx.Client(
             base_url=self.bridge_url, headers={"Authorization": f"Bearer {key}"}, timeout=10)
-        self._spawn("bridge", [str(ROOT / "ha-bridge/bin/ha-bridge")], {
-            "HA_URL": self.ha_url, "HA_TOKEN": token, "BRIDGE_PORT": self.bridge_url.rsplit(":", 1)[1],
-        })
-        self._wait_http(f"{self.bridge_url}/health", 30, lambda r: r.json().get("registry_status") == "ok")
-        self._spawn("backend", [
-            sys.executable, "-m", "uvicorn", "backend.main:app", "--port", self.app_url.rsplit(":", 1)[1],
-        ], {
-            "BRIDGE_URL": self.bridge_url,
+        self._spawn("app", [sys.executable, str(ROOT / "launch.py")], {
+            "HA_URL": self.ha_url,
             "HA_TOKEN": token,
+            "BRIDGE_PORT": self.bridge_url.rsplit(":", 1)[1],
+            "APP_HOST": "127.0.0.1",
+            "APP_PORT": self.app_url.rsplit(":", 1)[1],
             "SESSION_DB_PATH": str(self.dir / "sessions.db"),
             "VERSION_DB_PATH": str(self.dir / "versions.db"),
             "VERSION_SYNC_SECONDS": "0",
             **self._backend_env,
         })
+        self._wait_http(f"{self.bridge_url}/health", 30, lambda r: r.json().get("registry_status") == "ok")
         self._wait_http(f"{self.app_url}/health", 30)
         self.ha_user_id = self._websocket(token, [{"type": "auth/current_user"}])[0]["id"]
         self.app = self._create_account()
@@ -197,7 +195,7 @@ class Sandbox:
         """Set the app up as a new user does, and return a client signed in as its first admin."""
         app = httpx.Client(base_url=self.app_url, timeout=30)
         assert app.get("/api/auth/status").json()["needs_setup"]
-        code = re.search(r"in the app: (\w+)", (self.dir / "backend.log").read_text())[1]
+        code = re.search(r"in the app: (\w+)", (self.dir / "app.log").read_text())[1]
         app.post("/api/auth/setup", json={
             "code": code, "username": USERNAME, "name": "Sandbox", "password": PASSWORD,
         }).raise_for_status()

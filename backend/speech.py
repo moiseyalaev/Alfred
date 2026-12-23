@@ -113,12 +113,16 @@ class _Worker:
     async def _ask(self, audio: bytes, hints: list[str]) -> str:
         """Start the process if it isn't running, then transcribe. No audio only starts it."""
         if self._process is None or self._process.returncode is not None:
+            user = {}
+            if (uid := settings.helper_uid) is not None:
+                user = {"user": uid, "group": uid, "extra_groups": [], "cwd": "/"}
             self._process = await asyncio.create_subprocess_exec(
                 str(_python()), str(_WORKER), str(_model()),
                 stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.DEVNULL,  # the engine logs several lines per request
                 env={},  # it needs no keys or tokens
+                **user,
             )
             await self._answer()
         if not audio:
@@ -155,7 +159,10 @@ async def transcribe(audio: bytes) -> str:
     Empty audio loads the model, which takes a few seconds, so it is ready to listen.
     """
     if not is_installed():
-        raise SpeechError("Local speech recognition isn't installed. Run `just install-speech` once.")
+        raise SpeechError(
+            "Local speech recognition isn't installed. On Home Assistant, turn on 'Local speech recognition' in "
+            "this app's configuration. Elsewhere, run `just install-speech` once."
+        )
     if len(audio) > MAX_BYTES:
         raise SpeechError("That recording is too long to transcribe in one piece.")
     audio = audio[: len(audio) // 2 * 2]

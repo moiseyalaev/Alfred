@@ -1,7 +1,8 @@
-name: Release for Home Assistant
+name: Release
 
 # Publishes the image when `version` in homeassistant-app/config.yaml is new.
-# A published version is never replaced.
+# A published version is never replaced. Then tags it, which is what `just update` moves a computer to,
+# so that every copy of Alfred gets the same releases.
 on:
   push:
     branches: [main]
@@ -22,6 +23,9 @@ jobs:
     permissions:
       contents: read
       packages: write
+    outputs:
+      new: ${{ steps.version.outputs.new }}
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -54,7 +58,7 @@ jobs:
           TAG: ${{ steps.version.outputs.tag }}
           VERSION: ${{ steps.version.outputs.version }}
         run: |
-          docker build -q -f homeassistant-app/Dockerfile --build-arg VERSION="$VERSION" -t "$TAG" .
+          docker build -q --target home-assistant --build-arg VERSION="$VERSION" -t "$TAG" .
           homeassistant-app/test_image.sh "$TAG"
       - name: Publish
         if: steps.version.outputs.new
@@ -67,3 +71,18 @@ jobs:
           # "unknown blob" when it may not
           docker save "$TAG" -o image.tar
           skopeo copy -q --retry-times 3 docker-archive:image.tar "docker://$TAG"
+
+  # A job of its own, because it may write to the repository: it runs none of the app's code.
+  # If it fails, use "Re-run failed jobs": a new run sees the version as published and skips it.
+  tag:
+    needs: publish
+    if: needs.publish.outputs.new
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.publish.outputs.version }}
+        run: gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/v$VERSION" -f sha="$GITHUB_SHA"

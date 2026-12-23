@@ -9,6 +9,8 @@ __pycache__/
 .venv/
 .venv-sim/
 .venv-speech/
+.venv*.installed
+.venv*.partial/
 speech/model/
 speech/.download-*/
 venv/

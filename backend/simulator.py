@@ -10,6 +10,7 @@ import asyncio
 import json
 import logging
 import os
+import stat
 import tempfile
 from pathlib import Path
 from typing import Optional
@@ -40,6 +41,18 @@ def _python() -> Path:
 
 def is_installed() -> bool:
     return _python().is_file()
+
+
+def _read_results(path: Path) -> list[dict]:
+    """The runner owns the folder, and we may be root: a link there could lead to any file, and a pipe would hang."""
+    try:
+        descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        return []
+    with open(descriptor, encoding="utf-8") as file:
+        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+            return []
+        return [json.loads(line) for line in file]
 
 
 async def run(
@@ -77,7 +90,7 @@ async def run(
             job_file, result_file = Path(tmp, "job.json"), Path(tmp, "results.jsonl")
             job_file.write_text(json.dumps(job, default=str))
             user = {}
-            if (uid := settings.simulator_uid) is not None:
+            if (uid := settings.helper_uid) is not None:
                 os.chown(tmp, uid, uid)
                 user = {"user": uid, "group": uid, "extra_groups": []}
             process = await asyncio.create_subprocess_exec(
@@ -100,8 +113,7 @@ async def run(
                 if process.returncode is None:
                     process.kill()
                     await process.wait()
-            results = [json.loads(line) for line in result_file.read_text().splitlines()] \
-                if result_file.exists() else []
+            results = _read_results(result_file)
     if len(results) != len(scenarios):
         log.error("simulator failed:\n%s", output.decode(errors="replace")[-4000:])
         raise SimulatorError("The simulator stopped unexpectedly. The backend log has the details.")

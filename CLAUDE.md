@@ -19,7 +19,7 @@ just dev
 # Production (serves built frontend from FastAPI at localhost:8000)
 just run
 
-# Docker (UI + backend at :8000, bridge at 127.0.0.1:8080)
+# Docker (everything in one container, at :8000)
 docker compose up --build
 
 # Build only (Go binary + npm run build → frontend-dist/)
@@ -50,6 +50,15 @@ cd frontend && npm run dev
 # Frontend production build (outputs to ../frontend-dist/)
 cd frontend && npm run build
 ```
+
+## One app, three ways to run it
+
+`just run`, Docker and Home Assistant must have the same features and fixes. Never fork them:
+- `launch.py` is the only place that starts the services, `extras.py` the only one that installs the optional parts, and `Dockerfile` the only image (stage `home-assistant` for Home Assistant, the last stage for Compose). `evals/` starts the app through `launch.py` too.
+- `homeassistant-app/` holds only what Home Assistant needs differently: its settings, sign-in and imports. A feature never goes there, and a check for `trusted_peer` is only for sign-in and for telling people where a setting is.
+- A new setting in `backend/config.py` must be passed on in `start.py::environment`, or listed with a reason in `NOT_SET_HERE` in `test_homeassistant_app.py`. A new optional part goes in `extras.FOLDERS` and needs an option in `config.yaml`.
+- `homeassistant-app/config.yaml` has the version of all of them. A release publishes the image and tags `v<version>`, which `just update` moves computers to.
+- Library versions are pinned: edit `backend/requirements.in`, then regenerate `requirements.txt` with the command at its top.
 
 ## Architecture
 
@@ -104,13 +113,13 @@ Home Assistant (:8123)
 
 **Confirm/deploy:** Browser sends `confirmed: true` → backend enforces gate in `tools.py` → `create_automation` tool calls `versions.deploy`, which saves the current HA version, then calls `bridge_client.write_automation` → Go bridge parses YAML, POSTs config to HA, triggers reload.
 
-**Bridge access:** the bridge skips every confirm step, so it listens on loopback and requires a key derived from `HA_TOKEN` on everything but `/health`. `api/auth.go` and `bridge_client.bridge_key` must stay in step.
+**Bridge access:** the bridge skips every confirm step, so `launch.py` always keeps it on loopback, and it requires a key derived from `HA_TOKEN` on everything but `/health`. `api/auth.go` and `bridge_client.bridge_key` must stay in step.
 
 **Access:** `APP_HOST` defaults to loopback, and `backend/access.py` runs first and refuses unknown hosts, other sites' origins and Tailscale Funnel, and sets the CSP. A page resource from a new host needs a CSP change there. Confirm covers only the draft that was pending when the request started (`approved` in `stream_chat`).
 
 **Login and roles:** `backend/auth.py` refuses every `/api/` request without a login, and everything outside `_FOR_MEMBERS` to people who aren't admins, so a new route is admin-only by default. `test_auth.py` walks all routes; update its lists on purpose. Members get the `MEMBER` role in `claude_client.py`, with only `_MEMBER_TOOL_NAMES` and no `hand_off`; `devices.control` refuses them whatever an admin would have to confirm and whatever `admin_only.py` recognizes or an admin has marked, also inside scenes, groups and scripts. A tool or route that shows members entities must pass them through `admin_only.visible`. A session belongs to one person: always pass `user_id` to `session.get`. With `TRUSTED_PEER` set, passwords are off, the person comes from `X-Remote-User-Id`, and only Home Assistant says who is an administrator (bridge `GET /users`), never our database. A matching name only suggests a Home Assistant link. What the app learns about a person later belongs to their `users` row, and reaches the model through `_user_section` in `context_builder.py`, never through the cached system prompt.
 
-**On Home Assistant:** `homeassistant-app/` packages everything as one image for Home Assistant OS. `start.py` turns the app's options into environment variables and runs the bridge and the backend. The page is served under a path, so the frontend's URLs never start with a slash (`fetch('api/…')`; ESLint checks). `TRUSTED_PEER` replaces the checks in `access.py`: only the Supervisor's address gets in, because Home Assistant does the login. The Supervisor says who that is in `X-Remote-User-Id`, `-Name` and `-Display-Name`; believe these only while `TRUSTED_PEER` is set, because anyone can send them otherwise. `config.yaml` must not gain ports or permissions; a test lists what it has. Bump its `version` to release.
+**On Home Assistant:** `homeassistant-app/start.py` turns the app's options into environment variables and calls `launch.run`. The page is served under a path, so the frontend's URLs never start with a slash (`fetch('api/…')`; ESLint checks). `TRUSTED_PEER` replaces the checks in `access.py`: only the Supervisor's address gets in, because Home Assistant does the login. The Supervisor says who that is in `X-Remote-User-Id`, `-Name` and `-Display-Name`; believe these only while `TRUSTED_PEER` is set, because anyone can send them otherwise. `config.yaml` must not gain ports or permissions; a test lists what it has. Bump its `version` to release.
 
 **Simulated test runs:** `backend/simulator.py::run(config, scenarios, ...)` starts `simulator/run_scenarios.py` in `.venv-sim` as a separate process and returns one result per scenario. It needs no bridge or HA, so tests and scripts can call it directly. The runner is a pytest file because HA's test harness is a pytest plugin. `run_with_live_home` adds the real home's states and location, read-only. Its tests skip when the simulator isn't installed.
 
@@ -178,15 +187,14 @@ Sessions are dicts in `backend/session.py`, cached in memory and written through
 | `HA_URL` | Go bridge | e.g. `http://homeassistant.local:8123` |
 | `HA_TOKEN` | Go bridge, backend | Long-lived HA access token; the backend only derives the bridge's key from it |
 | `SUPERVISOR_URL` | Go bridge | Where to read logs of apps; set by `homeassistant-app/start.py`, empty elsewhere |
-| `BRIDGE_HOST` | Go bridge | Listen address, default `127.0.0.1` |
-| `BRIDGE_URL` | backend | Go bridge address, default `http://localhost:8080`; `docker-compose.yml` overrides it with `http://ha-bridge:8080` |
-| `APP_HOST` | justfile, Compose | Listen address, default `127.0.0.1` |
+| `BRIDGE_PORT` | `launch.py` | Port of the bridge, default `8080`; `launch.py` derives `BRIDGE_URL` from it and sets `BRIDGE_HOST` |
+| `APP_HOST` / `APP_PORT` | `launch.py`, Compose | Listen address and port, default `127.0.0.1` and `8000` |
 | `APP_ALLOWED_HOSTS` | backend | Extra host names `access.py` accepts, comma-separated |
 | `TRUSTED_PEER` | backend | Only this client address may connect; set by `homeassistant-app/start.py` |
 | `SESSION_DB_PATH` | backend | SQLite file for saved sessions, default `data/sessions.db` |
 | `VERSION_DB_PATH` | backend | SQLite file for version history, default `data/versions.db` |
 | `SIMULATOR_PYTHON` | backend | Python of the simulator venv, default `.venv-sim/bin/python` |
-| `SIMULATOR_UID` | backend | User id to run the simulator as, so that it can't read the backend's secrets; needs root, set by `homeassistant-app/start.py` |
+| `HELPER_UID` | backend | User id to run the simulator and speech as, so that they can't read the backend's secrets; needs root, set by the `Dockerfile` and `homeassistant-app/start.py` |
 | `SPEECH_PYTHON` / `SPEECH_MODEL` | backend | Local speech environment and model, default `.venv-speech/bin/python` and `speech/model` |
 | `VERSION_SYNC_SECONDS` | backend | Seconds between checks for outside edits, default `300`, `0` = off |
 

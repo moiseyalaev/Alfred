@@ -22,7 +22,7 @@ For an icon of its own on an Android phone, open the Home Assistant app and go t
 
 ### Voice
 
-The microphone button uses the browser's own speech recognition. It needs HTTPS, which Home Assistant Cloud gives you, and a browser that has it, such as Chrome. It may not work inside the Home Assistant phone app. There, use the microphone key on the phone's keyboard.
+The microphone button uses the browser's own speech recognition, or the local one if you turn it on below. It needs HTTPS, which Home Assistant Cloud gives you, and a browser that has it, such as Chrome. It may not work inside the Home Assistant phone app. There, use the microphone key on the phone's keyboard.
 
 ## Move from another computer
 
@@ -39,9 +39,8 @@ Databases that were here before are kept in the app's storage with `.before-impo
 
 - **Anthropic API key**: from the [Claude Console](https://platform.claude.com/settings/keys).
 - **Model for building and debugging**: Claude Opus, or Claude Sonnet for half the price.
-- **Simulated test runs**: off by default. Turning it on downloads about 700 MB in the background when the app starts, and again after each update of the app.
-
-Local speech recognition is not included, because it needs about 2 GB of memory.
+- **Simulated test runs**: off by default. Turning it on downloads about 700 MB in the background when the app starts, and again when an update of the app needs a newer engine.
+- **Local speech recognition**: off by default. Adds speech recognition that runs on this device and knows your room and device names. Pick **Local** under the message box to use it. It downloads about 1 GB, and uses about 2 GB of memory for up to 10 minutes after you last spoke, so turn it on only if the device has at least 4 GB. It has only been timed on a Mac, and will be slower on a small device.
 
 ## Security
 
@@ -58,7 +57,7 @@ The app can read and control everything in Home Assistant, because that is its j
 
 To find out why something is offline, the app can read the logs of Home Assistant, its apps, the Supervisor and the host. Home Assistant only allows that to apps with the **manager** role, which also covers installing apps and managing backups. Alfred contains no code for those: the one part that talks to the Supervisor can only read logs and list the installed apps. Still, if someone took over Alfred itself, the role would let them do more than before. Passwords, keys and addresses that can be recognized are removed from logs before they go to Anthropic.
 
-Simulated test runs, if you turn them on, install Home Assistant's test engine from the Python package index. It runs as a separate user that can't read the token, your API key or your chats.
+Simulated test runs and local speech recognition, if you turn them on, install software from the Python package index, and the speech model from GitHub. It runs as a separate user that can't read the token, your API key or your chats.
 
 Backups of the app contain your API key, chats and version history, so keep Home Assistant's backup encryption on.
 
