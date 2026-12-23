@@ -107,6 +107,7 @@ def summarize(raw: dict, entities: list[dict], query: str = "", apps: Optional[l
             title=_text(e.get("title")),
             state="turned off by the user" if e.get("disabled_by") else STATES.get(e["state"], e["state"]),
             reason=_text(e.get("reason")),
+            can_be_reconfigured=e.get("supports_reconfigure") or None,
             needs_sign_in=e["entry_id"] in sign_in or None,
             devices=len(device_names[e["entry_id"]]),
             offline=gone[:budget],
@@ -116,6 +117,7 @@ def summarize(raw: dict, entities: list[dict], query: str = "", apps: Optional[l
 
     discovered = [
         _filled(
+            flow_id=f["flow_id"],
             integration=f["handler"],
             name=_text((f["context"].get("title_placeholders") or {}).get("name")),
             found_by=f["context"].get("source"),
@@ -125,7 +127,8 @@ def summarize(raw: dict, entities: list[dict], query: str = "", apps: Optional[l
     issues = [i for i in ((raw.get("issues") or {}).get("issues") or []) if not i.get("ignored")]
     repairs = [
         _filled(
-            integration=i.get("issue_domain") or i["domain"],
+            integration=i["domain"],
+            issue_id=i["issue_id"] if i.get("is_fixable") else None,
             problem=i.get("translation_key") or i["issue_id"],
             details=_text(i.get("translation_placeholders")),
             severity=i.get("severity"),

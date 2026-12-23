@@ -260,3 +260,28 @@ async def repair(action: str, target: str) -> dict:
     r = await get_client().post(f"{settings.bridge_url}/repairs", json={"action": action, "target": target}, timeout=100)
     r.raise_for_status()
     return r.json()
+
+
+async def start_setup(kind: str, data: dict) -> httpx.Response:
+    """Open one of HA's forms. Returns HA's answer, also when it refuses."""
+    return await get_client().post(f"{settings.bridge_url}/setup", json={"kind": kind, "data": data}, timeout=100)
+
+
+async def setup_step(method: str, kind: str, flow_id: str, data: Optional[dict] = None) -> httpx.Response:
+    """Read (GET), answer (POST) or cancel (DELETE) an open form. The data can hold a password: never log it."""
+    return await get_client().request(
+        method, f"{settings.bridge_url}/setup/{kind}/{flow_id}", json=data if method == "POST" else None, timeout=100)
+
+
+async def get_setup_handlers() -> list[str]:
+    """The integrations that can be set up with a form."""
+    r = await get_client().get(f"{settings.bridge_url}/setup-handlers", timeout=30)
+    r.raise_for_status()
+    return r.json()
+
+
+async def get_translations(integration: str, category: str) -> dict[str, str]:
+    r = await get_client().get(
+        f"{settings.bridge_url}/translations", params={"integration": integration, "category": category}, timeout=30)
+    r.raise_for_status()
+    return r.json()

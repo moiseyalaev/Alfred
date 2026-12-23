@@ -97,6 +97,7 @@ class Chat:
         self.session_id: str | None = None
         self.draft: dict | None = None
         self.solutions: dict | None = None
+        self.setup: dict | None = None  # the card with a form
         self.waiting_for: list[str] | None = None  # actions held until the user says yes
 
     def say(self, message: str, confirmed: bool = False) -> str:
@@ -115,6 +116,7 @@ class Chat:
                 reply += event.get("text", "")
                 self.draft = event.get("automation", self.draft)
                 self.solutions = event.get("solutions", self.solutions)
+                self.setup = event.get("setup", self.setup)
                 if "pending_action" in event:
                     self.waiting_for = event["pending_action"]["actions"]
                 finished = finished or event.get("done", False)
@@ -147,6 +149,24 @@ class Chat:
         })
         assert r.status_code == 200, r.text
         self.draft = r.json()["automation"]
+
+    def start_setup(self) -> dict:
+        """Press Start on the card with a form, and return its first step."""
+        assert self.setup, "there is no form"
+        card = {k: self.setup[k] for k in ("kind", "integration", "id")}
+        return self._app.post("/api/setup", json=card, timeout=60).json()
+
+    def fill_in(self, step: dict, **values) -> dict:
+        return self._app.post(f"/api/setup/{step['flow']}/{step['flow_id']}", timeout=60,
+                              json={"integration": self.setup["integration"], "values": values}).json()
+
+    def cancel_setup(self, step: dict) -> None:
+        self._app.delete(f"/api/setup/{step['flow']}/{step['flow_id']}").raise_for_status()
+
+    def leaves_traces_of(self, text: str) -> list[str]:
+        """The app's databases and logs that hold this text."""
+        files = [*self._sandbox.dir.glob("*.db*"), self._sandbox.dir / "backend.log", self._sandbox.dir / "bridge.log"]
+        return [f.name for f in files if text.encode() in f.read_bytes()]
 
     def _history(self) -> list[dict]:
         if not self.session_id:

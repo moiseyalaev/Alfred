@@ -16,6 +16,7 @@ from . import devices
 from . import logs
 from . import repairs
 from . import scenes
+from . import setup_forms
 from . import simulator
 from . import versions
 from .diagnose import build_report, find_references, summarize_activity
@@ -515,6 +516,7 @@ TOOLS = [
         },
     },
     repairs.TOOL,
+    setup_forms.TOOL,
 ]
 
 HAND_OFF = {
@@ -686,6 +688,9 @@ async def dispatch(block, session: dict, confirmed: bool, *, is_admin: bool, rea
 
     if name == "repair_connection":
         return await devices.hold_repair(inp, session)
+
+    if name == "open_setup_form":
+        return await setup_forms.open_form(inp, session)
 
     if name == "read_logs":
         return await _read_logs(inp["source"], inp.get("app") or "", inp.get("query") or "")

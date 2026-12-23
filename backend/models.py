@@ -84,3 +84,16 @@ class UpdateUserRequest(BaseModel):
 
 class AdminOnlyRequest(BaseModel):
     admin_only: bool
+
+
+class StartSetupRequest(BaseModel):
+    """What open_setup_form put on the card."""
+
+    kind: Literal["add", "discovered", "sign_in", "reconfigure", "repair"]
+    integration: str = Field(pattern=r"^[a-z0-9_]+$", max_length=100)
+    id: str = Field("", max_length=300)  # of the discovered flow, the entry or the issue
+
+
+class SetupStepRequest(BaseModel):
+    integration: str = Field(pattern=r"^[a-z0-9_]+$", max_length=100)
+    values: dict = {}  # can hold a password, so it is never logged or saved
