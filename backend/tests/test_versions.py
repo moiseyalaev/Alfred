@@ -15,16 +15,21 @@ class FakeHA:
 
     def __init__(self, mock):
         self.stored = {"automation": {}, "script": {}, "scene": {}}
+        self.loaded_at = {}  # by id, for entries that Home Assistant gives a time and a state
+        self.reads = 0
         self.broken = False
         self.write_error = None
         for kind in self.stored:
             mock.get(f"/{kind}s/list").mock(side_effect=lambda _r, kind=kind: httpx.Response(
-                200, json=[{"id": i, "alias": c.get("alias") or c.get("name")} for i, c in self.stored[kind].items()]))
+                200, json=[
+                    {"id": i, "alias": c.get("alias") or c.get("name"), **self.loaded_at.get(i, {})}
+                    for i, c in self.stored[kind].items()]))
             mock.get(path__regex=rf"^/{kind}s/(?P<entry_id>[^/]+)$").mock(
                 side_effect=lambda _r, entry_id, kind=kind: self.read(kind, entry_id))
             mock.post(f"/{kind}s").mock(side_effect=lambda r, kind=kind: self.write(kind, r))
 
     def read(self, kind, entry_id):
+        self.reads += 1
         if self.broken:
             return httpx.Response(502, text="HA is down")
         config = self.stored[kind].get(entry_id)
@@ -104,6 +109,60 @@ async def test_sync_saves_outside_edits_once(ha):
     assert sources() == ["home_assistant", "baseline"]
     assert sources("script", "hi") == ["baseline"]
     assert [v["name"] for v in versions.list_versions("scene", "m")] == ["Movie"]
+
+
+def loaded(at, state="on"):
+    return {"1": {"last_modified": at, "state": state}}
+
+
+@pytest.mark.asyncio
+async def test_only_what_home_assistant_loaded_again_is_read_again(ha):
+    ha.stored["automation"]["1"] = {"alias": "Old"}
+    ha.loaded_at = loaded("10:00")
+    await versions.sync()
+    await versions.sync()
+    listed = {"id": "1", **ha.loaded_at["1"]}
+    assert await versions.read_listed("automation", listed) == {"alias": "Old"}
+    assert ha.reads == 1
+
+    ha.stored["automation"]["1"] = {"alias": "Edited in HA"}
+    ha.loaded_at = loaded("11:00")
+    await versions.sync()
+    assert sources() == ["home_assistant", "baseline"]
+    assert await versions.read_listed("automation", listed | ha.loaded_at["1"]) == {"alias": "Edited in HA"}
+
+
+@pytest.mark.asyncio
+async def test_an_entry_that_cannot_load_is_read_every_time(ha):
+    # Home Assistant doesn't give it a new time when its YAML changes
+    ha.stored["automation"]["1"] = {"alias": "Broken"}
+    ha.loaded_at = loaded("10:00", state="unavailable")
+    await versions.sync()
+    ha.stored["automation"]["1"] = {"alias": "Still broken"}
+    await versions.sync()
+    assert sources() == ["home_assistant", "baseline"]
+
+
+@pytest.mark.asyncio
+async def test_sync_never_saves_a_remembered_config(ha):
+    """The app can write an entry between the list and its turn in sync()."""
+    ha.stored["automation"]["1"] = {"alias": "Old"}
+    ha.loaded_at = loaded("10:00")
+    await versions.read_listed("automation", {"id": "1", **ha.loaded_at["1"]})
+    await versions.deploy("automation", "1", "alias: New\n")
+    await versions.sync()  # the bridge hasn't heard of the change yet
+    assert sources() == ["app", "baseline"]
+
+
+@pytest.mark.asyncio
+async def test_a_sync_that_failed_is_tried_again(ha):
+    ha.stored["automation"]["1"] = {"alias": "Old"}
+    ha.loaded_at = loaded("10:00")
+    ha.broken = True
+    await versions.sync()
+    ha.broken = False
+    await versions.sync()
+    assert sources() == ["baseline"]
 
 
 @pytest.mark.asyncio

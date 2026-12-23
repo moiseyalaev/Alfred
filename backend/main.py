@@ -10,6 +10,7 @@ import httpx
 import yaml as pyyaml
 from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from .access import AccessMiddleware
@@ -96,6 +97,8 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="Alfred", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None
 )
+# For phones on a slow connection. Streamed replies stay as they are, and in the sidebar Home Assistant does this.
+app.add_middleware(GZipMiddleware, minimum_size=1000, compresslevel=6)
 app.add_middleware(AuthMiddleware)
 app.add_middleware(AccessMiddleware)  # added last, so it runs first
 app.add_exception_handler(Refused, refused_response)

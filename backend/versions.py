@@ -39,6 +39,13 @@ EXTERNAL = "home_assistant"  # changed outside this app
 _lock = asyncio.Lock()
 
 
+# What listed entries were when they were last read, by kind and id: their `last_modified` and config.
+# Home Assistant parses its whole YAML file for every config it is asked for, so reading all of them
+# again each time would keep a small computer busy.
+_read: dict[tuple[str, str], tuple[str, Optional[dict]]] = {}
+_synced: dict[tuple[str, str], str] = {}  # the `last_modified` at which sync() last saved an entry
+
+
 class NotSavedError(Exception):
     """The current version could not be saved, so nothing was written."""
 
@@ -193,6 +200,29 @@ async def read_config(kind: str, entry_id: str) -> dict:
     return await getattr(bridge, f"get_{kind}_config")(entry_id)
 
 
+def _stamp(listed: dict) -> Optional[str]:
+    """What changes whenever Home Assistant loads another config for this entry, or None if nothing does.
+
+    It takes an entity away and adds it again then. One it couldn't load is unavailable before and after.
+    """
+    return listed.get("last_modified") if listed.get("state") not in (None, "unavailable") else None
+
+
+async def read_listed(kind: str, listed: dict) -> Optional[dict]:
+    """Like fetch_current(), for an entry from the bridge's list that may have been read before.
+
+    Only for showing it. Don't change the result, which is kept. Whatever saves or writes a version
+    needs fetch_current(), because the list can be older than the entry.
+    """
+    key, stamp = (kind, listed["id"]), _stamp(listed)
+    if stamp and key in _read and _read[key][0] == stamp:
+        return _read[key][1]
+    config = await fetch_current(*key)
+    if stamp:
+        _read[key] = (stamp, config)
+    return config
+
+
 def name_of(config: dict) -> str | None:
     """What people call the entry. Scenes have a `name`, the others an `alias`."""
     return config.get("alias") or config.get("name")
@@ -264,14 +294,21 @@ async def deploy(kind: str, entry_id: str, yaml_content: str, source: str = APP)
 
 
 async def sync() -> int:
-    """Save every entry that changed. Returns how many were checked."""
+    """Save every entry that changed. Returns how many there are."""
     lists = await asyncio.gather(bridge.list_automations(), bridge.list_scripts(), bridge.list_scenes())
-    entries = [(kind, e["id"]) for kind, listed in zip(KINDS, lists, strict=True) for e in listed]
-    for kind, entry_id in entries:
+    entries = [(kind, e) for kind, listed in zip(KINDS, lists, strict=True) for e in listed]
+    for kind, listed in entries:
+        key, stamp = (kind, listed["id"]), _stamp(listed)
+        if stamp and _synced.get(key) == stamp:
+            continue
         try:
-            await capture(kind, entry_id)
+            config = await capture(*key)
         except Exception as exc:
-            log.warning("version sync: could not save %s %s: %s", kind, entry_id, exc)
+            log.warning("version sync: could not save %s %s: %s", *key, exc)
+        else:
+            if stamp:
+                _synced[key] = stamp
+                _read[key] = (stamp, config)
     return len(entries)
 
 
