@@ -62,15 +62,7 @@ func (h *Handler) Entities(w http.ResponseWriter, r *http.Request) {
 
 	enriched := make([]ha.EnrichedEntity, 0, len(entities))
 	for _, e := range entities {
-		areaName, deviceName, manufacturer, model := h.registryCache.Enrich(e.EntityID)
-		enriched = append(enriched, ha.EnrichedEntity{
-			Entity:       e,
-			RegistryID:   h.registryCache.RegistryID(e.EntityID),
-			AreaName:     areaName,
-			DeviceName:   deviceName,
-			Manufacturer: manufacturer,
-			Model:        model,
-		})
+		enriched = append(enriched, h.registryCache.WithRegistry(e))
 	}
 
 	writeJSON(w, http.StatusOK, map[string]interface{}{
@@ -94,16 +86,7 @@ func (h *Handler) EntityByID(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "not found", http.StatusNotFound)
 		return
 	}
-	areaName, deviceName, manufacturer, model := h.registryCache.Enrich(entity.EntityID)
-	enriched := ha.EnrichedEntity{
-		Entity:       entity,
-		RegistryID:   h.registryCache.RegistryID(entity.EntityID),
-		AreaName:     areaName,
-		DeviceName:   deviceName,
-		Manufacturer: manufacturer,
-		Model:        model,
-	}
-	writeJSON(w, http.StatusOK, enriched)
+	writeJSON(w, http.StatusOK, h.registryCache.WithRegistry(entity))
 }
 
 type writeAutomationRequest struct {

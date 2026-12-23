@@ -152,31 +152,42 @@ TOOL = {
 }
 
 
-async def control(inp: dict, session: dict, *, is_admin: bool, always_confirm: bool = False) -> str:
-    """Handle a control_device tool call: run it, or hold it for the user's confirmation.
+class NotAllowed(Exception):
+    """Why a call can't run, worded for the person. `for_model` is what Claude hears instead."""
 
-    What an admin has to confirm, turning automations on or off, and whatever `admin_only`
-    lists is refused for others.
+    def __init__(self, reason: str, for_model: str = "", admins_only: bool = False):
+        super().__init__(reason)
+        self.for_model = for_model or f"Nothing was changed: {reason}"
+        self.admins_only = admins_only
+
+
+async def _check(ids: Any, service: Any, data: Any, *, is_admin: bool) -> tuple[dict, bool]:
+    """Turn a request into a call that `_run` takes, and say whether it needs a yes first.
+
+    Every way to control a device goes through here. What an admin has to confirm, turning
+    automations on or off, and whatever `admin_only` lists is refused for others.
     """
-    ids, service, data = inp.get("entity_ids"), inp.get("service"), inp.get("data") or {}
     if not isinstance(ids, list) or not ids or not all(isinstance(i, str) and "." in i for i in ids):
-        return "Invalid call: entity_ids must be a non-empty list of entity ids. Nothing was changed."
+        reason = "entity_ids must be a non-empty list of entity ids."
+        raise NotAllowed(reason, f"Invalid call: {reason} Nothing was changed.")
     if not isinstance(service, str) or not isinstance(data, dict):
-        return "Invalid call: service must be a string and data an object. Nothing was changed."
+        reason = "service must be a string and data an object."
+        raise NotAllowed(reason, f"Invalid call: {reason} Nothing was changed.")
     ids = list(dict.fromkeys(ids))
 
     domains = {i.split(".", 1)[0] for i in ids}
     if len(domains) > 1:
-        return "Nothing was changed: make one call per domain."
+        raise NotAllowed("make one call per domain.")
     domain = domains.pop()
     if service not in ALLOWED_SERVICES.get(domain, set()):
         allowed = ", ".join(sorted(ALLOWED_SERVICES.get(domain, set()))) or "none"
-        return f"Nothing was changed: {domain}.{service} is not allowed. Allowed for {domain}: {allowed}."
+        raise NotAllowed(f"{domain}.{service} is not allowed. Allowed for {domain}: {allowed}.")
     if bad := _TARGET_KEYS & data.keys():
-        return f"Nothing was changed: put targets in entity_ids, not in data ({', '.join(sorted(bad))})."
+        raise NotAllowed(f"put targets in entity_ids, not in data ({', '.join(sorted(bad))}).")
 
+    admins_only = NotAllowed("Only an admin can do that.", f"Nothing was changed: {_ADMINS_ONLY}", admins_only=True)
     if domain == "automation" and not is_admin:
-        return f"Nothing was changed: {_ADMINS_ONLY}"
+        raise admins_only
 
     entities = []
     for entity_id in ids:
@@ -184,13 +195,14 @@ async def control(inp: dict, session: dict, *, is_admin: bool, always_confirm: b
             entities.append(await bridge.get_entity(entity_id))
         except httpx.HTTPStatusError as e:
             if e.response.status_code == 404:
-                return f"Nothing was changed: {entity_id} does not exist. Use an id from the entity list."
-            return f"Nothing was changed: could not look up {entity_id}: {e}"
+                raise NotAllowed(f"{entity_id} does not exist.",
+                                 f"Nothing was changed: {entity_id} does not exist. Use an id from the entity list.")
+            raise NotAllowed(f"could not look up {entity_id}: {e}")
         except httpx.HTTPError as e:
-            return f"Nothing was changed: could not reach the Home Assistant bridge: {e}"
+            raise NotAllowed(f"could not reach the Home Assistant bridge: {e}")
     if offline := [_name(e) for e in entities if e.get("state") == "unavailable"]:
-        return (f"Nothing was changed: {', '.join(offline)} is unavailable in Home Assistant "
-                "(offline or disconnected). Tell the user.")
+        reason = f"{', '.join(offline)} is unavailable in Home Assistant (offline or disconnected)."
+        raise NotAllowed(reason, f"Nothing was changed: {reason} Tell the user.")
 
     call = {
         "domain": domain,
@@ -201,16 +213,42 @@ async def control(inp: dict, session: dict, *, is_admin: bool, always_confirm: b
         "text": _describe(service, entities, data),
     }
     if not is_admin and await _is_refused(domain, ids, data):
-        return f"Nothing was changed: {_ADMINS_ONLY}"
-    if always_confirm or await _needs_confirmation(domain, service, entities, data):
-        if not is_admin:
-            return f"Nothing was changed: {_ADMINS_ONLY}"
+        raise admins_only
+    needs_yes = await _needs_confirmation(domain, service, entities, data)
+    if needs_yes and not is_admin:
+        raise admins_only
+    return call, needs_yes
+
+
+async def control(inp: dict, session: dict, *, is_admin: bool, always_confirm: bool = False) -> str:
+    """Handle a control_device tool call: run it, or hold it for the user's confirmation."""
+    try:
+        call, needs_yes = await _check(
+            inp.get("entity_ids"), inp.get("service"), inp.get("data") or {}, is_admin=is_admin)
+        if always_confirm and not is_admin:
+            raise NotAllowed("Only an admin can do that.", f"Nothing was changed: {_ADMINS_ONLY}")
+    except NotAllowed as e:
+        return e.for_model
+    if always_confirm or needs_yes:
         return _hold(call, session)
 
     ok, message, states = await _run(call)
     _emit(session, {"device_action": {"text": call["text"] if ok else message, "ok": ok}})
     return json.dumps({"ok": ok, "confirmed": ok and _is_confirmed(call, states),
                        "result": message, "states": states})
+
+
+async def press(ids: list[str], service: str, data: dict, *, is_admin: bool, confirmed: bool) -> dict:
+    """A person used a control on the home screen: do it, or say what they have to confirm first.
+
+    The same rules as for Claude's calls. `confirmed` may only come from the person's own
+    second press, never from the model.
+    """
+    call, needs_yes = await _check(ids, service, data, is_admin=is_admin)
+    if needs_yes and not confirmed:
+        return {"confirm": call["text"]}
+    ok, message, _ = await _run(call)
+    return {"done": ok, "message": message}
 
 
 def _hold(call: dict, session: dict) -> str:

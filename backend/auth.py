@@ -37,7 +37,7 @@ COOKIE = "assistant_login"
 _OPEN = {"GET /api/auth/status", "POST /api/auth/login", "POST /api/auth/setup"}
 _FOR_MEMBERS = re.compile(
     r"POST /api/chat|(GET|DELETE) /api/session/[^/]+|GET /api/status|(GET|POST) /api/speech"
-    r"|POST /api/auth/(logout|password)|PUT /api/auth/profile"
+    r"|POST /api/auth/(logout|password)|PUT /api/auth/profile|GET /api/home|POST /api/devices"
 )
 
 

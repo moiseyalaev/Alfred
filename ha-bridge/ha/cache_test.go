@@ -43,3 +43,23 @@ func TestConfigPath_escapesID(t *testing.T) {
 		t.Errorf("got %s", got)
 	}
 }
+
+func TestWithRegistry_addsFloorAndCategory(t *testing.T) {
+	level := 1
+	rc := NewRegistryCache()
+	rc.Set(
+		[]Area{{ID: "office", Name: "Office", FloorLevel: &level}},
+		[]Device{{ID: "dev1", AreaID: "office"}},
+		[]EntityMeta{{EntityID: "switch.led", RegistryID: "2b5e", DeviceID: "dev1", Category: "config", Hidden: true}},
+	)
+	got := rc.WithRegistry(Entity{EntityID: "switch.led"})
+	if got.AreaName != "Office" || got.FloorLevel == nil || *got.FloorLevel != 1 {
+		t.Errorf("area and floor from the device are missing: %+v", got)
+	}
+	if got.Category != "config" || !got.Hidden || got.RegistryID != "2b5e" {
+		t.Errorf("registry data is missing: %+v", got)
+	}
+	if other := rc.WithRegistry(Entity{EntityID: "light.new"}); other.AreaName != "" || other.FloorLevel != nil {
+		t.Errorf("an unknown entity got registry data: %+v", other)
+	}
+}

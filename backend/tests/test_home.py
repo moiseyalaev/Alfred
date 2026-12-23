@@ -1,0 +1,137 @@
+"""The home screen: what it lists for whom, and what its controls may do."""
+from unittest.mock import AsyncMock, patch
+
+import pytest
+
+from backend import admin_only, devices, home, main
+
+
+def entity(entity_id, /, state="on", area="", **more):
+    known = {k: more.pop(k) for k in ("category", "hidden", "floor_level") if k in more}
+    return {"entity_id": entity_id, "state": state, "area_name": area, "attributes": more, **known}
+
+
+HOME = [
+    entity("light.desk", area="Office", friendly_name="Desk lamp", brightness=128, supported_color_modes=["brightness"], floor_level=1),
+    entity("light.plain", "off", "Office", supported_color_modes=["onoff"]),
+    entity("switch.led", area="Office", category="config"),
+    entity("light.group_member", area="Office", hidden=True),
+    entity("sensor.office_temperature", "21.44", "Office", device_class="temperature"),
+    entity("sensor.server_cpu", "71", "Office", device_class="temperature"),
+    entity("lock.front", "locked", "Hall", friendly_name="Front door"),
+    entity("climate.hall", "heat", "Hall", current_temperature=19, temperature=20),
+    entity("cover.blind", "open", "Bedroom", current_position=40, device_class="blind"),
+    entity("switch.heater", "off", "Bedroom", friendly_name="Heater"),
+    entity("fan.loose", "off"),
+    entity("person.ann", "home", "Hall"),
+    entity("scene.film", "2026-01-01", friendly_name="Film", entity_id=["light.desk"]),
+    entity("scene.leave", "2026-01-01", friendly_name="Leave", entity_id=["lock.front"]),
+    entity("sun.sun", "below_horizon"),
+]
+
+
+def rooms(described):
+    return {r["name"]: r for r in described["rooms"]}
+
+
+def test_lists_rooms_with_what_people_use():
+    seen = home.describe(HOME, True, is_admin=True)
+    assert [r["name"] for r in seen["rooms"]] == ["Bedroom", "Hall", "Office", ""]
+    office = rooms(seen)["Office"]
+    assert [d["id"] for d in office["devices"]] == ["light.desk", "light.plain"]
+    assert office["floor"] == 1 and office["temperature"] == 21.4
+    desk, plain = office["devices"]
+    assert desk["level"] == 50 and desk["dimmable"] and not plain["dimmable"]
+    assert rooms(seen)["Hall"]["temperature"] == 19
+    assert seen["is_night"] and [s["name"] for s in seen["scenes"]] == ["Film", "Leave"]
+
+
+@pytest.mark.parametrize("value", ["nan", "unavailable", None, "inf"])
+def test_a_sensor_without_a_reading_is_no_temperature(value):
+    seen = home.describe([entity("sensor.t", value, "Office", device_class="temperature")], True, is_admin=True)
+    assert seen["rooms"] == []
+
+
+def test_members_see_but_cannot_use_what_is_admin_only(client):
+    admin_only.mark("cover.blind", None)
+    seen = home.describe(HOME, True, is_admin=False)
+    may_use = {d["id"]: d["may_use"] for r in seen["rooms"] for d in r["devices"]}
+    assert "cover.blind" not in may_use  # marked, so not even shown
+    assert may_use["light.desk"] and may_use["fan.loose"]
+    assert not may_use["lock.front"] and not may_use["climate.hall"] and not may_use["switch.heater"]
+    assert [s["name"] for s in seen["scenes"]] == ["Film"]
+    assert "person" not in str(seen)
+
+
+def test_members_see_nothing_marked_while_renames_are_unknown(client):
+    admin_only.mark("cover.blind", None)
+    assert home.describe(HOME, False, is_admin=False)["rooms"] == []
+
+
+def test_recent_changes_say_who_did_it():
+    def change(when, **more):
+        return {"when": when, "entity_id": "light.desk", "name": "Desk lamp", "state": "off", **more}
+
+    changes = home.recent_changes([
+        change("2026-01-01T10:00:00+00:00", context_user_id="u1"),
+        change("2026-01-01T12:00:00+00:00", context_entity_id="automation.away", context_name="Away"),
+        change("2026-01-01T11:00:00+00:00"),
+        change("2026-01-01T13:00:00+00:00", state="unavailable"),
+    ], {"u1": "Ann"})
+    assert [(c["by"], c["who"]) for c in changes] == [("automation", "Away"), ("unknown", None), ("person", "Ann")]
+
+
+# The controls
+
+
+@pytest.fixture
+def bridge():
+    async def get_entity(entity_id):
+        return next(e for e in HOME if e["entity_id"] == entity_id)
+
+    call_service = AsyncMock(side_effect=lambda domain, service, ids, data: [
+        {"entity_id": i, "state": service.removeprefix("turn_"), "attributes": {}} for i in ids])
+    with patch.multiple(devices.bridge, get_entity=get_entity, call_service=call_service,
+                        get_entities=AsyncMock(return_value=(HOME, True))):
+        yield call_service
+
+
+def press(client, entity_id, service, **more):
+    return client.post("/api/devices", json={"entity_ids": [entity_id], "service": service, **more})
+
+
+def test_a_press_changes_an_ordinary_device(client, bridge):
+    assert press(client, "light.desk", "turn_on", data={"brightness_pct": 30}).json()["done"]
+    bridge.assert_awaited_once_with("light", "turn_on", ["light.desk"], {"brightness_pct": 30})
+
+
+def test_a_lock_needs_a_second_press(client, bridge):
+    assert press(client, "lock.front", "unlock").json() == {"confirm": "Unlock: Front door"}
+    bridge.assert_not_awaited()
+    assert press(client, "lock.front", "unlock", confirmed=True).json()["done"]
+    bridge.assert_awaited_once()
+
+
+@pytest.mark.parametrize("entity_id, service", [
+    ("lock.front", "unlock"), ("climate.hall", "set_temperature"), ("switch.heater", "turn_on"), ("scene.leave", "turn_on"),
+])
+def test_members_cannot_confirm_their_way_in(member, bridge, entity_id, service):
+    assert press(member, entity_id, service, confirmed=True).status_code == 403
+    bridge.assert_not_awaited()
+
+
+@pytest.mark.parametrize("entity_id, service, data", [
+    ("light.desk", "delete", {}),
+    ("light.desk", "turn_on", {"entity_id": "lock.front"}),
+    ("person.ann", "turn_on", {}),
+])
+def test_refuses_what_the_chat_would_refuse(client, bridge, entity_id, service, data):
+    assert press(client, entity_id, service, data=data, confirmed=True).status_code == 400
+    bridge.assert_not_awaited()
+
+
+def test_activity_works_without_the_names_of_people(client):
+    entry = {"when": "2026-01-01T10:00:00+00:00", "entity_id": "light.desk", "state": "on", "context_user_id": "u1"}
+    with patch.multiple(main, get_entities=AsyncMock(return_value=(HOME, True)),
+                        get_logbook=AsyncMock(return_value=[entry]), get_ha_users=AsyncMock(side_effect=OSError)):
+        assert client.get("/api/activity").json()["changes"][0]["by"] == "person"

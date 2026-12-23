@@ -46,8 +46,8 @@ func TestRegistry_retryWaitStartsOverAfterLoading(t *testing.T) {
 // sendRegistries answers what the registry client asks on every connection.
 func (fc *fakeConn) sendRegistries(entities string) {
 	fc.t.Helper()
-	for id, ask := range []string{"subscribe_events", "subscribe_events", "subscribe_events",
-		"config/area_registry/list", "config/device_registry/list", "config/entity_registry/list"} {
+	for id, ask := range []string{"subscribe_events", "subscribe_events", "subscribe_events", "subscribe_events",
+		"config/floor_registry/list", "config/area_registry/list", "config/device_registry/list", "config/entity_registry/list"} {
 		fc.expect(id+1, ask)
 		result := "[]"
 		if ask == "config/entity_registry/list" {

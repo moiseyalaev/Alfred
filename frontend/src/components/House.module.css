@@ -1,0 +1,115 @@
+.stage {
+  container-type: size;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.night { background: linear-gradient(#111318, #1a2733 85%); --hill: #17212b; --lawn: #151a20; }
+.day { background: linear-gradient(#27343f, #3b4f5e 85%); --hill: #30434a; --lawn: #1c2529; }
+
+/* As large as fits, without ever stretching */
+.fitted {
+  position: relative;
+  flex: none;
+  width: min(100cqw, 100cqh * var(--ratio));
+}
+
+.drawing {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+/* The rooms' buttons lie on top of the drawing, so that their names stay readable at any size */
+.hit {
+  position: absolute;
+  display: flex;
+  align-items: flex-start;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 3px;
+  background: none;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.3;
+  text-align: left;
+  text-shadow: 0 1px 3px #000, 0 0 2px #000;
+  cursor: pointer;
+}
+
+.hit span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hit:hover { box-shadow: inset 0 0 0 2px rgba(24, 188, 242, 0.45); }
+.hit.selected { box-shadow: inset 0 0 0 2px var(--ha-blue); }
+.hit:focus-visible { outline: 2px solid var(--ha-cyan); outline-offset: 1px; }
+
+.room { fill: #1e2128; }
+.wall { fill: #4a5162; }
+.roof { fill: #2c3340; }
+.roofLight { fill: #3a4252; }
+.attic { fill: #232935; }
+.hill { fill: var(--hill); }
+.lawn { fill: var(--lawn); }
+.horizon { stroke: #2c3642; stroke-width: 3; }
+.star { fill: #8fa3b3; }
+.sun { fill: #c9d3dc; }
+.day .sun { fill: #d9c48f; }
+.moonShadow { fill: #12171d; }
+
+.low { fill: #323845; }
+.mid { fill: #3e4556; }
+.light { fill: #525a6e; }
+.cushion { fill: #4a5264; }
+.dark { fill: #10151c; }
+.teal { fill: #3b5466; }
+.tealLight { fill: #4a6679; }
+.glass { fill: #22303c; }
+.day .glass { fill: #4d6675; }
+.screen { fill: #1b2731; }
+.screenOn { fill: #2f5f7a; }
+.plant { fill: #35503f; }
+.tire { fill: #0b0d11; }
+.book1 { fill: #4d6475; }
+.book2 { fill: #5d6478; }
+.book3 { fill: #6b5e4c; }
+.locked { fill: #6cc070; }
+.unlocked { fill: var(--ha-orange); }
+.line { fill: none; stroke: #525a6e; stroke-width: 3; stroke-linecap: round; }
+.seam { fill: none; stroke: #1e2128; stroke-width: 2; }
+.frame { fill: none; stroke: #525a6e; stroke-width: 4; }
+
+.shade { fill: #5a6275; }
+.shadeOn { fill: #ffdf9e; }
+.warm { fill: #40382a; }
+
+.warm,
+.glow { transition: opacity 0.35s; }
+
+.blinds,
+.garageDoor {
+  transform-box: fill-box;
+  transform-origin: top;
+  transition: transform 0.6s;
+}
+
+@media (max-width: 640px) {
+  /* A small house gets no empty sky, a tall one leaves space for the room below it */
+  .stage { height: min(100vw / var(--ratio), var(--tallest)); }
+  .hit { padding: 3px 5px; font-size: 12px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .warm, .glow, .blinds, .garageDoor { transition: none; }
+}

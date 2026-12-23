@@ -74,13 +74,12 @@ func (rc *RegistryClient) connect() (loaded bool, err error) {
 
 	// Subscribe first, so that a change made while the registries are read isn't missed.
 	session := &registrySession{conn: conn}
-	for _, registry := range []string{"area", "device", "entity"} {
+	for _, registry := range []string{"area", "device", "entity", "floor"} {
 		if _, err := session.request("subscribe_events", registry+"_registry_updated"); err != nil {
 			return false, fmt.Errorf("subscribe: %w", err)
 		}
 	}
 
-	// Fetch all three registries sequentially.
 	areas, err := session.fetchAreas()
 	if err != nil {
 		return false, fmt.Errorf("fetch areas: %w", err)
@@ -202,16 +201,44 @@ func authenticate(conn *websocket.Conn, token string) error {
 	return nil
 }
 
-// fetchAreas sends the area registry list request and parses the response.
+// fetchFloorLevels returns the level of each floor that has one, by floor id.
+func (s *registrySession) fetchFloorLevels() (map[string]*int, error) {
+	result, err := s.request("config/floor_registry/list", "")
+	if err != nil {
+		return nil, err
+	}
+
+	var raw []struct {
+		FloorID string `json:"floor_id"`
+		Level   *int   `json:"level"`
+	}
+	if err := json.Unmarshal(result, &raw); err != nil {
+		return nil, err
+	}
+
+	levels := make(map[string]*int, len(raw))
+	for _, r := range raw {
+		levels[r.FloorID] = r.Level
+	}
+	return levels, nil
+}
+
+// fetchAreas sends the floor and area registry list requests and parses the responses.
 func (s *registrySession) fetchAreas() ([]Area, error) {
+	levels, err := s.fetchFloorLevels()
+	if err != nil {
+		return nil, err
+	}
+
 	result, err := s.request("config/area_registry/list", "")
 	if err != nil {
 		return nil, err
 	}
 
 	var raw []struct {
-		AreaID string `json:"area_id"`
-		Name   string `json:"name"`
+		AreaID  string `json:"area_id"`
+		Name    string `json:"name"`
+		FloorID string `json:"floor_id"`
 	}
 	if err := json.Unmarshal(result, &raw); err != nil {
 		return nil, err
@@ -219,7 +246,7 @@ func (s *registrySession) fetchAreas() ([]Area, error) {
 
 	areas := make([]Area, 0, len(raw))
 	for _, r := range raw {
-		areas = append(areas, Area{ID: r.AreaID, Name: r.Name})
+		areas = append(areas, Area{ID: r.AreaID, Name: r.Name, FloorLevel: levels[r.FloorID]})
 	}
 	return areas, nil
 }
@@ -275,6 +302,8 @@ func (s *registrySession) fetchEntities() ([]EntityMeta, error) {
 		EntityID string  `json:"entity_id"`
 		DeviceID *string `json:"device_id"`
 		AreaID   *string `json:"area_id"`
+		Category string  `json:"entity_category"`
+		HiddenBy *string `json:"hidden_by"`
 	}
 	if err := json.Unmarshal(result, &raw); err != nil {
 		return nil, err
@@ -282,7 +311,7 @@ func (s *registrySession) fetchEntities() ([]EntityMeta, error) {
 
 	entities := make([]EntityMeta, 0, len(raw))
 	for _, r := range raw {
-		e := EntityMeta{EntityID: r.EntityID, RegistryID: r.ID, UniqueID: r.UniqueID}
+		e := EntityMeta{EntityID: r.EntityID, RegistryID: r.ID, UniqueID: r.UniqueID, Category: r.Category, Hidden: r.HiddenBy != nil}
 		if r.DeviceID != nil {
 			e.DeviceID = *r.DeviceID
 		}

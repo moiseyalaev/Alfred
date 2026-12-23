@@ -2,7 +2,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 12px 20px;
+  gap: 20px;
+  padding: 10px 20px;
   background: var(--bg-secondary);
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
@@ -15,21 +16,9 @@
 }
 
 .logo {
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
-  background: linear-gradient(135deg, var(--ha-blue), var(--ha-cyan));
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: white;
-  box-shadow: 0 2px 8px rgba(24, 188, 242, 0.3);
-}
-
-.titleGroup {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
+  width: 34px;
+  height: 34px;
+  flex: none;
 }
 
 .title {
@@ -39,16 +28,19 @@
   letter-spacing: -0.3px;
 }
 
-.badge {
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--ha-blue);
-  background: var(--accent-glow);
-  padding: 2px 8px;
-  border-radius: 99px;
-  letter-spacing: 0.3px;
-  text-transform: uppercase;
+.summary {
+  display: flex;
+  gap: 20px;
+  margin-left: auto;
+  font-size: 13px;
+  white-space: nowrap;
 }
+
+.summary > span { display: flex; align-items: center; gap: 6px; color: var(--text-secondary); }
+.summary > span > span { color: var(--text-primary); }
+.summary > .lit { color: var(--lit); }
+.summary > .open { color: var(--ha-orange); }
+.summary > .safe { color: #6cc070; }
 
 .actions {
   display: flex;
@@ -81,20 +73,17 @@
   background: var(--accent-glow);
 }
 
+/* The house shows most of this too */
+@media (max-width: 1000px) {
+  .summary { display: none; }
+}
+
 @media (max-width: 640px) {
   .header {
     padding: 8px 12px;
   }
-  /* Keeps the title on one line next to five buttons at 360px */
-  .logo {
-    display: none;
-  }
-  .title {
-    font-size: 15px;
-  }
-  .badge {
-    display: none;
-  }
+  .left { gap: 8px; }
+  .title { font-size: 15px; }
   .btn {
     width: 40px;
     height: 40px;

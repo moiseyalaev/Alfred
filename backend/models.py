@@ -82,6 +82,15 @@ class UpdateUserRequest(BaseModel):
     ha_user_id: Optional[str] = None
 
 
+class DeviceRequest(BaseModel):
+    """A press on a device's control on the home screen."""
+
+    entity_ids: list[str] = Field(min_length=1, max_length=100)
+    service: str
+    data: dict = {}
+    confirmed: bool = False  # the person's answer after being asked
+
+
 class AdminOnlyRequest(BaseModel):
     admin_only: bool
 

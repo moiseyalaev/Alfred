@@ -13,6 +13,8 @@ const SPEECH_ENGINES = [
 ]
 
 export default function ChatInput({
+  text,
+  setText,
   onSend,
   onLoadForEdit,
   disabled,
@@ -28,8 +30,8 @@ export default function ChatInput({
   onChooseEngine,
   voiceError,
   onClearVoiceError,
+  isCompact, // on the home screen: without the hints below
 }) {
-  const [text, setText] = useState('')
   const [pendingItem, setPendingItem] = useState(null)
   const inputRef = useRef(null)
   const wrapperRef = useRef(null)
@@ -177,15 +179,15 @@ export default function ChatInput({
           </div>
         </div>
         {voiceError && <p className={styles.voiceError} role="alert">{voiceError}</p>}
-        <p className={styles.hint}>
+        {(!isCompact || isListening || isFinishing) && <p className={styles.hint}>
           {isFinishing ? 'Working out the last words…'
             : isListening ? 'Tap stop when you are done. You can edit before sending.'
             : isDeploying ? 'Writing to Home Assistant and reloading…'
             : !canEdit ? (isTouch ? '' : 'Press Enter to send · Shift+Enter for new line')
             : isTouch ? 'Type / to edit an existing automation, script or scene'
             : 'Press Enter to send · Shift+Enter for new line · / to edit existing'}
-        </p>
-        {canChooseEngine && (
+        </p>}
+        {canChooseEngine && !isCompact && (
           <div className={styles.engines} role="radiogroup" aria-label="Speech recognition">
             <span>Speech:</span>
             {SPEECH_ENGINES.map(({ id, label, title }) => (

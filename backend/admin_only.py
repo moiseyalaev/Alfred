@@ -109,7 +109,7 @@ def is_hidden(entity: dict, home: dict[str, dict], marked: set[str]) -> bool:
 
     # A light group stays visible with a marked light in it, but a group of people says who is home
     group = entity["entity_id"].startswith(("group.", "binary_sensor.", "sensor."))
-    return hides(entity) or group and any(hides(e) for e in _reach(entity, home))
+    return hides(entity) or group and any(hides(e) for e in reach(entity, home))
 
 
 def visible(entities: list[dict], registry_available: bool) -> list[dict]:
@@ -123,7 +123,7 @@ def visible(entities: list[dict], registry_available: bool) -> list[dict]:
     return [e for e in entities if not is_hidden(e, home, marked)]
 
 
-def _reach(entity: dict, home: dict[str, dict]) -> Iterator[dict]:
+def reach(entity: dict, home: dict[str, dict]) -> Iterator[dict]:
     """The entity and everything inside it, however deep. Unknown ones have only their id."""
     seen, left = set(), [entity["entity_id"]]
     while left:
@@ -147,7 +147,7 @@ def is_refused(
     marked = marks()
     return any(
         is_built_in(e) or is_marked(e, marked) or e["entity_id"].startswith("scene.") and not _members(e)
-        for i in [*entity_ids, *named] for e in _reach(home.get(i) or {"entity_id": i}, home)
+        for i in [*entity_ids, *named] for e in reach(home.get(i) or {"entity_id": i}, home)
     )
 
 
