@@ -47,6 +47,7 @@ func main() {
 	mux.HandleFunc("/history", h.History)
 	mux.HandleFunc("/services", h.CallService)
 	mux.HandleFunc("/check", h.Check)
+	mux.HandleFunc("/understand", h.Understand)
 	mux.HandleFunc("/logbook", h.Logbook)
 	mux.HandleFunc("/traces", h.Traces)
 	mux.HandleFunc("/connections", h.Connections)

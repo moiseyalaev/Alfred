@@ -228,6 +228,16 @@ async def check_config(parts: dict) -> dict[str, dict]:
     return r.json()
 
 
+async def understand(text: str) -> Optional[dict]:
+    """What Home Assistant's own voice assistant makes of a sentence. Nothing is carried out.
+
+    A short timeout, because the chat model is waiting to answer instead.
+    """
+    r = await get_client().post(f"{settings.bridge_url}/understand", json={"text": text}, timeout=2)
+    r.raise_for_status()
+    return r.json()
+
+
 async def get_logbook(entity_ids: list[str], hours: float) -> list[dict]:
     """HA's logbook for the last `hours` hours: state changes and what caused them."""
     r = await get_client().get(

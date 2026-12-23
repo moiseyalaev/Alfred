@@ -98,7 +98,8 @@ def try_every_fix(chat, home, automation_id, works, also=None, others=None):
         if not (others or works)():
             failed.append(number)
     chat.pick_solution(1)
-    chat.confirm()
+    with home.reloading(automation_id):
+        chat.confirm()
     assert "successfully written" in chat.tool_results(), "one press of Confirm must be enough"
     assert set(home.rewritten()) == {automation_id}, "it must repair the automation, not add another"
     assert works(), "the recommended fix doesn't work"

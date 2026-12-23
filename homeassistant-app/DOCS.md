@@ -35,6 +35,10 @@ This brings over version history and spending. Accounts, profiles and chats stay
 
 Databases that were here before are kept in the app's storage with `.before-import` added to their names.
 
+## Commands without AI
+
+Plain commands such as "turn off the desk lamp" are free and instant, because Home Assistant understands them by itself. That works for devices shared with Assist: open **Settings → Voice assistants → Expose** and add what is missing, such as locks and scripts. Locks and garage doors still ask you to confirm in Alfred, but sharing them also lets Home Assistant's own Assist open them, without asking.
+
 ## Configuration
 
 - **Anthropic API key**: from the [Claude Console](https://platform.claude.com/settings/keys).

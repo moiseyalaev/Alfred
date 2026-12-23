@@ -154,6 +154,10 @@ class Sandbox:
         wait_until(lambda: self.ha.get("/api/config").json()["state"] == "RUNNING", 60, "Home Assistant to start")
         # A new port is on trial: without this, Home Assistant restarts itself after 5 minutes
         self._websocket(token, [{"type": "http/config/promote"}])
+        # Assist knows no devices until a test shares them, so that the other tests reach the model
+        self._websocket(token, [{
+            "type": "homeassistant/expose_new_entities/set", "assistant": "conversation", "expose_new": False}])
+        self.share_with_assist(list(self.states()), False)
         self._assign_areas(token)
         self.reset()
 
@@ -257,6 +261,12 @@ class Sandbox:
             return r.status_code == 200 and r.json().get("registry_id")
 
         wait_until(known, 10, f"{new_id} to reach the bridge")
+
+    def share_with_assist(self, entity_ids: list[str], share: bool = True) -> None:
+        """What Settings > Voice assistants > Expose does."""
+        self._websocket(self._token, [{
+            "type": "homeassistant/expose_entity", "assistants": ["conversation"],
+            "entity_ids": entity_ids, "should_expose": share}])
 
     def automations(self) -> dict[str, dict]:
         """Every automation's full config, by id."""

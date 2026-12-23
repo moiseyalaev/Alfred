@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+from contextlib import contextmanager
 
 import httpx
 import pytest
@@ -72,15 +73,22 @@ class Home:
         self._automations_before = self.automations()
         return entity_id
 
+    @contextmanager
+    def reloading(self, automation_id: str):
+        """Wait until Home Assistant uses what is saved inside this. It answers before it has reloaded."""
+        def loaded_at():
+            return next((e["last_changed"] for e in self.all("automation")
+                         if e["attributes"].get("id") == automation_id and e["state"] == "on"), None)
+
+        before = loaded_at()
+        yield
+        wait_until(lambda: loaded_at() not in (None, before), 10, f"{automation_id} to load")
+
     def save_automation(self, automation_id: str, text: str) -> None:
-        """Save it straight to Home Assistant, without the app, and wait until it is in use."""
-        config = yaml.safe_load(text)
-        self._sandbox.ha.post(f"/api/config/automation/config/{automation_id}", json=config).raise_for_status()
-
-        def loaded():
-            return any(e["attributes"].get("id") == automation_id and e["state"] == "on" for e in self.all("automation"))
-
-        wait_until(loaded, 10, f"{automation_id} to load")
+        """Save it straight to Home Assistant, without the app."""
+        with self.reloading(automation_id):
+            self._sandbox.ha.post(
+                f"/api/config/automation/config/{automation_id}", json=yaml.safe_load(text)).raise_for_status()
 
     def changed(self) -> dict[str, str]:
         """Devices that are no longer in the state every test starts from."""
