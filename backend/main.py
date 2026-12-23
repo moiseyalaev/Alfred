@@ -17,7 +17,7 @@ from .access import AccessMiddleware
 from .auth import AuthMiddleware, Refused, current_user, invalid_response, refused_response
 from .auth import router as auth_router
 from . import (
-    admin_only, connections, home, logs, page, questions, repairs, scenes, setup_forms, speech, tools, usage, users, versions, workshop,
+    activity, admin_only, connections, home, logs, page, questions, repairs, scenes, setup_forms, speech, tools, usage, users, versions, workshop,
 )
 from .bridge_client import (
     close_client,
@@ -26,7 +26,6 @@ from .bridge_client import (
     get_entity,
     get_ha_users,
     get_ha_version,
-    get_logbook,
     get_registry_status,
     list_automations,
     list_scenes,
@@ -519,13 +518,11 @@ async def confirm(req: ConfirmRequest, user: dict = Depends(current_user)):
 
 
 @app.get("/api/activity")
-async def activity():
+async def recent_activity():
     """What changed in the home lately, newest first, and who or what did it."""
     try:
         entities, _ = await get_entities()
-        ids = home.shown_ids(entities)
-        parts = await asyncio.gather(*(
-            get_logbook(ids[i:i + 100], home.ACTIVITY_HOURS) for i in range(0, len(ids), 100)))  # short URLs
+        entries = await activity.newest(home.shown_ids(entities))
     except Exception as exc:
         log.warning("activity: could not read it: %s", exc)
         return JSONResponse({"error": "Can't read what happened from Home Assistant right now."}, status_code=502)
@@ -534,7 +531,7 @@ async def activity():
     except Exception as exc:  # needs an administrator's token
         log.warning("activity: could not read who is who: %s", exc)
         people = {}
-    return {"changes": home.recent_changes([e for part in parts for e in part], people)}
+    return {"changes": home.recent_changes(entries, people)}
 
 
 @app.get("/api/workshop")

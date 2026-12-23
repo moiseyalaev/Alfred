@@ -201,3 +201,15 @@ func TestLogbook_requiresEntityID(t *testing.T) {
 		t.Errorf("expected 400, got %d", rec.Code)
 	}
 }
+
+func TestLookback(t *testing.T) {
+	for query, want := range map[string]time.Duration{
+		"": 24 * time.Hour, "hours=48": 48 * time.Hour, "hours=0.5": 30 * time.Minute,
+		"hours=-1": 24 * time.Hour, "hours=NaN": 24 * time.Hour, "hours=Inf": 7 * 24 * time.Hour,
+	} {
+		got := time.Since(lookback(httptest.NewRequest("GET", "/logbook?"+query, nil)))
+		if got < want || got > want+time.Second {
+			t.Errorf("%q: looks back %s, want %s", query, got, want)
+		}
+	}
+}

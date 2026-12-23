@@ -214,7 +214,7 @@ async def get_traces(kind: str, entry_id: str = "") -> list[dict]:
     return r.json()
 
 
-async def get_logbook(entity_ids: list[str], hours: int) -> list[dict]:
+async def get_logbook(entity_ids: list[str], hours: float) -> list[dict]:
     """HA's logbook for the last `hours` hours: state changes and what caused them."""
     r = await get_client().get(
         f"{settings.bridge_url}/logbook",

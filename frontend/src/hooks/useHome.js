@@ -4,7 +4,7 @@ import useAsking from './useAsking'
 import { expectedState } from './deviceControls'
 
 const EVERY_MS = 3000
-const LOGBOOK_MS = 1500 // Home Assistant writes a change down a moment after it happens
+const LOGBOOK_MS = [1500, 7000] // Home Assistant writes changes down every 5 seconds, unless it is set to do so at once
 
 /** The home as Home Assistant has it now, and the way to change it. */
 export default function useHome({ isShown, withActivity }) {
@@ -53,10 +53,10 @@ export default function useHome({ isShown, withActivity }) {
     const read = () => request('api/activity')
       .then(data => { if (!stopped) setChanges(data.changes) })
       .catch(err => console.warn('Could not read what happened:', err))
-    const timer = setTimeout(read, LOGBOOK_MS)
+    const timers = LOGBOOK_MS.map(ms => setTimeout(read, ms))
     return () => {
       stopped = true
-      clearTimeout(timer)
+      timers.forEach(clearTimeout)
     }
   }, [states, withActivity, isShown])
 

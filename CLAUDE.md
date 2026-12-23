@@ -84,6 +84,7 @@ FastAPI backend (:8000)          Python, .venv/
   ├── devices.py                 control_device: allowed services, confirmation gate, execution
   ├── questions.py               what a press on the home screen still needs a yes for
   ├── home.py                    what the home screen shows: rooms, devices, scenes, recent changes
+  ├── activity.py                the logbook for the home screen, read only from where it left off
   ├── workshop.py                the workshop: automations with their last runs and certain problems
   ├── plain_words.py             an automation as When / Only if / Then, without Claude
   ├── connections.py             which integrations and devices aren't connected, for check_connections
@@ -183,7 +184,7 @@ Risky `control_device` calls (locks, alarms, garage doors, valves, sirens, and s
 
 - `POST /api/devices` → `devices.press` runs the same `_check` as `control_device`, so a rule added there covers both. It takes only the services in `home.CONTROLS`, so a new control goes there too. What needs a yes waits in `questions.py` for `POST /api/confirm`.
 - `home.describe` leaves out what members may not know about; `may_use` only hides controls, `devices.press` decides.
-- `GET /api/activity` is for admins, because the logbook names people.
+- `GET /api/activity` is for admins, because the logbook names people. `activity.py` keeps what it read and asks Home Assistant only for what came after.
 - What someone asks from Home is answered there (`talk` in `App.jsx`); a new draft switches to Chat. The message box's text lives in `App.jsx`, so it survives switching.
 
 ### Workshop
