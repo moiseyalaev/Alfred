@@ -1,7 +1,8 @@
 name: Live evals
 
 # Runs the checks in evals/ with the real Claude model. Each run costs money, so it only
-# starts by hand: Actions tab, "Live evals", "Run workflow", then pick the branch.
+# starts by hand: Actions tab, "Live evals", "Run workflow", then pick the branch. Or Claude
+# starts it through start-live-evals.yml, after Moisey said yes to that run.
 on:
   workflow_dispatch:
     inputs:

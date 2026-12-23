@@ -322,7 +322,7 @@ just evals     # the same checks as `just test`, but with the real Claude model 
 
 The checks look at what happened in Home Assistant, not at the wording of a reply. For a broken automation, that means applying the recommended fix, repeating what went wrong and seeing whether the device now does the right thing. Scripted replies show that the app works; only `just evals` shows how well the model understands you. To add a case, copy a test in `evals/test_control.py` or `evals/test_automations.py`.
 
-CI runs the free checks on every pull request. The live ones run only when started by hand: Actions, "Live evals", "Run workflow". They need an `ANTHROPIC_API_KEY` repository secret. Run them only when a change could affect how Claude behaves, such as a new model or a big change to the prompt or tools, and only the affected cases where possible. The first full run cost $0.65.
+CI runs the free checks on every pull request. The live ones run only when started by hand: Actions, "Live evals", "Run workflow". Claude Code can start them too, after a yes to that run (see `CLAUDE.md`). They need an `ANTHROPIC_API_KEY` repository secret. Run them only when a change could affect how Claude behaves, such as a new model or a big change to the prompt or tools, and only the affected cases where possible. The first full run cost $0.65.
 
 A live run ends with the tokens and dollars each model used. To compare models or spend less, choose the model or only some cases:
 
