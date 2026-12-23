@@ -7,12 +7,14 @@ import idForChat from './hooks/idForChat'
 import useHome from './hooks/useHome'
 import useWorkshop from './hooks/useWorkshop'
 import { summarize } from './hooks/deviceControls'
+import AlfredMenu from './components/AlfredMenu'
 import Header from './components/Header'
 import EmptyState from './components/EmptyState'
 import ChatMessage from './components/ChatMessage'
 import ActionConfirm from './components/ActionConfirm'
 import DeployBanner from './components/DeployBanner'
 import StatusBanner from './components/StatusBanner'
+import UpdateBanner from './components/UpdateBanner'
 import AutomationPanel from './components/AutomationPanel'
 import HistoryPanel from './components/HistoryPanel'
 import SpendingPanel from './components/SpendingPanel'
@@ -20,6 +22,7 @@ import ProfilePanel from './components/ProfilePanel'
 import ChatInput from './components/ChatInput'
 import ConfirmModal from './components/ConfirmModal'
 import HomeView from './components/HomeView'
+import PhoneHome from './components/PhoneHome'
 import WorkshopView from './components/WorkshopView'
 import Navigation from './components/Navigation'
 import styles from './App.module.css'
@@ -38,7 +41,7 @@ export default function App({ user, onUserChange, onSignOut }) {
   const scrollRef = useRef(null)
   const prevMessageCount = useRef(0)
 
-  const { version, registryAvailable } = useStatus()
+  const { version, registryAvailable, isOutdated } = useStatus()
 
   // Split-pane state
   const [splitDir, setSplitDir] = useState('horizontal')
@@ -52,6 +55,7 @@ export default function App({ user, onUserChange, onSignOut }) {
   const [phoneTab, setPhoneTab] = useState('chat')
   const [shownAutomation, setShownAutomation] = useState(null)
   const [view, setView] = useState('home')
+  const [homeVisit, setHomeVisit] = useState(0)
   const [isTalking, setIsTalking] = useState(false) // on the home screen, showing the reply there
   const [text, setText] = useState('') // in the message box, which every screen has
   if (chat.pendingAutomation !== shownAutomation) {
@@ -207,7 +211,7 @@ export default function App({ user, onUserChange, onSignOut }) {
         chat.send(message)
       }}
       onLoadForEdit={isAdmin ? setEditing : null}
-      placeholder={view === 'workshop' ? (about ? `Tell Alfred about “${about.name}”` : 'Ask Alfred about your home') : null}
+      placeholder={view === 'workshop' ? (about ? `Tell Alfred about “${about.name}”` : 'Ask Alfred about your home') : view === 'home' && isPhone ? 'Ask Alfred…' : null}
       disabled={chat.isLoading || chat.isStreaming}
       isDeploying={chat.isConfirming}
       isListening={voice.isListening}
@@ -248,22 +252,38 @@ export default function App({ user, onUserChange, onSignOut }) {
       {latest}
     </div>
   )
-  const navigation = <Navigation view={view} onChange={v => v === 'chat' ? openChat() : setView(v)} isBottom={isPhone} isAdmin={isAdmin} problems={workshop.problems} />
+  // A second tap goes back to where the screen starts
+  const go = (next) => {
+    if (next === 'chat') return openChat()
+    if (next === view) {
+      setIsTalking(false)
+      setHomeVisit(n => n + 1)
+      if (isPhone) setWorkshopItem(null)
+    }
+    setView(next)
+  }
+  const navigation = <Navigation view={view} onChange={go} isBottom={isPhone} isAdmin={isAdmin} problems={workshop.problems} />
+
+  const menu = (
+    <AlfredMenu
+      isFloating={isPhone}
+      userName={user.name}
+      isAdmin={isAdmin}
+      hasVoice={voice.hasRecognition}
+      isVoiceOn={voice.voiceEnabled}
+      onToggleVoice={() => voice.setVoiceEnabled(v => !v)}
+      onReset={view === 'chat' ? chat.reset : null}
+      onOpenSpending={() => setShowSpending(true)}
+      onOpenHistory={() => setShowHistory(true)}
+      onOpenProfile={() => setShowProfile(true)}
+    />
+  )
 
   return (
     <>
-      <Header
-        onReset={view === 'chat' ? chat.reset : null}
-        onOpenHistory={() => setShowHistory(true)}
-        onOpenSpending={() => setShowSpending(true)}
-        onOpenProfile={() => setShowProfile(true)}
-        isAdmin={isAdmin}
-        voiceEnabled={voice.voiceEnabled}
-        onToggleVoice={() => voice.setVoiceEnabled(v => !v)}
-        hasRecognition={voice.hasRecognition}
-        summary={view === 'home' && home.rooms && summarize(home.rooms)}
-        navigation={!isPhone && navigation}
-      />
+      {isPhone ? menu : (
+        <Header menu={menu} navigation={navigation} summary={view === 'home' && home.rooms && summarize(home.rooms)} />
+      )}
 
       {showHistory && <HistoryPanel onClose={closeHistory} />}
       {showSpending && <SpendingPanel onClose={closeSpending} />}
@@ -273,6 +293,7 @@ export default function App({ user, onUserChange, onSignOut }) {
         />
       )}
 
+      {isOutdated && <UpdateBanner />}
       {!registryAvailable && <StatusBanner />}
 
       {view === 'chat' && showPanel && isPhone && (
@@ -294,10 +315,21 @@ export default function App({ user, onUserChange, onSignOut }) {
         </div>
       )}
 
-      {view === 'home' && (
+      {view === 'home' && isPhone && (
+        <PhoneHome
+          key={homeVisit}
+          home={home}
+          isAdmin={isAdmin}
+          talk={talk}
+          onCloseTalk={() => setIsTalking(false)}
+          onOpenChat={openChat}
+          input={input}
+        />
+      )}
+
+      {view === 'home' && !isPhone && (
         <HomeView
           home={home}
-          isPhone={isPhone}
           isAdmin={isAdmin}
           talk={talk}
           onCloseTalk={() => setIsTalking(false)}

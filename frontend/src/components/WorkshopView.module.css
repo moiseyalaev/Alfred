@@ -218,5 +218,10 @@
   .view { flex-direction: column; }
   .list { width: auto; flex: 1; min-height: 0; padding: 10px 12px; border-right: 0; background: var(--bg-primary); }
   .detail { padding: 14px 16px; }
+  /* Beside Alfred, and always at hand */
+  .tabs,
+  .back { position: sticky; z-index: 2; background: var(--bg-primary); }
+  .tabs { top: -10px; margin: -10px 0 0; padding: 6px 0 6px 50px; }
+  .back { top: -14px; align-self: stretch; margin: -14px 0 -8px; padding: 6px 0 6px 48px; min-height: 56px; }
   .titleRow h2 { flex-basis: 100%; }
 }

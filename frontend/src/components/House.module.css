@@ -1,61 +1,55 @@
 .stage {
-  container-type: size;
+  position: relative;
   width: 100%;
   height: 100%;
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
   overflow: hidden;
 }
 
-.night { background: linear-gradient(#111318, #1a2733 85%); --hill: #17212b; --lawn: #151a20; }
-.day { background: linear-gradient(#27343f, #3b4f5e 85%); --hill: #30434a; --lawn: #1c2529; }
+.night { background: linear-gradient(#111318, #1a2733 85%); --hill: #17212b; --lawn: #18211f; }
+.day { background: linear-gradient(#36505f, #5f7d8c 85%); --hill: #3f5a55; --lawn: #2e4238; }
 
-/* As large as fits, without ever stretching */
-.fitted {
-  position: relative;
-  flex: none;
-  width: min(100cqw, 100cqh * var(--ratio));
-}
+.drawing { position: absolute; inset: 0; }
 
-.drawing {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  overflow: visible;
-}
-
-/* The rooms' buttons lie on top of the drawing, so that their names stay readable at any size */
+/* The rooms' buttons lie on top of the drawing */
 .hit {
   position: absolute;
-  display: flex;
-  align-items: flex-start;
-  padding: 6px 8px;
+  padding: 5px 6px;
   border: 0;
-  border-radius: 3px;
+  border-radius: 4px;
   background: none;
   color: var(--text-primary);
   font: inherit;
-  font-size: 13px;
-  font-weight: 500;
-  line-height: 1.3;
-  text-align: left;
-  text-shadow: 0 1px 3px #000, 0 0 2px #000;
+  text-align: center;
   cursor: pointer;
 }
 
-.hit span {
+.name {
+  position: absolute;
+  inset: 5px 4px auto;
+  display: -webkit-box;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--lines);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 14px;
+  overflow-wrap: break-word;
+  text-shadow: 0 1px 2px #000;
 }
 
-.hit:hover { box-shadow: inset 0 0 0 2px rgba(24, 188, 242, 0.45); }
-.hit.selected { box-shadow: inset 0 0 0 2px var(--ha-blue); }
-.hit:focus-visible { outline: 2px solid var(--ha-cyan); outline-offset: 1px; }
+.open { position: absolute; right: 6px; bottom: 7px; color: var(--ha-orange); filter: drop-shadow(0 0 3px #000); }
 
-.room { fill: #1e2128; }
+/* Too low for furniture: only the name, in the middle */
+.low { display: grid; place-items: center; padding: 0 3px; }
+.low .name { position: static; font-size: 12px; line-height: 14px; }
+.low .open { right: 3px; bottom: 3px; width: 13px; height: 13px; }
+
+@media (hover: hover) {
+  .hit:hover { box-shadow: inset 0 0 0 2px rgba(24, 188, 242, 0.45); }
+}
+.hit.selected { box-shadow: inset 0 0 0 2px var(--ha-blue); }
+.hit:focus-visible { outline: 2px solid var(--ha-cyan); outline-offset: -1px; }
+
 .wall { fill: #4a5162; }
 .roof { fill: #2c3340; }
 .roofLight { fill: #3a4252; }
@@ -63,36 +57,28 @@
 .hill { fill: var(--hill); }
 .lawn { fill: var(--lawn); }
 .horizon { stroke: #2c3642; stroke-width: 3; }
+/* Clouds take the color out of the sky */
+.night.grey { background: linear-gradient(#15181e, #232a32 85%); --hill: #1a2027; }
+.day.grey { background: linear-gradient(#434d56, #626d76 85%); --hill: #343d42; }
+.night.white { --hill: #39434e; --lawn: #434d58; }
+.day.white { --hill: #6d7a84; --lawn: #7d8992; }
+.snow { fill: #b9c4cd; }
+
 .star { fill: #8fa3b3; }
 .sun { fill: #c9d3dc; }
 .day .sun { fill: #d9c48f; }
 .moonShadow { fill: #12171d; }
 
-.low { fill: #323845; }
-.mid { fill: #3e4556; }
-.light { fill: #525a6e; }
-.cushion { fill: #4a5264; }
-.dark { fill: #10151c; }
-.teal { fill: #3b5466; }
-.tealLight { fill: #4a6679; }
 .glass { fill: #22303c; }
 .day .glass { fill: #4d6675; }
-.screen { fill: #1b2731; }
-.screenOn { fill: #2f5f7a; }
-.plant { fill: #35503f; }
-.tire { fill: #0b0d11; }
-.book1 { fill: #4d6475; }
-.book2 { fill: #5d6478; }
-.book3 { fill: #6b5e4c; }
+.frame { fill: none; stroke: #525a6e; stroke-width: 3; }
+.knob { fill: #a89f8c; }
 .locked { fill: #6cc070; }
 .unlocked { fill: var(--ha-orange); }
-.line { fill: none; stroke: #525a6e; stroke-width: 3; stroke-linecap: round; }
-.seam { fill: none; stroke: #1e2128; stroke-width: 2; }
-.frame { fill: none; stroke: #525a6e; stroke-width: 4; }
 
 .shade { fill: #5a6275; }
-.shadeOn { fill: #ffdf9e; }
-.warm { fill: #40382a; }
+.screenGlow { fill: #4f9cc4; opacity: 0.22; }
+.steam { fill: none; stroke: #a89f8c; stroke-width: 1.5; stroke-linecap: round; opacity: 0.7; }
 
 .warm,
 .glow { transition: opacity 0.35s; }
@@ -104,12 +90,16 @@
   transition: transform 0.6s;
 }
 
-@media (max-width: 640px) {
-  /* A small house gets no empty sky, a tall one leaves space for the room below it */
-  .stage { height: min(100vw / var(--ratio), var(--tallest)); }
-  .hit { padding: 3px 5px; font-size: 12px; }
-}
+/* What runs, moves */
+.spins { transform-box: fill-box; transform-origin: center; animation: spin 1.6s linear infinite; }
+.fan { transform-box: fill-box; transform-origin: center; animation: blades 0.7s ease-in-out infinite alternate; }
+.windy .tree { animation: sway 1.8s ease-in-out infinite alternate; }
+
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes blades { from { transform: scaleX(1); } to { transform: scaleX(0.15); } }
+@keyframes sway { from { transform: rotate(1deg); } to { transform: rotate(7deg); } }
 
 @media (prefers-reduced-motion: reduce) {
   .warm, .glow, .blinds, .garageDoor { transition: none; }
+  .spins, .fan, .windy .tree { animation: none; }
 }

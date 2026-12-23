@@ -1,8 +1,9 @@
 import { useState } from 'react'
-import { ChevronRight, Clapperboard, LightbulbOff, TriangleAlert, X } from 'lucide-react'
-import { isActive, nameIn } from '../hooks/deviceControls'
+import { ChevronRight, Clapperboard, LightbulbOff, TriangleAlert } from 'lucide-react'
+import { isActive, nameIn, roomOfScene } from '../hooks/deviceControls'
 import ActionConfirm from './ActionConfirm'
 import Activity from './Activity'
+import Conversation from './Conversation'
 import DeviceRow from './DeviceRow'
 import House from './House'
 import styles from './HomeView.module.css'
@@ -14,8 +15,8 @@ function startingRoom(rooms) {
   return (lit ?? rooms[0])?.name
 }
 
-/** The home screen: the house, the selected room's devices and what happened lately. */
-export default function HomeView({ home, isPhone, isAdmin, talk, onCloseTalk, onOpenChat, problems, onOpenWorkshop, input }) {
+/** The home screen on a computer: the house, the selected room's devices and what happened lately. */
+export default function HomeView({ home, isAdmin, talk, onCloseTalk, onOpenChat, problems, onOpenWorkshop, input }) {
   const { rooms, scenes, asking, answer, press } = home
 
   const [picked, setPicked] = useState(() => localStorage.getItem(ROOM_KEY))
@@ -24,38 +25,28 @@ export default function HomeView({ home, isPhone, isAdmin, talk, onCloseTalk, on
   const pick = (name) => {
     setPicked(name)
     localStorage.setItem(ROOM_KEY, name)
-    if (isPhone) onCloseTalk() // it covers the room's devices there
   }
 
   const lit = room?.devices.filter(d => d.kind === 'light' && d.may_use && isActive(d)) ?? []
   const error = home.pressError || home.readError
 
-  const conversation = talk && (
-    <section className={styles.talk} aria-label="Alfred">
-      <div className={styles.talkHeader}>
-        <h2 className={styles.heading}>Alfred</h2>
-        <button type="button" className={styles.link} onClick={onOpenChat}>Open the chat</button>
-        <button type="button" className={styles.close} onClick={onCloseTalk} aria-label="Close"><X size={18} /></button>
-      </div>
-      {talk}
-    </section>
-  )
+  // Lamps can bring dozens of scenes, so only the selected room's and those for the whole home
+  const shownScenes = scenes.filter(scene => ['', room?.name].includes(roomOfScene(scene, rooms ?? [])))
 
   return (
     <div className={styles.view}>
       <div className={styles.main}>
         <div className={styles.house}>
           {room && (
-            <House rooms={rooms} selected={room.name} onSelect={pick} isNarrow={isPhone} isNight={home.isNight} />
+            <House rooms={rooms} selected={room.name} onSelect={pick} isNight={home.isNight} weather={home.weather} />
           )}
           {rooms?.length === 0 && <p className={styles.empty}>There are no lights, switches or other devices in Home Assistant yet.</p>}
           {!rooms && error && <p className={styles.empty}>{error}</p>}
         </div>
-        {isPhone && conversation}
         <div className={styles.ask}>
-          {scenes.length > 0 && !(isPhone && conversation) && (
+          {shownScenes.length > 0 && (
             <div className={styles.scenes} aria-label="Scenes">
-              {scenes.map(scene => (
+              {shownScenes.map(scene => (
                 <button key={scene.id} type="button" className={styles.scene} onClick={() => press([scene.id], 'turn_on')}>
                   <Clapperboard size={15} aria-hidden="true" /> {scene.name}
                 </button>
@@ -67,7 +58,7 @@ export default function HomeView({ home, isPhone, isAdmin, talk, onCloseTalk, on
       </div>
 
       <aside className={styles.side}>
-        {!isPhone && conversation}
+        {talk && <Conversation talk={talk} onOpenChat={onOpenChat} onClose={onCloseTalk} />}
         {rooms && error && <p className={styles.error} role="alert">{error}</p>}
         {asking && <ActionConfirm key={asking.id} actions={[asking.text]} onAnswer={answer} />}
         {room && (

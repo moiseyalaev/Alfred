@@ -1,24 +1,11 @@
 .header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 20px;
-  padding: 10px 20px;
+  gap: 12px;
+  padding: 8px 20px;
   background: var(--bg-secondary);
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
-}
-
-.left {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.logo {
-  width: 34px;
-  height: 34px;
-  flex: none;
 }
 
 .title {
@@ -42,50 +29,7 @@
 .summary > .open { color: var(--ha-orange); }
 .summary > .safe { color: #6cc070; }
 
-.actions {
-  display: flex;
-  gap: 6px;
-}
-
-.btn {
-  width: 34px;
-  height: 34px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--bg-card);
-  color: var(--text-secondary);
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: all var(--transition);
-}
-
-.btn:hover {
-  color: var(--text-primary);
-  border-color: var(--text-muted);
-  background: var(--bg-hover);
-}
-
-.active {
-  color: var(--ha-blue);
-  border-color: var(--ha-blue);
-  background: var(--accent-glow);
-}
-
 /* The house shows most of this too */
 @media (max-width: 1000px) {
   .summary { display: none; }
-}
-
-@media (max-width: 640px) {
-  .header {
-    padding: 8px 12px;
-  }
-  .left { gap: 8px; }
-  .title { font-size: 15px; }
-  .btn {
-    width: 40px;
-    height: 40px;
-  }
 }

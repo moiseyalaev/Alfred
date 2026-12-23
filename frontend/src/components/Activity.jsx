@@ -11,10 +11,10 @@ function who({ by, who: name }) {
 }
 
 /** What changed in the home, and who or what did it. */
-export default function Activity({ changes }) {
+export default function Activity({ changes, hasTitle = true }) {
   return (
     <section>
-      <h2 className={styles.heading}>What just happened</h2>
+      {hasTitle && <h2 className={styles.heading}>What just happened</h2>}
       {changes?.length === 0 && <p className={styles.note}>Nothing in the last 24 hours.</p>}
       <ul className={styles.changes}>
         {changes?.map(change => (

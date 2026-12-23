@@ -133,7 +133,7 @@ What it can't tell you:
 
 Before anything is written to Home Assistant, the version being replaced is saved. If it can't be saved, nothing is written. The app also checks for outside changes every 5 minutes, and again whenever you open an entry's history, so edits made in Home Assistant's own editor are kept too.
 
-Press the clock button in the header to see the versions of each automation, script and scene, what restoring one would change, and to restore it. Restoring adds a new version, so it can be undone the same way, and it can bring back an entry that was deleted. You can also ask in chat, for example "put the desk lamp automation back to how it was yesterday".
+Tap Alfred's face and choose Version history to see the versions of each automation, script and scene, what restoring one would change, and to restore it. Restoring adds a new version, so it can be undone the same way, and it can bring back an entry that was deleted. You can also ask in chat, for example "put the desk lamp automation back to how it was yesterday".
 
 ## Requirements
 
@@ -167,9 +167,11 @@ just dev
 
 ## The home screen
 
-The app opens on a drawing of your house with one room for each area in Home Assistant. Lit rooms glow, blinds and the garage door move, and the sky follows the sun. Tap a room for its switches, dimmers, blinds, locks, thermostat and media players. Your scenes are above the message box, and "What just happened" lists the changes of the last 24 hours with the automation, person or device behind each one. That list is for admins.
+The app opens on a drawing of your house with one room for each area in Home Assistant, furnished to suit its name. It shows what is really on: each lamp in its own color, TVs, fans, washers, blinds and the garage door. Outside it shows the time of day and, if Home Assistant has a weather integration, the weather and the temperature. Tap a room for its switches, dimmers, blinds, locks, thermostat, media players and scenes.
 
-Rooms go on the floors you set in Home Assistant (Settings, Areas). Without floors, the app guesses from the names: bedrooms, bathrooms and offices upstairs, and a garage or garden beside the house. Devices without an area are in the attic. Settings, sensors and anything hidden in Home Assistant are left out.
+On a phone the devices open below the house, and a row of shortcuts shows everything that is on, your locks and doors, the climate, all scenes and what just happened. On a computer they stand beside the house. "What just happened" lists the changes of the last 24 hours with the automation, person or device behind each one, and is for admins. Alfred's face at the top left opens the menu: your profile, spending, version history and reading replies aloud.
+
+Rooms go on the floors you set in Home Assistant (Settings, Areas), in at most three stories. Without floors, the app guesses from the names: bedrooms and bathrooms upstairs, living room and kitchen on the ground floor. Devices without an area are in the attic. Settings, sensors and anything hidden in Home Assistant are left out.
 
 The controls follow the same rules as the chat: locks, garage doors and the like ask you to confirm, and members only get what they may use.
 
@@ -186,7 +188,7 @@ The lists come straight from Home Assistant and cost nothing. Only asking Alfred
 
 Everyone signs in with their own username and password, and a device stays signed in until it goes unused for 90 days. Creating the first account needs a code that the app prints where it runs (the terminal, or `docker compose logs automation-builder`), so nobody else on your network can claim the app before you. Chats from before there were accounts go to that first account.
 
-The person button in the header opens your profile. What you write there about yourself, such as which room is yours, is given to Claude with each of your messages. Admins also add and remove people there. There are two roles:
+Your profile is in the menu behind Alfred's face. What you write there about yourself, such as which room is yours, is given to Claude with each of your messages. Admins also add and remove people there. There are two roles:
 
 | | Admin | Member |
 |---|---|---|
@@ -360,7 +362,7 @@ Two things keep the Claude API bill low. Only building and debugging reach the e
 
 If replies feel slow, look for the `timing:` lines the backend prints: how long each Claude request and each tool took.
 
-The dollar button at the top of the app shows what this app spent in the current billing cycle, per model, and when the cycle resets. It is an estimate: the app counts its own tokens and uses the price list in `backend/usage.py`. Other use of the same key is not included, because an ordinary API key can't read your real spending or billing dates. Your real bill and remaining credits are in the [Claude Console](https://platform.claude.com/spending/billing). The reset day is the 1st, when Anthropic's monthly spend limits reset, and you can change it on that screen.
+API spending, in the menu behind Alfred's face, shows what this app spent in the current billing cycle, per model, and when the cycle resets. It is an estimate: the app counts its own tokens and uses the price list in `backend/usage.py`. Other use of the same key is not included, because an ordinary API key can't read your real spending or billing dates. Your real bill and remaining credits are in the [Claude Console](https://platform.claude.com/spending/billing). The reset day is the 1st, when Anthropic's monthly spend limits reset, and you can change it on that screen.
 
 To spend less on building and debugging, set `EXPERT_MODEL=claude-sonnet-5-6`, which costs half as much per token. Both models must support the `effort` setting, so `claude-haiku-4-5` does not work. The default expert, Claude Opus 5.6, requires Anthropic to keep requests for 30 days; accounts with zero data retention need another model.
 

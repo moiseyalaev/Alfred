@@ -1,0 +1,59 @@
+.menu { position: relative; flex: none; }
+
+.face {
+  display: block;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  cursor: pointer;
+}
+
+.face:hover,
+.face[aria-expanded='true'] { box-shadow: 0 0 0 3px var(--accent-glow); }
+
+.face:focus-visible,
+.item:focus-visible { outline: 2px solid var(--ha-blue); outline-offset: 2px; }
+
+/* Over whatever screen is open, below the panels it opens */
+.floating { position: absolute; z-index: 20; top: calc(6px + env(safe-area-inset-top, 0px)); left: 8px; }
+.floating .face { box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5); }
+.floating .face::after { content: ''; position: absolute; inset: -4px; } /* easier to hit */
+
+.items {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 8px);
+  left: 0;
+  width: 270px;
+  padding: 6px;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-secondary);
+  box-shadow: var(--shadow-lg);
+}
+
+.item {
+  width: 100%;
+  min-height: 48px;
+  padding: 0 12px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 15px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.item:hover { background: var(--bg-hover); }
+.item svg { flex: none; color: var(--text-secondary); }
+.item span { white-space: nowrap; }
+.item small { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--text-soft); }

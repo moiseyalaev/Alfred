@@ -91,7 +91,8 @@ FastAPI backend (:8000)          Python, .venv/
   ├── setup_forms.py             Home Assistant's forms for connecting things, in terms the card can show
   ├── logs.py / redact.py        shortens logs, and takes secrets out before Claude reads them
   ├── bridge_client.py           httpx calls to Go bridge
-  └── main.py                    FastAPI routes + static file mount (frontend-dist/)
+  ├── page.py                    serves frontend-dist/ without stale pages, and names the current script
+  └── main.py                    FastAPI routes
   ▼
 Go bridge (:8080)                ha-bridge/
   ├── ha/state_stream.go         WebSocket state_changed subscription; full resync on (re)connect
@@ -125,6 +126,8 @@ Home Assistant (:8123)
 **Login and roles:** `backend/auth.py` refuses every `/api/` request without a login, and everything outside `_FOR_MEMBERS` to people who aren't admins, so a new route is admin-only by default. `test_auth.py` walks all routes; update its lists on purpose. Members get the `MEMBER` role in `claude_client.py`, with only `_MEMBER_TOOL_NAMES` and no `hand_off`; `devices.control` refuses them whatever an admin would have to confirm and whatever `admin_only.py` recognizes or an admin has marked, also inside scenes, groups and scripts. A tool or route that shows members entities must pass them through `admin_only.visible`. A session belongs to one person: always pass `user_id` to `session.get`. With `TRUSTED_PEER` set, passwords are off, the person comes from `X-Remote-User-Id`, and only Home Assistant says who is an administrator (bridge `GET /users`), never our database. A matching name only suggests a Home Assistant link. What the app learns about a person later belongs to their `users` row, and reaches the model through `_user_section` in `context_builder.py`, never through the cached system prompt.
 
 **On Home Assistant:** `homeassistant-app/start.py` turns the app's options into environment variables and calls `launch.run`. The page is served under a path, so the frontend's URLs never start with a slash (`fetch('api/…')`; ESLint checks). `TRUSTED_PEER` replaces the checks in `access.py`: only the Supervisor's address gets in, because Home Assistant does the login. The Supervisor says who that is in `X-Remote-User-Id`, `-Name` and `-Display-Name`; believe these only while `TRUSTED_PEER` is set, because anyone can send them otherwise. `config.yaml` must not gain ports or permissions; a test lists what it has. Bump its `version` to release.
+
+**After an update:** `backend/page.py` makes browsers ask for the page every time and keep only the hashed files in `assets/`. `GET /api/status` names the current script; a page running another one shows `UpdateBanner.jsx`, because Home Assistant's phone app can keep a page open for days.
 
 **Simulated test runs:** `backend/simulator.py::run(config, scenarios, ...)` starts `simulator/run_scenarios.py` in `.venv-sim` as a separate process and returns one result per scenario. It needs no bridge or HA, so tests and scripts can call it directly. The runner is a pytest file because HA's test harness is a pytest plugin. `run_with_live_home` adds the real home's states and location, read-only. Its tests skip when the simulator isn't installed.
 
@@ -171,7 +174,10 @@ Risky `control_device` calls (locks, alarms, garage doors, valves, sirens, and s
 
 ### Home screen
 
-`App.jsx` has three views: Home (`HomeView.jsx`, shown first), Workshop (admins) and Chat. `useHome.js` asks `GET /api/home` every 3 seconds while Home is visible; `housePlan.js` places the rooms (Home Assistant's floors, else a guess from the names), `House.jsx` and `RoomScene.jsx` draw them, `DeviceRow.jsx` controls a device.
+`App.jsx` has three views: Home (`HomeView.jsx`, or `PhoneHome.jsx` at phone width; shown first), Workshop (admins) and Chat. `AlfredMenu.jsx` is the menu everywhere; a phone has no header, so what is at the top left there leaves space for it. `useHome.js` asks `GET /api/home` every 3 seconds while Home is visible. `DeviceRow.jsx` and `DeviceTile.jsx` control a device.
+
+- `housePlan.js` places the rooms for the size that `House.jsx` measures: Home Assistant's floors, else a guess from the names, never more than three stories. A new kind of room needs words in `KINDS`, a place in `DOWNWARDS` and furniture in `RoomScene.jsx`.
+- `RoomScene.jsx` draws only what is true: something looks switched on only if a device says so (`runs`, `lightColors.js`). `Weather.jsx` draws `weather` from `GET /api/home`.
 
 - `POST /api/devices` → `devices.press` runs the same `_check` as `control_device`, so a rule added there covers both. It takes only the services in `home.CONTROLS`, so a new control goes there too. What needs a yes waits in `questions.py` for `POST /api/confirm`.
 - `home.describe` leaves out what members may not know about; `may_use` only hides controls, `devices.press` decides.

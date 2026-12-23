@@ -170,22 +170,6 @@
   outline-offset: 1px;
 }
 
-/* One column: the house, the room, and the message box at the bottom */
 @media (max-width: 640px) {
-  .view { flex-direction: column; position: relative; }
-  .main { display: contents; }
-  .house { --tallest: 46dvh; flex: none; order: 1; }
-  .house:has(+ .talk) { --tallest: 32dvh; }
-  .side { order: 2; flex: 1; width: auto; min-height: 0; padding: 12px 16px; border-left: 0; background: var(--bg-primary); }
-  .ask { order: 3; margin-top: auto; padding-top: 8px; background: var(--bg-secondary); border-top: 1px solid var(--border); }
-  .scenes { padding: 0 10px 4px; }
-  .main:has(.talk) + .side { display: none; }
-  .talk {
-    order: 3;
-    flex: 0 1 auto;
-    min-height: 0;
-    max-height: none;
-    margin: 8px 10px;
-    box-shadow: var(--shadow-lg);
-  }
+  .talk { flex: 0 1 auto; min-height: 0; margin: 8px 10px; }
 }

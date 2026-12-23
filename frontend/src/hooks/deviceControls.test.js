@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { buttonOf, isActive, nameIn, stateText, summarize } from './deviceControls.js'
+import {
+  groupScenes, buttonOf, isActive, nameIn, stateText, summarize } from './deviceControls.js'
 
 const device = (kind, state, more = {}) => ({ id: `${kind}.x`, name: 'X', kind, state, level: null, device_class: null, ...more })
 
@@ -40,4 +41,19 @@ test('sums up the home', () => {
   const busy = summarize(rooms(device('light', 'on'), device('cover', 'open', { device_class: 'garage', name: 'Garage door' })))
   assert.deepEqual([busy.lights, busy.doors], ['1 light on', 'Garage door open'])
   assert.equal(summarize(rooms(device('cover', 'open', { device_class: 'blind' }))).doors, null)
+})
+
+test('scenes stand under their room, or under the words they share', () => {
+  const rooms = [{ name: 'Office' }, { name: 'Office Nook' }]
+  const scenes = ['Bedroom Arctic aurora', 'Bedroom Bright', 'Bedroom Relax', 'Movie Time', 'Movie Night', 'Office Nook Read', 'Relax']
+    .map(name => ({ id: name, name, room: name === 'Relax' ? 'Office' : '' }))
+  const groups = groupScenes(scenes, rooms).map(g => [g.title, g.room, g.scenes.map(s => s.name)])
+  assert.deepEqual(groups, [
+    ['', '', ['Movie Time', 'Movie Night']],
+    ['Bedroom', '', ['Bedroom Arctic aurora', 'Bedroom Bright', 'Bedroom Relax']],
+    ['Office', 'Office', ['Relax']],
+    ['Office Nook', 'Office Nook', ['Office Nook Read']],
+  ])
+  const long = ['Bright', 'Relax', 'Read'].map(name => ({ id: name, name: `Living Room ${name}`, room: '' }))
+  assert.equal(groupScenes(long, [])[0].title, 'Living Room')
 })

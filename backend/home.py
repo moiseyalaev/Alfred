@@ -28,7 +28,8 @@ CONTROLS = {
 }
 _NOT_IN_ROOMS = {"scene", "automation"}
 # Temperatures that say nothing about the room
-_NOT_THE_ROOM = {"fridge", "refrigerator", "freezer", "oven", "water", "boiler", "cpu", "processor", "battery", "device", "chip"}
+_NOT_THE_ROOM = {"fridge", "refrigerator", "freezer", "oven", "water", "boiler", "cpu", "processor", "battery", "device", "chip",
+                 "chamber", "nozzle", "extruder", "hotend", "bed"}  # the last ones are parts of a 3D printer
 _NO_STATE = {"unavailable", "unknown", None}
 
 
@@ -62,6 +63,29 @@ def _percent(value: Any, full: float = 100) -> Optional[int]:
     return None if number is None else max(0, min(100, round(number * 100 / full)))
 
 
+def _color(value: Any) -> Optional[list[int]]:
+    try:
+        red, green, blue = (max(0, min(255, int(part))) for part in value)
+    except (TypeError, ValueError):
+        return None
+    return [red, green, blue]
+
+
+def _weather(entities: list[dict]) -> Optional[dict]:
+    """What it is like outside. With several forecasts, the one Home Assistant sets up itself."""
+    known = [e for e in entities if e["entity_id"].startswith("weather.")
+             and e["state"] not in _NO_STATE and not e.get("hidden")]
+    if not known:
+        return None
+    entity = min(known, key=lambda e: (e["entity_id"] not in ("weather.forecast_home", "weather.home"), e["entity_id"]))
+    return {
+        "condition": entity["state"],
+        "temperature": _number(_attributes(entity).get("temperature")),
+        "wind_speed": _number(_attributes(entity).get("wind_speed")),
+        "wind_unit": _attributes(entity).get("wind_speed_unit"),
+    }
+
+
 def _device(entity: dict, *, may_use: bool) -> dict:
     kind, attributes = entity["entity_id"].split(".", 1)[0], _attributes(entity)
     out = {
@@ -76,6 +100,7 @@ def _device(entity: dict, *, may_use: bool) -> dict:
         modes = attributes.get("supported_color_modes") or []
         out["dimmable"] = any(m not in ("onoff", "unknown") for m in modes) or "brightness" in attributes
         out["level"] = _percent(attributes.get("brightness"), 255)
+        out["color"] = _color(attributes.get("rgb_color"))
     elif kind == "fan":
         out["level"] = _percent(attributes.get("percentage"))
     elif kind in ("cover", "valve"):
@@ -143,9 +168,10 @@ def describe(entities: list[dict], registry_available: bool, *, is_admin: bool) 
     return {
         "rooms": sorted(rooms, key=lambda r: (not r["name"], r["name"].lower())),  # devices without a room last
         "scenes": sorted((
-            {"id": e["entity_id"], "name": _name(e)} for e in seen
+            {"id": e["entity_id"], "name": _name(e), "room": e.get("area_name") or ""} for e in seen
             if e["entity_id"].startswith("scene.") and e["state"] != "unavailable" and not e.get("hidden") and may_use(e)
         ), key=lambda s: s["name"].lower()),
+        "weather": _weather(seen),
         "is_night": bool(sun) and sun["state"] == "below_horizon",
     }
 

@@ -1,73 +1,104 @@
 import { useId, useMemo } from 'react'
-import housePlan from '../hooks/housePlan'
-import { isActive } from '../hooks/deviceControls'
+import { DoorOpen, LockOpen } from 'lucide-react'
+import housePlan, { WALL } from '../hooks/housePlan'
+import { isActive, isEntry } from '../hooks/deviceControls'
+import { gradientId, lightColor } from '../hooks/lightColors'
+import useSize from '../hooks/useSize'
+import { weatherLook } from '../hooks/weather'
 import RoomScene from './RoomScene'
+import { Falling, Sky, WeatherLabel } from './Weather'
 import styles from './House.module.css'
 
-const FAR = 3000 // the lawn goes on past the edges of the screen
-const STARS = [[0.04, 30], [0.16, 74], [0.27, 22], [0.66, 40], [0.93, 84], [-0.12, 60], [-0.3, 110], [1.1, 40], [1.28, 90], [1.45, 30]]
+const LINE = 14 // the height of a line of a room's name
+const LOW = 60 // a lower room shows its name and whether it is lit, without the furniture
 
 function describe(room) {
   const lit = room.devices.filter(d => d.kind === 'light' && isActive(d)).length
   return `${room.name || 'Other devices'}, ${lit ? `${lit} light${lit > 1 ? 's' : ''} on` : 'lights off'}`
 }
 
-/** The home as a house cut open. Rooms glow with their lights, and a tap on one selects it. */
-export default function House({ rooms, selected, onSelect, isNarrow, isNight }) {
-  const plan = useMemo(() => housePlan(rooms, isNarrow), [rooms, isNarrow])
+function Drawing({ size, rooms, selected, onSelect, isNarrow, isNight, weather }) {
+  const { width, height } = size
+  const { ground, roof, house, rooms: placed } = useMemo(
+    () => housePlan(rooms, { width, height, isNarrow }), [rooms, width, height, isNarrow])
   const clip = useId()
-  const { width, height, ground, house } = plan
   const right = house.x + house.w
-  const percent = (value, of) => `${value / of * 100}%`
+  const eaves = isNarrow ? 8 : 20
+  const top = house.y - roof + 4
+  // What the name covers: one line in a low room, two where there is space
+  const isLow = (h) => h < LOW
+  const linesIn = (h) => h > 26 ? 2 : 1
+  const topOf = (h) => isLow(h) ? 0 : linesIn(h) * LINE + (h >= 84 ? 6 : 2)
+  const colors = [...new Set(rooms.flatMap(r => r.devices).filter(d => d.kind === 'light').map(lightColor)), lightColor()]
+  const outside = isNarrow ? { x: 0, y: house.y + house.h, w: width } : { x: right + eaves, y: 0, w: width }
 
   return (
-    <div className={`${styles.stage} ${isNight ? styles.night : styles.day}`} style={{ '--ratio': width / height }}>
-      <div className={styles.fitted} style={{ aspectRatio: `${width} / ${height}` }}>
-        <svg viewBox={`0 0 ${width} ${height}`} className={styles.drawing} aria-hidden="true">
-          <defs>
-            <linearGradient id="house-light" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0" stopColor="#ffd98a" stopOpacity=".55" />
-              <stop offset="1" stopColor="#ffd98a" stopOpacity=".05" />
+    <>
+      <svg width={width} height={height} className={styles.drawing} aria-hidden="true">
+        <defs>
+          {[...new Set(colors)].map(color => (
+            <linearGradient key={color} id={gradientId(color)} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stopColor={color} stopOpacity=".55" />
+              <stop offset="1" stopColor={color} stopOpacity=".05" />
             </linearGradient>
-          </defs>
-          {isNight && STARS.map(([x, y]) => <circle key={x} cx={x * width} cy={y} r="1.8" className={styles.star} />)}
-          <circle cx={width - 46} cy="42" r="22" className={styles.sun} />
-          {isNight && <circle cx={width - 55} cy="36" r="19" className={styles.moonShadow} />}
-          <path
-            d={`M${-FAR} ${ground - 60}Q${-300} ${ground - 170} ${width * 0.2} ${ground - 90}T${width + 200} ${ground - 110}T${width + FAR} ${ground - 60}V${ground}H${-FAR}Z`}
-            className={styles.hill}
-          />
-          <rect x={-FAR} y={ground} width={FAR * 2 + width} height={FAR} className={styles.lawn} />
-
-          <rect x={right - 150} y={20} width="34" height="80" className={styles.wall} />
-          <path d={`M${house.x - 24} ${house.y + 6} ${house.x + house.w / 2} 6 ${right + 24} ${house.y + 6}Z`} className={styles.roof} />
-          <path d={`M${house.x - 24} ${house.y + 6} ${house.x + house.w / 2} 6v13L${house.x + 6} ${house.y + 6}Z`} className={styles.roofLight} />
-          <rect x={house.x} y={house.y} width={house.w} height={house.h} className={styles.wall} />
-
-          {plan.rooms.map(({ room, kind, x, y, w, h }, i) => (
-            <g key={room.name} transform={`translate(${x} ${y})`}>
-              <clipPath id={`${clip}-${i}`}><rect x="-4" width={w + 4} height={h} /></clipPath>
-              {!['garage', 'outside', 'attic'].includes(kind) && <rect width={w} height={h} className={styles.room} />}
-              <g clipPath={`url(#${clip}-${i})`}><RoomScene kind={kind} w={w} h={h} room={room} /></g>
-            </g>
           ))}
-          <path d={`M${-FAR} ${ground}H${width + FAR}`} className={styles.horizon} />
-        </svg>
+          <clipPath id={`${clip}-outside`}><rect x={outside.x} y={outside.y} width={outside.w} height={height} /></clipPath>
+        </defs>
+        <Sky width={width} height={height} isNight={isNight} weather={weather} />
+        <path
+          d={`M0 ${ground - 50}Q${width * 0.15} ${ground - 120} ${width * 0.4} ${ground - 80}T${width} ${ground - 90}V${ground}H0Z`}
+          className={styles.hill}
+        />
+        <Falling width={width} height={height} weather={weather} />
+        <rect y={isNarrow ? house.y + house.h - 2 : ground} width={width} height={height} className={styles.lawn} />
 
-        {plan.rooms.map(({ room, x, y, w, h }) => (
+        <rect x={right - house.w * 0.24} y={top + roof * 0.1} width={roof * 0.3} height={roof * 0.8} className={styles.wall} />
+        <path d={`M${house.x - eaves} ${house.y + 3} ${house.x + house.w * 0.24} ${top}H${right - house.w * 0.24}L${right + eaves} ${house.y + 3}Z`} className={styles.roof} />
+        <path d={`M${house.x - eaves} ${house.y + 3} ${house.x + house.w * 0.24} ${top}h9L${house.x + 8} ${house.y + 3}Z`} className={styles.roofLight} />
+        {weatherLook(weather).isSnowy && <path d={`M${house.x + house.w * 0.24 - 6} ${top + 5}q3-8 10-8H${right - house.w * 0.24 - 4}q7 0 10 8q-${house.w * 0.13} 5-${house.w * 0.26} 0t-${house.w * 0.26} 0Z`} className={styles.snow} />}
+        <rect x={house.x} y={house.y} width={house.w} height={house.h} className={styles.wall} />
+
+        {placed.map(({ room, kind, variant, x, y, w, h }, i) => (
+          <g key={room.name} transform={`translate(${x} ${y})`}>
+            <clipPath id={`${clip}-${i}`}><rect width={w} height={h} /></clipPath>
+            <g clipPath={`url(#${clip}-${i})`}><RoomScene kind={kind} variant={variant} w={w} h={h} top={topOf(h)} room={room} /></g>
+          </g>
+        ))}
+        {!isNarrow && <path d={`M0 ${ground}H${width}`} className={styles.horizon} />}
+        <g clipPath={`url(#${clip}-outside)`}><Falling width={width} height={height} weather={weather} isNear /></g>
+      </svg>
+      <WeatherLabel weather={weather} isShort={isNarrow && height <= 380} />
+
+      {placed.map(({ room, x, y, w, h }) => {
+        const open = room.devices.filter(d => isEntry(d) && isActive(d))
+        const Icon = open[0]?.kind === 'lock' ? LockOpen : DoorOpen
+        return (
           <button
             key={room.name}
             type="button"
-            className={`${styles.hit} ${room.name === selected ? styles.selected : ''}`}
-            style={{ left: percent(x, width), top: percent(y, height), width: percent(w, width), height: percent(h, height) }}
+            className={`${styles.hit} ${isLow(h) ? styles.low : ''} ${room.name === selected ? styles.selected : ''}`}
+            // Half of the wall belongs to the room too, which makes it easier to hit
+            style={{ left: x - WALL / 2, top: y - WALL / 2, width: w + WALL, height: h + WALL, '--lines': linesIn(h) }}
             aria-label={describe(room)}
             aria-pressed={room.name === selected}
             onClick={() => onSelect(room.name)}
           >
-            <span>{room.name || 'Other devices'}</span>
+            <span className={styles.name}>{room.name || 'Other devices'}</span>
+            {open.length > 0 && <Icon size={16} className={styles.open} aria-hidden="true" />}
           </button>
-        ))}
-      </div>
+        )
+      })}
+    </>
+  )
+}
+
+/** The home as a house cut open. Rooms glow with their lights, and a tap on one selects it. */
+export default function House({ isNight, weather, ...rest }) {
+  const { isGrey, isSnowy, isWindy } = weatherLook(weather)
+  const [ref, size] = useSize()
+  return (
+    <div ref={ref} className={[styles.stage, isNight ? styles.night : styles.day, isGrey && styles.grey, isSnowy && styles.white, isWindy && styles.windy].filter(Boolean).join(' ')}>
+      {size?.width > 0 && size.height > 0 && <Drawing size={size} isNight={isNight} weather={weather} {...rest} />}
     </div>
   )
 }
