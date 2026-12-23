@@ -49,6 +49,7 @@ from .session import get as get_session
 from .session import get_or_create, visible_messages
 from .session import init as init_sessions
 from .session import save as save_session
+from .version import VERSION
 
 # Without this only warnings are printed, and not what each reply took and cost
 logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
@@ -103,9 +104,11 @@ async def health():
 
 @app.get("/api/status")
 async def status():
-    """Proxy bridge registry availability for the frontend."""
+    """Which Alfred this is, and whether the bridge has loaded the home's areas and devices."""
     registry_available = await get_registry_status()
-    return JSONResponse({"registry_available": registry_available, "ha_version": app.state.ha_version})
+    return JSONResponse({
+        "version": VERSION, "registry_available": registry_available, "ha_version": app.state.ha_version,
+    })
 
 
 @app.get("/api/speech")

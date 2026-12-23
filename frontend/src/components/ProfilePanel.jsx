@@ -33,7 +33,7 @@ function Form({ title, submitLabel, doneText, onSubmit, children }) {
 }
 
 /** Your own profile, and for admins everyone who can sign in. `onSignOut` is null in Home Assistant. */
-export default function ProfilePanel({ user, onUserChange, onSignOut, onClose }) {
+export default function ProfilePanel({ user, version, onUserChange, onSignOut, onClose }) {
   const [error, setError] = useState(null)
 
   useEffect(() => {
@@ -95,6 +95,7 @@ export default function ProfilePanel({ user, onUserChange, onSignOut, onClose })
 
         {onSignOut && user.role === 'admin' && <><People me={user} Form={Form} /><AdminOnly /></>}
         {!onSignOut && <p className={styles.note}>You are signed in through Home Assistant, which also decides who can open this app.</p>}
+        {version && <p className={styles.note}>Alfred {version}</p>}
       </div>
     </div>
   )

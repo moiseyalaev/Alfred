@@ -1,6 +1,6 @@
 name: Alfred
 # Releases the app: on main, CI publishes the image under this number and Home Assistant offers the update
-version: "1.2.0"
+version: "1.3.0"
 slug: automation_assistant # the old name; a new slug would be a different app, without the data of this one
 description: Control devices, and build and fix automations, by chatting with Claude
 url: https://github.com/moiseyalaev/Alfred
@@ -33,13 +33,15 @@ map:
 # Stopped during a backup, so the databases are copied whole
 backup: cold
 backup_exclude:
-  - "*/simulator-*"
+  - "*/extras" # downloaded again when missing
 
 options:
   anthropic_api_key: "" # not null: Home Assistant would refuse to start the app, and not say why
   expert_model: claude-opus-5-6
   simulated_tests: false
+  local_speech: false
 schema:
   anthropic_api_key: password
   expert_model: list(claude-opus-5-6|claude-sonnet-5-6)
   simulated_tests: bool
+  local_speech: bool

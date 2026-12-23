@@ -1,3 +1,4 @@
+from pathlib import Path
 from unittest.mock import patch
 
 import anthropic
@@ -8,6 +9,14 @@ import respx
 from backend import main
 from backend.claude_client import CONTEXT_DOMAINS
 from backend.config import settings
+
+
+def test_status_names_the_release_that_home_assistant_offers(client):
+    with respx.mock(base_url=settings.bridge_url, assert_all_called=False) as mock:
+        mock.get("/health").mock(return_value=httpx.Response(200, json={"registry_status": "ok"}))
+        version = client.get("/api/status").json()["version"]
+    config = Path(__file__).resolve().parents[2] / "homeassistant-app/config.yaml"
+    assert f'version: "{version}"' in config.read_text().splitlines()
 
 
 def test_editable_returns_every_kind(client):

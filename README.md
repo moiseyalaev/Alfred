@@ -112,7 +112,7 @@ A device can also write a sentence into a log that is meant to make the agent do
 
 Press **Test** on a draft, or ask in chat, to see how an automation behaves before it goes live. The agent writes scenarios such as "steps away from the desk for 3 minutes" and plays them on Home Assistant's own engine with fake devices. Waits are skipped, so an 8 hour evening takes seconds, and each scenario shows what happened when and whether that was expected.
 
-The Docker image includes the engine. With `just run` it needs a one-time install of about 700 MB, which uses [uv](https://docs.astral.sh/uv/) if you have it and Python 3.14 otherwise:
+The Docker image includes the engine. On Home Assistant it is an option of the app. With `just run` it needs a one-time install of about 700 MB, which uses [uv](https://docs.astral.sh/uv/) if you have it and Python 3.14 otherwise:
 
 ```bash
 just install-simulator
@@ -150,6 +150,13 @@ just run       # builds everything and serves the app at http://localhost:8000
 
 The first time you open the app, it asks you to [create an account](#people-and-profiles).
 
+To update later:
+
+```bash
+just update    # moves to the newest release, and updates the optional parts you installed
+just run
+```
+
 For development with hot reload (frontend on `:5173`, backend on `:8000`, bridge on `:8080`):
 
 ```bash
@@ -181,13 +188,28 @@ If you forget your password, another admin can set a new one. If there is none, 
 
 On Home Assistant (next section) there are no separate accounts: Home Assistant's own login applies, and only its administrators can use the app.
 
+## One app, three ways to run it
+
+The Mac or PC (`just run`), Docker and Home Assistant versions are the same code, and get the same releases. Your profile shows which one you have.
+
+| Shared by all | Where |
+|---|---|
+| Interface, backend, bridge | `frontend/`, `backend/`, `ha-bridge/` |
+| Starting and stopping the app | `launch.py` |
+| Optional parts: simulator, local speech | `extras.py` |
+| The image, for Docker and Home Assistant | `Dockerfile` |
+| Exact library versions | `requirements.txt` files, `package-lock.json`, `go.sum` |
+| The version number | `homeassistant-app/config.yaml` |
+
+Only this differs, because Home Assistant works differently: who signs you in (Home Assistant instead of the app's own accounts), and where settings are entered (the **Configuration** tab instead of `.env`). `homeassistant-app/start.py` translates between them. Tests fail when a new setting or optional part doesn't reach Home Assistant.
+
 ## Run it on Home Assistant
 
 With Home Assistant OS on a 64-bit ARM device, the app can run there instead of on a computer. It opens from the sidebar, behind Home Assistant's login, and works wherever Home Assistant does. See [homeassistant-app/DOCS.md](homeassistant-app/DOCS.md) for installing it, moving your data and what it may access.
 
 `python -m evals.home_assistant_app` runs it on a virtual home with a stand-in for Home Assistant's sidebar (Linux only).
 
-To release a version, change `version` in `homeassistant-app/config.yaml` and add it to `CHANGELOG.md` there. Merging that to `main` publishes the image.
+To release a version, change `version` in `homeassistant-app/config.yaml` and add it to `CHANGELOG.md` there. Merging that to `main` publishes the image and tags the release, which is what `just update` moves a computer to. A fix that is merged without a new version reaches nobody yet, on any of them.
 
 ## Run with Docker
 
@@ -197,7 +219,9 @@ cp .env.example .env
 docker compose up --build
 ```
 
-The app is then at http://localhost:8000. In `.env`, set `HA_URL` to Home Assistant's IP address, for example `http://192.168.1.20:8123`. Containers usually can't resolve `homeassistant.local`, and `localhost` would mean the container itself. `BRIDGE_URL` can stay as it is, because Compose sets the right address for the backend container.
+The app is then at http://localhost:8000. To update, run `git pull` and the same command again. If you ran it before version 1.3.0, add `--remove-orphans` once: the bridge used to be a container of its own.
+
+In `.env`, set `HA_URL` to Home Assistant's IP address, for example `http://192.168.1.20:8123`. Containers usually can't resolve `homeassistant.local`, and `localhost` would mean the container itself.
 
 ## Open it from your phone
 
@@ -260,7 +284,7 @@ The browser's speech recognition doesn't know your device names, and Chrome send
 just install-speech
 ```
 
-With Docker, set `SPEECH=true` in `.env` and run `docker compose up --build`. Restart the app, then choose **Browser** or **Local** under the message box. The choice is remembered on each device. A phone needs HTTPS for this too, and sends its audio only to your computer.
+On Home Assistant it is an option of the app. With Docker, set `SPEECH=true` in `.env` and run `docker compose up --build`. Restart the app, then choose **Browser** or **Local** under the message box. The choice is remembered on each device. A phone needs HTTPS for this too, and sends its audio only to your computer.
 
 The model is [Qwen3-ASR 0.6B](https://github.com/QwenLM/Qwen3-ASR), run by [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx). It loads when you first use it, which takes a few seconds, and leaves memory after 10 quiet minutes.
 
@@ -294,18 +318,19 @@ just evals -k test_control
 | `EXPERT_MODEL` | backend | Builds and debugs, default `claude-opus-5-6` |
 | `HA_URL` | bridge | For example `http://homeassistant.local:8123` |
 | `HA_TOKEN` | bridge, backend | Long-lived Home Assistant access token. The backend only derives the bridge's key from it |
-| `BRIDGE_HOST` | bridge | Address the bridge listens on, default `127.0.0.1`; the Docker image sets `0.0.0.0` inside its container |
-| `BRIDGE_URL` | backend | Bridge address, default `http://localhost:8080`; set by Compose when using Docker |
-| `APP_HOST` | `just`, Docker Compose | Address the app listens on, default `127.0.0.1` (this computer only); `0.0.0.0` lets in your whole network |
+| `BRIDGE_PORT` | `launch.py` | Port of the bridge, default `8080`. It always listens on `127.0.0.1` only |
+| `APP_PORT` | `launch.py` | Port of the app, default `8000` |
+| `APP_HOST` | `launch.py`, Docker Compose | Address the app listens on, default `127.0.0.1` (this computer only); `0.0.0.0` lets in your whole network |
 | `APP_ALLOWED_HOSTS` | backend | Extra names the app is opened under, comma-separated |
 | `TRUSTED_PEER` | backend | Set only by the Home Assistant package: the one address that may connect. It replaces the check for other websites, so leave it empty elsewhere |
 | `SESSION_DB_PATH` | backend | SQLite file for saved chats, default `data/sessions.db` |
 | `VERSION_DB_PATH` | backend | SQLite file for version history, default `data/versions.db` |
 | `SIMULATOR_PYTHON` | backend | Python of the simulator's environment, default `.venv-sim/bin/python` |
-| `SIMULATOR_UID` | backend | User id to run the simulator as. Set only by the Home Assistant package, because it needs root |
+| `HELPER_UID` | backend | User id to run the simulator and local speech as, so they can't read the app's keys. Set only in the images, because it needs root |
 | `SPEECH_PYTHON` | backend | Python of the local speech environment, default `.venv-speech/bin/python` |
 | `SPEECH_MODEL` | backend | Folder of the local speech model, default `speech/model` |
 | `SPEECH` | Docker Compose | `true` builds local speech recognition into the image, default `false` |
+| `SIMULATOR` | Docker Compose | `false` leaves the simulator out of the image, default `true` |
 | `VERSION_SYNC_SECONDS` | backend | How often to look for changes made outside the app, default `300`; `0` turns it off |
 
 The entity domains included in context (lights, switches, climate, covers, media players, scenes, scripts and a few more) are set at the top of `backend/claude_client.py`.
@@ -328,7 +353,9 @@ backend/      FastAPI app: chat endpoint, agent loop, tools, validation, session
 ha-bridge/    Go service: Home Assistant REST and WebSocket clients, caches, HTTP API
 frontend/     React app: chat, split-pane YAML editor, voice, status and deploy banners
 speech/       optional local speech recognition, with its own Python environment
-homeassistant-app/  the package for Home Assistant OS
+homeassistant-app/  what only Home Assistant OS needs: its settings, docs and start script
+launch.py     starts the bridge and the backend, however the app is run
+extras.py     installs the simulator and local speech, wherever the app runs
 evals/        virtual home, and checks of the whole app against it
 justfile      setup, install, build, dev, run and test recipes
 plan.md       original architecture plan

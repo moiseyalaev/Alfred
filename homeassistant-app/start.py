@@ -1,4 +1,4 @@
-"""Runs the app inside Home Assistant: turns its settings into ours, then keeps both services up.
+"""Runs the app inside Home Assistant: turns its settings into ours, then starts the app like everywhere else.
 
 Home Assistant passes the settings in /data/options.json and a token in SUPERVISOR_TOKEN.
 /data is kept across updates and included in backups. /config is the app's folder under
@@ -9,18 +9,17 @@ from __future__ import annotations
 import json
 import os
 import shutil
-import signal
-import socket
 import sqlite3
 import stat
 import subprocess
 import sys
 import threading
-import time
 from pathlib import Path
 
-APP = Path(__file__).resolve().parent
-BRIDGE = APP / "ha-bridge"
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import extras  # noqa: E402
+import launch  # noqa: E402
+
 DATA = Path("/data")
 INBOX = Path("/config")
 
@@ -47,14 +46,24 @@ IMPORTED = {
 SUPERVISOR_URL = "http://supervisor"
 SUPERVISOR = "172.30.32.2"  # the same in every installation; all ingress requests come from it
 PORT = "8099"  # where ingress expects the app
-BRIDGE_PORT = "8080"
 
-# Runs the simulator, which is hundreds of packages from the internet. Processes of the same
-# user can read each other's environment, so it gets a user (nobody) that can't see the tokens.
-SIMULATOR_UID = 65534
+# Runs the optional parts, which are hundreds of packages from the internet. Processes of the same
+# user can read each other's environment, so they get a user (nobody) that can't see the tokens.
+HELPER_UID = 65534
+
+# The option that turns each optional part on
+EXTRAS = {"simulator": "simulated_tests", "speech": "local_speech"}
 
 
-def environment(options: dict, token: str, simulator: Path) -> dict[str, str]:
+def extra_folder(name: str) -> Path:
+    return DATA / "extras" / name
+
+
+def speech_model() -> Path:
+    return DATA / "extras/speech-model/model"
+
+
+def environment(options: dict, token: str) -> dict[str, str]:
     """What the bridge and the backend read; see "Configuration" in README.md."""
     return {
         "ANTHROPIC_API_KEY": options["anthropic_api_key"],
@@ -63,13 +72,14 @@ def environment(options: dict, token: str, simulator: Path) -> dict[str, str]:
         "HA_TOKEN": token,
         "SUPERVISOR_URL": SUPERVISOR_URL,  # the bridge reads logs there, with the same token
         "TRUSTED_PEER": SUPERVISOR,
-        "BRIDGE_HOST": "127.0.0.1",  # it skips every confirm step, so nothing outside may reach it
-        "BRIDGE_PORT": BRIDGE_PORT,
-        "BRIDGE_URL": f"http://127.0.0.1:{BRIDGE_PORT}",
+        "APP_HOST": "0.0.0.0",
+        "APP_PORT": PORT,
         "SESSION_DB_PATH": str(DATA / "sessions.db"),
         "VERSION_DB_PATH": str(DATA / "versions.db"),
-        "SIMULATOR_PYTHON": str(simulator / "bin/python"),
-        "SIMULATOR_UID": str(SIMULATOR_UID),
+        "SIMULATOR_PYTHON": str(extra_folder("simulator") / "bin/python"),
+        "SPEECH_PYTHON": str(extra_folder("speech") / "bin/python"),
+        "SPEECH_MODEL": str(speech_model()),
+        "HELPER_UID": str(HELPER_UID),
     }
 
 
@@ -138,88 +148,46 @@ def import_databases() -> None:
         print(f"Imported {name}")
 
 
-def install_simulator(target: Path) -> None:
-    """Install Home Assistant's engine for simulated test runs. The app works meanwhile."""
-    print("Installing the simulator. This takes a few minutes; the app already works.")
-    partial = target.with_name(target.name + ".partial")
-    as_nobody = {
-        "env": {"PATH": os.environ["PATH"], "HOME": "/tmp"},
-        "user": SIMULATOR_UID, "group": SIMULATOR_UID, "extra_groups": [], "cwd": "/",
-    }
-    try:
-        shutil.rmtree(partial, ignore_errors=True)
-        partial.mkdir()
-        os.chown(partial, SIMULATOR_UID, SIMULATOR_UID)
-        subprocess.run([sys.executable, "-m", "venv", partial], check=True, **as_nobody)
-        subprocess.run([
-            partial / "bin/python", "-m", "pip", "install", "--quiet", "--no-cache-dir",
-            "-r", APP / "simulator/requirements.txt",
-        ], check=True, **as_nobody)
-        partial.rename(target)
-    except (OSError, subprocess.CalledProcessError) as exc:
-        shutil.rmtree(partial, ignore_errors=True)
-        print(f"The simulator could not be installed, so simulated test runs are off: {exc}")
-    else:
-        print("The simulator is ready")
-
-
-def prepare_simulator(wanted: bool) -> Path:
-    """Remove simulators of other app versions, and install this version's if it is wanted."""
-    target = DATA / f"simulator-{os.environ['APP_VERSION']}"
-    for old in DATA.glob("simulator-*"):
-        if not wanted or old != target:
-            shutil.rmtree(old, ignore_errors=True)
-    if wanted and not target.exists():
-        threading.Thread(target=install_simulator, args=(target,), daemon=True).start()
-    return target
-
-
-def wait_for_bridge() -> None:
-    """The backend asks the bridge for Home Assistant's version once, when it starts."""
-    for _ in range(50):
+def install_extras(names: list[str]) -> None:
+    """Install or update optional parts. The app works meanwhile."""
+    for name in names:
+        print(f"Installing: {name}. This takes a few minutes; the app already works.", flush=True)
         try:
-            socket.create_connection(("127.0.0.1", int(BRIDGE_PORT)), timeout=1).close()
-            return
-        except OSError:
-            time.sleep(0.1)
+            extras.install(name, extra_folder(name), speech_model(), HELPER_UID)
+        except (OSError, subprocess.CalledProcessError) as exc:
+            print(f"Could not install {name}, so an older one is used, or none: {exc}", flush=True)
+        else:
+            print(f"Ready: {name}", flush=True)
 
 
-def run(env: dict[str, str]) -> int:
-    """Run the bridge and the backend until one stops. Home Assistant decides about a restart."""
-    services = []
-
-    def start(*command: str | Path) -> None:
-        services.append(subprocess.Popen(command, cwd=APP, env={**os.environ, **env}))
-
-    try:
-        start(BRIDGE)
-        wait_for_bridge()
-        # Proxy headers would replace the address that TRUSTED_PEER is compared with
-        start(sys.executable, "-m", "uvicorn", "backend.main:app", "--host", "0.0.0.0", "--port", PORT,
-              "--no-proxy-headers", "--timeout-graceful-shutdown", "3")
-        while all(service.poll() is None for service in services):
-            time.sleep(1)
-        return 1
-    finally:
-        for service in services:
-            service.terminate()
-        for service in services:
-            try:
-                service.wait(timeout=6)
-            except subprocess.TimeoutExpired:
-                service.kill()
+def prepare_extras(options: dict) -> None:
+    """Remove the optional parts that are turned off, and install or update the others."""
+    for old in DATA.glob("simulator-*"):  # where 1.2.0 and older kept it
+        shutil.rmtree(old, ignore_errors=True)
+    wanted = [name for name, option in EXTRAS.items() if options.get(option)]
+    for name in EXTRAS.keys() - set(wanted):
+        extras.remove(extra_folder(name))
+    models = speech_model().parent
+    if "speech" in wanted:
+        models.mkdir(parents=True, exist_ok=True)
+        os.chown(models, HELPER_UID, HELPER_UID)
+    else:
+        shutil.rmtree(models, ignore_errors=True)
+    if missing := [name for name in wanted if not extras.is_current(name, extra_folder(name))]:
+        (DATA / "extras").mkdir(exist_ok=True)
+        threading.Thread(target=install_extras, args=(missing,), daemon=True).start()
 
 
 def main() -> int:
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
-    DATA.chmod(0o711)  # the simulator's user may pass through to its own folder, not look around
+    launch.stop_cleanly()
+    DATA.chmod(0o711)  # the helpers' user may pass through to its own folders, not look around
     (DATA / "options.json").chmod(0o600)
     options = json.loads((DATA / "options.json").read_text())
     if not options["anthropic_api_key"]:
         print("No Anthropic API key yet. Enter it on the Configuration tab and restart the app.")
     import_databases()
-    simulator = prepare_simulator(options["simulated_tests"])
-    return run(environment(options, os.environ["SUPERVISOR_TOKEN"], simulator))
+    prepare_extras(options)
+    return launch.run(environment(options, os.environ["SUPERVISOR_TOKEN"]))
 
 
 if __name__ == "__main__":

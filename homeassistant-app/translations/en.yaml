@@ -9,4 +9,10 @@ configuration:
     name: Simulated test runs
     description: >-
       Try drafts in a simulated home before they go live. Downloads about 700 MB when the app
-      starts, and again after each update of the app.
+      starts, and again when an update of the app needs a newer one.
+  local_speech:
+    name: Local speech recognition
+    description: >-
+      Adds speech recognition that runs on this device and knows your room and device names, as a choice
+      next to the browser's. Downloads about 1 GB and uses about 2 GB of memory while in use, so it
+      needs a device with at least 4 GB.
