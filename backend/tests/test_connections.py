@@ -16,7 +16,7 @@ RAW = {
     ],
     "flows": [
         {"handler": "spotify", "context": {"source": "reauth", "entry_id": "s"}},
-        {"handler": "sonos", "context": {"source": "zeroconf", "title_placeholders": {"name": "Kitchen"}}},
+        {"flow_id": "f1", "handler": "sonos", "context": {"source": "zeroconf", "title_placeholders": {"name": "Kitchen"}}},
     ],
     "issues": {"issues": [
         {"domain": "hue", "issue_id": "old_firmware", "ignored": False, "severity": "warning"},
@@ -47,7 +47,7 @@ def test_lists_only_what_is_wrong():
     assert by_domain.keys() == {"zha", "hue", "spotify"}
     assert "password=[secret]" in by_domain["zha"]["reason"] and "keeps trying" in by_domain["zha"]["state"]
     assert by_domain["spotify"]["needs_sign_in"]
-    assert found["discovered_but_not_set_up"] == [{"integration": "sonos", "name": "Kitchen", "found_by": "zeroconf"}]
+    assert found["discovered_but_not_set_up"] == [{"flow_id": "f1", "integration": "sonos", "name": "Kitchen", "found_by": "zeroconf"}]
     assert [r["problem"] for r in found["repairs"]] == ["old_firmware"]
 
 

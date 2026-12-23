@@ -53,6 +53,8 @@ func (c *Client) Repair(action, target string) (Repaired, error) {
 			}
 		}
 		return Repaired{}, fmt.Errorf("there is no app %q", target)
+	case "pair_zigbee":
+		return Repaired{State: "pairing"}, c.postSlow("/api/services/zha/permit", map[string]any{"duration": 120})
 	case "restart_home_assistant":
 		// HA checks its configuration first and refuses if it wouldn't start again
 		return Repaired{State: "restarting"}, c.postSlow("/api/services/homeassistant/restart", nil)
@@ -77,28 +79,9 @@ func (c *Client) entryState(entryID string) (Repaired, error) {
 
 // postSlow sends JSON to HA, waits long for the answer and turns a refusal into HA's own words.
 func (c *Client) postSlow(path string, data map[string]any) error {
-	if data == nil {
-		data = map[string]any{}
-	}
-	body, err := json.Marshal(data)
-	if err != nil {
+	status, answer, err := c.requestSlow("POST", path, data)
+	if err != nil || status < 300 {
 		return err
-	}
-	req, err := c.newRequest("POST", path, bytes.NewReader(body))
-	if err != nil {
-		return err
-	}
-	resp, err := (&http.Client{Timeout: repairTimeout}).Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	answer, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return err
-	}
-	if resp.StatusCode < 300 {
-		return nil
 	}
 	var said struct {
 		Message string `json:"message"`
@@ -106,5 +89,31 @@ func (c *Client) postSlow(path string, data map[string]any) error {
 	if json.Unmarshal(answer, &said) == nil && said.Message != "" {
 		return fmt.Errorf("Home Assistant said: %s", said.Message)
 	}
-	return fmt.Errorf("Home Assistant returned %d", resp.StatusCode)
+	return fmt.Errorf("Home Assistant returned %d", status)
+}
+
+// requestSlow is for what HA answers only once something has connected or started.
+func (c *Client) requestSlow(method, path string, data map[string]any) (int, []byte, error) {
+	var body io.Reader
+	if method == "POST" {
+		if data == nil {
+			data = map[string]any{}
+		}
+		encoded, err := json.Marshal(data)
+		if err != nil {
+			return 0, nil, err
+		}
+		body = bytes.NewReader(encoded)
+	}
+	req, err := c.newRequest(method, path, body)
+	if err != nil {
+		return 0, nil, err
+	}
+	resp, err := (&http.Client{Timeout: repairTimeout}).Do(req)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer resp.Body.Close()
+	answer, err := io.ReadAll(resp.Body)
+	return resp.StatusCode, answer, err
 }

@@ -1,0 +1,129 @@
+.card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 8px 0 12px;
+  padding: 14px 16px;
+  background: var(--bg-card);
+  border: 1px solid var(--ha-blue);
+  border-radius: var(--radius);
+}
+
+.card p {
+  margin: 0;
+}
+
+.card .heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+
+.icon {
+  flex-shrink: 0;
+  color: var(--ha-blue);
+}
+
+.done {
+  flex-shrink: 0;
+  color: var(--ha-green, #4caf50);
+}
+
+.title {
+  font-weight: 500;
+}
+
+.text {
+  font-size: 14px;
+  color: var(--text-secondary);
+  white-space: pre-line;
+}
+
+.card form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  max-width: 420px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font-size: 14px;
+}
+
+.field input,
+.field select {
+  min-height: 40px;
+  padding: 0 12px;
+  font: inherit;
+  font-size: 16px; /* smaller makes a phone zoom in */
+  color: var(--text-primary);
+  background: var(--bg-primary);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.field small,
+.check small {
+  display: block;
+  color: var(--text-secondary);
+}
+
+.check {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 4px 0;
+  font-size: 14px;
+}
+
+.card .error {
+  font-size: 14px;
+  color: var(--ha-red, #f44336);
+}
+
+.buttons {
+  display: flex;
+  gap: 8px;
+}
+
+.primary,
+.secondary,
+.option {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 0 16px;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: none;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.primary {
+  color: #111318;
+  background: var(--ha-blue);
+  border: 1px solid var(--ha-blue);
+}
+
+.secondary,
+.option {
+  color: var(--text-primary);
+  background: transparent;
+  border: 1px solid var(--border);
+}
+
+.primary:disabled,
+.option:disabled {
+  opacity: 0.5;
+  cursor: default;
+}

@@ -21,7 +21,8 @@ TOOL = {
         "reload_integration: disconnect one integration and connect it again. enable_integration: "
         "turn on one that is turned off. restart_app: restart an app (add-on), also when it is "
         "stopped. restart_home_assistant: only when an integration is stuck or several fail for no "
-        "outside reason, as everything stops for a minute or two. It never happens right away: the "
+        "outside reason, as everything stops for a minute or two. pair_zigbee: let new Zigbee devices "
+        "join for two minutes, only with the ZHA integration. It never happens right away: the "
         "user sees a Confirm button first. It can't fix a wrong password, an empty battery or a "
         "device without power."
     ),
@@ -30,12 +31,12 @@ TOOL = {
         "properties": {
             "action": {
                 "type": "string",
-                "enum": ["reload_integration", "enable_integration", "restart_app", "restart_home_assistant"],
+                "enum": ["reload_integration", "enable_integration", "restart_app", "restart_home_assistant", "pair_zigbee"],
             },
             "target": {
                 "type": "string",
                 "description": "The entry_id of the integration or the slug of the app, from check_connections. "
-                               "Leave out for restart_home_assistant.",
+                               "Leave out for restart_home_assistant and pair_zigbee.",
             },
         },
         "required": ["action"],
@@ -48,6 +49,10 @@ async def prepare(inp: dict) -> dict:
     action, target = inp.get("action"), inp.get("target") or ""
     if action == "restart_home_assistant":
         text, target = "Restart Home Assistant. Automations and devices stop for a minute or two", ""
+    elif action == "pair_zigbee":
+        if not any(e["domain"] == "zha" and e["state"] == "loaded" for e in (await bridge.get_connections())["entries"]):
+            raise ValueError("ZHA isn't running here. With Zigbee2MQTT, pairing is started on its own page")
+        text, target = "Let new Zigbee devices join for two minutes", ""
     elif action == "restart_app":
         app = next((a for a in await bridge.get_apps() or [] if a["slug"] == target), None)
         if app is None:
@@ -89,6 +94,8 @@ async def run(call: dict) -> tuple[bool, str]:
     state = result["state"]
     if state == "restarting":
         return True, "Home Assistant is restarting. Give it a minute or two, then ask me to check the connections again."
+    if state == "pairing":
+        return True, "New Zigbee devices can join for the next two minutes. Put yours in pairing mode now, close to the hub."
     if state in ("loaded", "started"):
         return True, f"{what}: done, it is running again."
     # Not Home Assistant's reason: a device can write it, and this reply stays in the chat the model gets

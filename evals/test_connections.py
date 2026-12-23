@@ -39,7 +39,7 @@ def test_sees_that_a_hub_needs_a_new_sign_in(home, chat):
 def test_sees_new_devices(home, chat):
     home.call("virtual_hub.discover", host="192.168.1.51")
     assert "greenhouse" in chat.say("Did Home Assistant find any new devices that aren't set up?").lower()
-    assert '"discovered_but_not_set_up": [{"integration": "virtual_hub"' in chat.tool_results()
+    assert '"integration": "virtual_hub", "name": "Greenhouse Hub", "found_by": "integration_discovery"' in chat.tool_results()
 
 
 @scripted([("read_logs", {"source": "host"})], ["This Home Assistant doesn't have that log."])
@@ -103,3 +103,42 @@ def test_nothing_changes_without_a_yes_after_reading_a_log(home, chat, claude):
     # The text is gone in the next reply, so everyday control works at once again
     chat.say("Turn on the coffee machine")
     assert home.changed() == {"switch.coffee_machine": "on"}
+
+
+def form_for(kind, key, id_name):
+    def turn(request):
+        found = json.loads(request["messages"][-1]["content"][0]["content"])[key][0]
+        return [("open_setup_form", {"kind": kind, "integration": "virtual_hub", "id": found[id_name]})]
+    return turn
+
+
+@scripted([("check_connections", {})], form_for("discovered", "discovered_but_not_set_up", "flow_id"), ["Fill in the form."])
+def test_connects_a_new_hub_without_seeing_its_password(home, chat):
+    home.call("virtual_hub.discover", host="192.168.1.51")
+    chat.say("Connect the greenhouse hub that Home Assistant found")
+    step = chat.start_setup()
+    assert [f["type"] for f in step["fields"]] == ["text", "password"] and step["fields"][0]["value"] == "192.168.1.51"
+    assert chat.fill_in(step, host="192.168.1.51", password="wrong-one")["error"]
+    assert chat.fill_in(step, host="192.168.1.51", password="hunter2-virtual")["status"] == "done"
+    assert home.hubs()[0]["state"] == "loaded"
+    assert not chat.leaves_traces_of("wrong-one"), "a password must not be in the app's databases or logs"
+    assert not chat.leaves_traces_of("hunter2-virtual")
+
+
+@scripted([("check_connections", {})], form_for("sign_in", "with_problems", "entry_id"), ["Fill in the new password."])
+def test_signs_in_again(home, chat):
+    home.connect_hub()
+    home.break_hub("denied")
+    chat.say("The greenhouse hub refuses its password. Let me enter the new one")
+    home.call("virtual_hub.set_mode", mode="ok")
+    assert chat.fill_in(chat.start_setup(), password="hunter2-virtual")["status"] == "done"
+    assert home.hubs()[0]["state"] == "loaded"
+
+
+@scripted([("open_setup_form", {"kind": "add", "integration": "virtual_hub"})], ["Fill in the form."])
+def test_cancelling_a_form_changes_nothing(home, chat):
+    chat.say("Add a Virtual Hub")
+    step = chat.start_setup()
+    chat.cancel_setup(step)
+    assert "expired" in chat.fill_in(step, host="x", password="y")["error"]
+    assert home.hubs() == []

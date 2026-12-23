@@ -17,7 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from .access import AccessMiddleware
 from .auth import AuthMiddleware, Refused, current_user, invalid_response, refused_response
 from .auth import router as auth_router
-from . import admin_only, logs, scenes, speech, tools, usage, users, versions
+from . import admin_only, logs, scenes, setup_forms, speech, tools, usage, users, versions
 from .bridge_client import (
     close_client,
     get_entities,
@@ -40,6 +40,8 @@ from .models import (
     LoadForEditRequest,
     ResetDayRequest,
     RestoreVersionRequest,
+    SetupStepRequest,
+    StartSetupRequest,
     ValidateRequest,
 )
 from .session import clear as clear_session
@@ -236,6 +238,38 @@ async def chat(req: ChatRequest, user: dict = Depends(current_user)):
         yield "data: {\"done\": true}\n\n"
 
     return StreamingResponse(event_stream(), media_type="text/event-stream")
+
+
+@app.post("/api/setup")
+async def start_setup(req: StartSetupRequest):
+    """Open a Home Assistant form from the card in the chat. Its answers never reach Claude."""
+    return await _setup(setup_forms.start(req.kind, req.integration, req.id))
+
+
+@app.post("/api/setup/{kind}/{flow_id}")
+async def answer_setup(kind: str, flow_id: str, req: SetupStepRequest):
+    return await _setup(setup_forms.answer(kind, flow_id, req.integration, req.values))
+
+
+@app.get("/api/setup/{kind}/{flow_id}")
+async def check_setup(kind: str, flow_id: str, integration: str):
+    """Look again at a step that waits for something, such as a button on a hub."""
+    return await _setup(setup_forms.look(kind, flow_id, integration))
+
+
+@app.delete("/api/setup/{kind}/{flow_id}")
+async def cancel_setup(kind: str, flow_id: str):
+    return await _setup(setup_forms.cancel(kind, flow_id))
+
+
+async def _setup(step):
+    try:
+        return JSONResponse(await step)
+    except setup_forms.SetupError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    except httpx.HTTPError as e:
+        log.warning("setup: %s", type(e).__name__)
+        return JSONResponse({"error": "Home Assistant didn't answer. Try again."}, status_code=502)
 
 
 @app.get("/api/session/{session_id}")

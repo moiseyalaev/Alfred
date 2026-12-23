@@ -24,6 +24,7 @@ const BY_TOOL = {
   propose_solutions: 'Weighing the options',
   check_connections: 'Checking every connection',
   repair_connection: 'Fetching the toolbox',
+  open_setup_form: 'Preparing the form',
   read_logs: 'Poring over the logs',
   choose_solution: 'Preparing that solution',
 }

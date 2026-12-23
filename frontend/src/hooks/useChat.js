@@ -16,7 +16,7 @@ function startingSession(key) {
 function finished(messages) {
   return messages
     .map(m => m.isStreaming ? { ...m, isStreaming: false } : m)
-    .filter(m => m.role === 'user' || m.content || m.actions || m.solutions || m.tests)
+    .filter(m => m.role === 'user' || m.content || m.actions || m.solutions || m.tests || m.setup)
 }
 
 export default function useChat(userId) {
@@ -178,6 +178,10 @@ export default function useChat(userId) {
                 updated[updated.length - 1] = { ...updated[updated.length - 1], solutions: data.solutions }
                 return updated
               })
+            }
+
+            if (data.setup) {
+              setMessages(prev => [...prev.slice(0, -1), { ...prev[prev.length - 1], setup: data.setup }])
             }
 
             if (data.tests) {

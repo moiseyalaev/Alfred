@@ -2,13 +2,14 @@ import { User, Check, TriangleAlert } from 'lucide-react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import AlfredFace from './AlfredFace'
+import SetupCard from './SetupCard'
 import SolutionCards from './SolutionCards'
 import TestResults from './TestResults'
 import WorkingLine from './WorkingLine'
 import styles from './ChatMessage.module.css'
 
 export default function ChatMessage({
-  role, content, isStreaming, working, actions, solutions, tests, onChooseSolution, disabled,
+  role, content, isStreaming, working, actions, solutions, tests, setup, onChooseSolution, disabled,
 }) {
   const isUser = role === 'user'
   // Busy with something other than writing its answer
@@ -39,6 +40,7 @@ export default function ChatMessage({
             )}
             {tests?.map((t, i) => <TestResults key={i} {...t} />)}
             <ReactMarkdown remarkPlugins={[remarkGfm]}>{content}</ReactMarkdown>
+            {setup && !isStreaming && <SetupCard {...setup} />}
             {isWorking && <WorkingLine key={working} working={working} />}
             {isStreaming && !isWorking && <span className={styles.cursor} />}
           </div>

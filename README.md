@@ -50,6 +50,7 @@ A request goes like this:
    | `check_connections` | List integrations that aren't running, devices that are offline, new devices that were discovered, and open repairs |
    | `read_logs` | Read Home Assistant's warnings and errors, the log of an app (add-on), the Supervisor or the host, or this app's own log, with secrets removed |
    | `repair_connection` | Reconnect or turn on an integration, restart an app or restart Home Assistant, each after you confirm |
+   | `open_setup_form` | Show the form that connects something new, signs in again or fixes a repair. You fill it in, not the agent |
    | `propose_solutions` / `choose_solution` | Show the best 2-3 fixes as cards, and open the picked one as a draft |
    | `propose_automation` / `propose_script` / `propose_scene` | Show a named YAML draft in the side panel, new or as an edit of an existing entry |
    | `create_automation` / `create_script` / `create_scene` | Write the confirmed draft to Home Assistant |
@@ -77,7 +78,13 @@ Home Assistant keeps the last 5 runs of each automation by default, so report a 
 
 Say what stopped working, for example "the greenhouse sensor is offline". The agent checks whether it is one device, everything behind one hub, or an integration that needs a new sign-in, and looks for the reason in the logs of Home Assistant and its apps (add-ons). Logs of apps, the Supervisor and the host need Home Assistant OS.
 
-If a restart can help, it offers one: reconnecting the integration, restarting its app, or restarting Home Assistant. Each waits for Confirm or a plain "yes", and afterwards the agent says whether it worked. What it can't do is change settings, delete an integration or type in a password.
+If a restart can help, it offers one: reconnecting the integration, restarting its app, or restarting Home Assistant. Each waits for Confirm or a plain "yes", and afterwards the agent says whether it worked. It never deletes an integration.
+
+## Connecting something new
+
+Say what you want to connect, for example "add my Hue bridge" or "set up what Home Assistant found". The agent opens Home Assistant's own form as a card in the chat. The same card signs in again when a password changed, changes a device's address where the integration supports that, and fixes repairs. What you fill in goes straight to Home Assistant: Claude never sees it, and it is not saved in the chat or written to a log.
+
+A sign-in on another website, or a form with a map or similar, has to be finished in Home Assistant. The card links to it. New Zigbee devices can join for two minutes after you confirm, with Home Assistant's own Zigbee integration (ZHA). Matter devices are added with the Home Assistant app on a phone.
 
 Logs can hold passwords, keys, email addresses and locations. `backend/redact.py` takes out what it recognizes before anything is sent to Claude. It can't recognize everything, for example a password in the middle of an ordinary sentence. Only admins can ask for logs.
 
