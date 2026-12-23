@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.5.0
+
+- Alfred opens on your home, drawn as a house. Rooms light up with their lamps, and a tap on one gives you its devices. Locks and garage doors still ask you to confirm. The chat is its own tab.
+- "What just happened" lists the changes of the last 24 hours and what caused each one.
+- The new Workshop shows every automation as When, Only if and Then in plain words, with its last runs. One that can't work is marked where it is broken, and "Find a fix" asks Alfred.
+- The Workshop also lists your connections, with buttons to reconnect, sign in again or set up what Home Assistant found.
+- Someone who isn't an admin can no longer find out whether a hidden device exists.
+
 ## 1.4.0
 
 - Alfred finds out why a device or integration is offline. He checks its state and reads the logs of Home Assistant, its apps, the Supervisor and the host. Secrets he recognizes are removed first.
