@@ -69,8 +69,7 @@ jobs:
           enable-cache: true
           cache-dependency-glob: simulator/requirements.txt
       - run: |
-          uv venv --python 3.14 .venv-sim
-          uv pip install -q --python .venv-sim/bin/python -r simulator/requirements.txt
+          python extras.py simulator
           pip install -q -r backend/requirements.txt
       - run: python -m pytest backend/tests/test_simulator.py -q
 
@@ -83,11 +82,17 @@ jobs:
       - uses: ./.github/actions/sandbox-setup
       - run: python -m pytest evals -q --tb=short
 
-  home-assistant-image:
-    name: Image for Home Assistant
+  images:
+    name: Image for Home Assistant # a rule for main requires this name; it also checks the Compose version
     runs-on: ubuntu-24.04-arm # what Home Assistant Yellow, Green and Raspberry Pi use
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
-      - run: docker build -q -f homeassistant-app/Dockerfile -t app .
+      - run: docker build -q --target home-assistant -t app .
       - run: homeassistant-app/test_image.sh app
+      - name: Start it with Docker Compose
+        run: |
+          cp .env.example .env
+          SIMULATOR=false docker compose up --build --detach
+          curl --fail --silent --show-error --retry 20 --retry-delay 1 --retry-all-errors http://localhost:8000/health \
+            || { docker compose logs; exit 1; }

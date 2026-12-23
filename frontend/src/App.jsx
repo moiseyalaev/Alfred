@@ -2,7 +2,7 @@ import { useRef, useEffect, useCallback, useState } from 'react'
 import useChat from './hooks/useChat'
 import useVoice from './hooks/useVoice'
 import useMediaQuery, { PHONE_QUERY } from './hooks/useMediaQuery'
-import useRegistryStatus from './hooks/useRegistryStatus'
+import useStatus from './hooks/useStatus'
 import Header from './components/Header'
 import EmptyState from './components/EmptyState'
 import ChatMessage from './components/ChatMessage'
@@ -30,7 +30,7 @@ export default function App({ user, onUserChange, onSignOut }) {
   const scrollRef = useRef(null)
   const prevMessageCount = useRef(0)
 
-  const registryAvailable = useRegistryStatus()
+  const { version, registryAvailable } = useStatus()
 
   // Split-pane state
   const [splitDir, setSplitDir] = useState('horizontal')
@@ -202,7 +202,9 @@ export default function App({ user, onUserChange, onSignOut }) {
       {showHistory && <HistoryPanel onClose={closeHistory} />}
       {showSpending && <SpendingPanel onClose={closeSpending} />}
       {showProfile && (
-        <ProfilePanel user={user} onUserChange={onUserChange} onSignOut={onSignOut} onClose={closeProfile} />
+        <ProfilePanel
+          user={user} version={version} onUserChange={onUserChange} onSignOut={onSignOut} onClose={closeProfile}
+        />
       )}
 
       {!registryAvailable && <StatusBanner />}

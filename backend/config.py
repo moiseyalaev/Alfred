@@ -4,7 +4,7 @@ from pydantic_settings import BaseSettings
 
 
 class Settings(BaseSettings):
-    anthropic_api_key: str
+    anthropic_api_key: str = ""  # without it the chat says where to enter it
     chat_model: str = "claude-haiku-5-5"  # answers every message first
     expert_model: str = "claude-opus-5-6"  # builds and debugs, only when chat hands off
     ha_token: str = ""  # only to derive the bridge's key
@@ -15,9 +15,9 @@ class Settings(BaseSettings):
     version_db_path: str = "data/versions.db"
     version_sync_seconds: float = 300  # how often to look for outside edits; 0 turns it off
     simulator_python: str = ".venv-sim/bin/python"  # relative to the repository root
-    simulator_uid: Optional[int] = None  # run it as this user; the backend must be root then
     speech_python: str = ".venv-speech/bin/python"
     speech_model: str = "speech/model"
+    helper_uid: Optional[int] = None  # run the simulator and speech as this user; the backend must be root then
 
     model_config = {"env_file": ".env", "extra": "ignore"}
 
