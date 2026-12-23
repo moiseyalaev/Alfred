@@ -78,6 +78,8 @@ Say what stopped working, for example "the greenhouse sensor is offline". The ag
 
 Logs can hold passwords, keys, email addresses and locations. `backend/redact.py` takes out what it recognizes before anything is sent to Claude. It can't recognize everything, for example a password in the middle of an ordinary sentence. Only admins can ask for logs.
 
+A device can also write a sentence into a log that is meant to make the agent do something. So once the agent has read a log or the list of connections, every device change waits for your Confirm for the rest of that reply, even a lamp. Later replies no longer get the text of the log.
+
 ## Features
 
 - Control devices by typing or speaking, with the resulting state read back from Home Assistant

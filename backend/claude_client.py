@@ -84,12 +84,21 @@ def _as_blocks(content: str | list[dict]) -> list[dict]:
     return [{"type": "text", "text": content}] if isinstance(content, str) else content
 
 
+def _without_outside_text(content: str | list[dict], calls: set[str]) -> str | list[dict]:
+    """The content without the results of these tool calls."""
+    if isinstance(content, str):
+        return content
+    return [{**b, "content": tool_module.OUTSIDE_TEXT_GONE} if b.get("tool_use_id") in calls else b for b in content]
+
+
 def _build_messages(history: list[dict], turn_context: str) -> list[dict]:
     """The saved chat plus the live context, which goes in the newest user message only.
 
     The cache marker sits just before that message: up to there the next request is the same.
     """
-    messages = [{"role": m["role"], "content": m["content"]} for m in history]
+    outside = {b["id"] for m in history if m["role"] == "assistant" for b in _as_blocks(m["content"])
+               if b["type"] == "tool_use" and b["name"] in tool_module.OUTSIDE_TEXT_TOOLS}
+    messages = [{"role": m["role"], "content": _without_outside_text(m["content"], outside)} for m in history]
     newest = messages[-1]
     messages[-1] = {
         "role": "user",
@@ -124,6 +133,7 @@ async def stream_chat(
     messages = _build_messages(session["history"], turn_context)
     is_admin = role is not MEMBER
     said_something = False
+    read_outside_text = False
     # Confirm covers the draft the user was looking at, not one the model makes during this reply
     approved = session.get("pending_automation") if confirmed else None
 
@@ -194,7 +204,9 @@ async def stream_chat(
                     block, session,
                     confirmed=approved is not None and session.get("pending_automation") is approved,
                     is_admin=is_admin,
+                    read_outside_text=read_outside_text,
                 )
+                read_outside_text = read_outside_text or block.name in tool_module.OUTSIDE_TEXT_TOOLS
             save()
 
             # Notify frontend when an automation or script is proposed
