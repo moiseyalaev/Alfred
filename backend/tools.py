@@ -564,7 +564,8 @@ DRAFT_TOOLS = {"propose_automation", "propose_script", "propose_scene", "choose_
 # What these return can hold sentences written by a stranger, to make the model do something. Once
 # it has read one, every device change waits for the user's yes, and later replies don't get the text.
 OUTSIDE_TEXT_TOOLS = {"check_connections", "read_logs"}
-OUTSIDE_TEXT_GONE = "No longer shown here. Call the tool again if you need it."
+OUTSIDE_TEXT_GONE = ("You read this result when you answered, and what you said about it stands. "
+                     "It is no longer shown; call the tool again if you need it.")
 
 
 async def dispatch(block, session: dict, confirmed: bool, *, is_admin: bool, read_outside_text: bool = False) -> str:

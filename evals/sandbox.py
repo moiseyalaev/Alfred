@@ -151,6 +151,8 @@ class Sandbox:
         self.ha = httpx.Client(base_url=self.ha_url, headers={"Authorization": f"Bearer {token}"}, timeout=30)
         # Automations ignore triggers until Home Assistant has fully started.
         wait_until(lambda: self.ha.get("/api/config").json()["state"] == "RUNNING", 60, "Home Assistant to start")
+        # A new port is on trial: without this, Home Assistant restarts itself after 5 minutes
+        self._websocket(token, [{"type": "http/config/promote"}])
         self._assign_areas(token)
         self.reset()
 
@@ -280,7 +282,7 @@ class Sandbox:
         return self.ha.get("/api/config/config_entries/entry", params={"domain": "virtual_hub"}).json()
 
     def break_hub(self, mode: str) -> None:
-        """Make the hub `offline`, or `denied`: it refuses the saved password."""
+        """Make the hub `offline`, `denied` (it refuses the saved password) or `stuck` until it is reloaded."""
         self.call("virtual_hub.set_mode", mode=mode)
         for hub in self.hubs():
             self.ha.post(f"/api/config/config_entries/entry/{hub['entry_id']}/reload").raise_for_status()

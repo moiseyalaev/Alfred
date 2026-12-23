@@ -34,7 +34,11 @@ TOOL = {
                     "needs_sign_in is true. reconfigure: can_be_reconfigured is true. repair: a repair with an issue_id"
                 ),
             },
-            "integration": {"type": "string", "description": "Its domain, e.g. hue, mqtt or shelly"},
+            "integration": {
+                "type": "string",
+                "description": "Its domain, e.g. hue, mqtt or shelly. If you don't know it, try the name with "
+                               "underscores: if that is wrong, you get similar names back",
+            },
             "id": {
                 "type": "string",
                 "description": "From check_connections: the flow_id for discovered, the entry_id for sign_in and "
