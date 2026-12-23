@@ -152,7 +152,7 @@ TOOL = {
 }
 
 
-async def control(inp: dict, session: dict, *, is_admin: bool) -> str:
+async def control(inp: dict, session: dict, *, is_admin: bool, always_confirm: bool = False) -> str:
     """Handle a control_device tool call: run it, or hold it for the user's confirmation.
 
     What an admin has to confirm, turning automations on or off, and whatever `admin_only`
@@ -202,7 +202,7 @@ async def control(inp: dict, session: dict, *, is_admin: bool) -> str:
     }
     if not is_admin and await _is_refused(domain, ids, data):
         return f"Nothing was changed: {_ADMINS_ONLY}"
-    if await _needs_confirmation(domain, service, entities, data):
+    if always_confirm or await _needs_confirmation(domain, service, entities, data):
         if not is_admin:
             return f"Nothing was changed: {_ADMINS_ONLY}"
         return _hold(call, session)

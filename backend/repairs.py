@@ -86,9 +86,10 @@ async def run(call: dict) -> tuple[bool, str]:
         return False, f"{what}: failed. {redact(e.response.text.strip())}"
     except httpx.HTTPError as e:
         return False, f"{what}: could not reach the Home Assistant bridge ({e})."
-    state, reason = result["state"], redact(result.get("reason") or "")
+    state = result["state"]
     if state == "restarting":
         return True, "Home Assistant is restarting. Give it a minute or two, then ask me to check the connections again."
     if state in ("loaded", "started"):
         return True, f"{what}: done, it is running again."
-    return False, f"{what}: that didn't fix it. It {'says' if reason else 'is'}: {reason or connections.STATES.get(state, state)}."
+    # Not Home Assistant's reason: a device can write it, and this reply stays in the chat the model gets
+    return False, f"{what}: that didn't fix it ({connections.STATES.get(state, state)}). Ask me why, and I'll look at the log."

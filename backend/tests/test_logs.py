@@ -25,6 +25,23 @@ from backend.redact import redact
     ("using sk-ant-api03-AbCdEf0123456789AbCdEf0123456789", "AbCdEf0123456789"),
     ("Login attempt from 203.0.113.7 or 8.8.8.8", "8.8.8.8"),
     ("https://abcdef123.ui.nabu.casa/x", "abcdef123"),
+    ("network_key: [1, 3, 5, 7,\n 9, 11]", "11"),
+    (r"""payload '{\"password\": \"hunter2\"}'""", "hunter2"),
+    ("password=b'hunter2'", "hunter2"),
+    ("password: correct horse battery", "battery"),
+    ("password: >-\n  hunter2", "hunter2"),
+    ("the password is hunter2", "hunter2"),
+    ("--password hunter2", "hunter2"),
+    ("Cookie: a=b; sid=hunter2", "hunter2"),
+    ("<Password>hunter2</Password>", "hunter2"),
+    ("API key: hunter2", "hunter2"),
+    ("https://x.io/cb?code=hunter2&a=1", "hunter2"),
+    ("https://hooks.slack.com/services/T0/B0/hunter2", "hunter2"),
+    ("rtsp://admin:a/hunter2@192.168.1.9/live", "hunter2"),
+    ("Setup code: 482-13-977", "482"),
+    ("MT:Y.K9042C00KA0648G00", "K9042"),
+    ("{'lat': 52.37, 'lng': 4.89}", "4.89"),
+    ("from 2001:4860:4860::8888", "4860"),
     ("-----BEGIN PRIVATE KEY-----\nMIIE\n-----END PRIVATE KEY-----", "MIIE"),
 ])
 def test_removes_secrets_and_private_details(text, gone):
@@ -36,6 +53,11 @@ def test_removes_secrets_and_private_details(text, gone):
     "homeassistant.components.zha.core.gateway: Failed to connect to /dev/ttyUSB0",
     "Error fetching sensor.living_room_temperature_battery_level_percentage data",
     "Setup of config entry 01JD8Q0V4C4T9R2N1X5K7M3B6H failed",
+    "sensor.token_ring_status unavailable",
+    "zha 00:12:4b:00:1c:a1:b8:46 not responding",
+    "Request failed, status code: 401, error code: ERR_CONNECTION_REFUSED",
+    "KeyError: key 'friendly_name' not found",
+    "The password is incorrect",
     "Detected blocking call at /usr/src/homeassistant/homeassistant/components/hue/bridge.py, line 214",
 ])
 def test_keeps_what_helps_to_find_the_cause(text):
@@ -75,4 +97,4 @@ def test_keeps_its_own_latest_lines():
 def test_a_line_made_to_be_slow_is_not(text):
     started = time.monotonic()
     redact(text * (2000 // len(text)))
-    assert time.monotonic() - started < 0.2
+    assert time.monotonic() - started < 0.1
