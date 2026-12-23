@@ -22,6 +22,9 @@ from .history import summarize
 
 log = logging.getLogger(__name__)
 
+# Logs of Home Assistant OS, by the name the model uses
+_SUPERVISOR_LOGS = {"home_assistant_full": "core", "supervisor": "supervisor", "host": "host"}
+
 TOOLS = [
     devices.TOOL,
     {
@@ -467,8 +470,8 @@ TOOLS = [
         "description": (
             "Start here when a device, integration or hub is offline, unavailable or won't connect. "
             "Without a query it lists every integration that isn't running, needs a new sign-in or "
-            "has offline devices, plus devices Home Assistant discovered but that aren't set up, and "
-            "its open repairs. With a query it shows the matching integrations, healthy or not. "
+            "has offline devices, plus devices Home Assistant discovered but that aren't set up, its "
+            "open repairs, and the installed apps (add-ons) with their state. With a query it shows the matching integrations, healthy or not. "
             "Read-only."
         ),
         "input_schema": {
@@ -492,12 +495,16 @@ TOOLS = [
             "properties": {
                 "source": {
                     "type": "string",
-                    "enum": ["home_assistant", "alfred"],
+                    "enum": ["home_assistant", "app", *_SUPERVISOR_LOGS, "alfred"],
                     "description": (
                         "home_assistant: its warnings and errors since it last started, from every "
-                        "integration. alfred: this app's own log."
+                        "integration; start here. app: an app (add-on) such as Zigbee2MQTT or Mosquitto, "
+                        "named by `app`. home_assistant_full: everything Home Assistant logged lately. "
+                        "supervisor: installing, updating and starting apps. host: the operating system, "
+                        "such as USB sticks, disks and network. alfred: this app's own log."
                     ),
                 },
+                "app": {"type": "string", "description": "For source app: its slug from check_connections"},
                 "query": {
                     "type": "string",
                     "description": "Words that must all be in the message or logger name, e.g. 'zha' or 'timeout'",
@@ -661,10 +668,15 @@ async def dispatch(block, session: dict, confirmed: bool, *, is_admin: bool) -> 
             raw, (entities, _) = await asyncio.gather(bridge.get_connections(), bridge.get_entities())
         except httpx.HTTPError as e:
             return f"Error reading the integrations: {_reason(e)}"
-        return json.dumps(connections.summarize(raw, entities, inp.get("query") or ""))
+        try:
+            apps = await bridge.get_apps()
+        except httpx.HTTPError as e:
+            log.warning("check_connections: could not list the apps: %s", _reason(e))
+            apps = None
+        return json.dumps(connections.summarize(raw, entities, inp.get("query") or "", apps))
 
     if name == "read_logs":
-        return await _read_logs(inp["source"], inp.get("query") or "")
+        return await _read_logs(inp["source"], inp.get("app") or "", inp.get("query") or "")
 
     if name == "test_automation":
         return await _test_automation(inp, session)
@@ -692,15 +704,21 @@ def _reason(e: Exception) -> str:
     return (e.response.text.strip() if isinstance(e, httpx.HTTPStatusError) else "") or str(e) or type(e).__name__
 
 
-async def _read_logs(source: str, query: str) -> str:
-    if source == "alfred":
-        return json.dumps(logs.summarize_lines(logs.own_lines(), query))
-    if source != "home_assistant":
-        return f"There is no log called {source}."
+async def _read_logs(source: str, app: str, query: str) -> str:
     try:
-        return json.dumps(logs.summarize_errors(await bridge.get_errors(), query))
+        if source == "home_assistant":
+            return json.dumps(logs.summarize_errors(await bridge.get_errors(), query))
+        if source == "alfred":
+            lines = logs.own_lines()
+        elif source == "app":
+            lines = (await bridge.get_log(f"app:{app}")).splitlines()
+        elif source in _SUPERVISOR_LOGS:
+            lines = (await bridge.get_log(_SUPERVISOR_LOGS[source])).splitlines()
+        else:
+            return f"There is no log called {source}."
     except httpx.HTTPError as e:
         return f"Error reading the log: {_reason(e)}"
+    return json.dumps(logs.summarize_lines(lines, query))
 
 
 async def _create(kind: str, inp: dict, session: dict, confirmed: bool) -> str:

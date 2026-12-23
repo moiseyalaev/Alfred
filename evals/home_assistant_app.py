@@ -22,7 +22,7 @@ import uvicorn
 import websockets
 from starlette.applications import Starlette
 from starlette.requests import Request
-from starlette.responses import HTMLResponse, PlainTextResponse, StreamingResponse
+from starlette.responses import HTMLResponse, JSONResponse, PlainTextResponse, StreamingResponse
 from starlette.routing import Route, WebSocketRoute
 from starlette.websockets import WebSocket
 
@@ -140,6 +140,20 @@ class HomeAssistantApp:
                 answer.content, answer.status_code, media_type=answer.headers.get("content-type")
             )
 
+        async def supervisor(request: Request):
+            """What an app with the manager role may read. Anything else is an error here on purpose."""
+            if request.headers.get("authorization") != f"Bearer {APP_TOKEN}":
+                return PlainTextResponse("403: Forbidden", status_code=403)
+            if request.url.path == "/addons":
+                return JSONResponse({"result": "ok", "data": {"addons": [{
+                    "slug": "core_mosquitto", "name": "Mosquitto broker", "state": "error",
+                    "version": "6.5.0", "update_available": False, "options": {"password": "in-the-options"},
+                }]}})
+            if request.url.path == "/addons/core_mosquitto/logs":
+                return PlainTextResponse(
+                    "\x1b[32mstarting\x1b[0m\nError: Address already in use\nuser=hub password=in-the-log\n")
+            return PlainTextResponse("404: Not Found", status_code=404)
+
         async def core_websocket(ours: WebSocket):
             await ours.accept()
             await ours.send_json({"type": "auth_required"})
@@ -170,6 +184,7 @@ class HomeAssistantApp:
             Route("/", page),
             Route(INGRESS_PATH + "/{path:path}", ingress, methods=methods),
             WebSocketRoute("/core/api/websocket", core_websocket),
+            Route("/addons{path:path}", supervisor),
             Route("/core/api/{path:path}", core, methods=["GET", "POST", "DELETE"]),
         ])
 

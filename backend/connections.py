@@ -73,7 +73,7 @@ def _offline_devices(raw: dict, states: dict[str, dict], areas: dict[str, str]) 
     return found
 
 
-def summarize(raw: dict, entities: list[dict], query: str = "") -> dict:
+def summarize(raw: dict, entities: list[dict], query: str = "", apps: Optional[list[dict]] = None) -> dict:
     """What is broken, or with a query everything about the integrations that match it."""
     states = {e["entity_id"]: e for e in entities}
     offline = _offline_devices(raw, states, {e["entity_id"]: e.get("area_name") for e in entities})
@@ -136,6 +136,7 @@ def summarize(raw: dict, entities: list[dict], query: str = "") -> dict:
     if words:
         discovered = [d for d in discovered if matches(*d.values())]
         repairs = [r for r in repairs if matches(*r.values())]
+        apps = apps and [a for a in apps if matches(a["slug"], a["name"])]
     return {
         "note": NOTE,
         "integrations_set_up": len(entries),
@@ -143,4 +144,6 @@ def summarize(raw: dict, entities: list[dict], query: str = "") -> dict:
         "more_not_shown": max(0, len(chosen) - MAX_INTEGRATIONS),
         "discovered_but_not_set_up": discovered[:MAX_DEVICES],
         "repairs": repairs[:MAX_REPAIRS],
+        # Everything installed next to Home Assistant, since a hub's server is often one of them
+        **({} if apps is None else {"apps": [_filled(**{**a, "name": _text(a["name"])}) for a in apps]}),
     }

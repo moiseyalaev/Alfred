@@ -94,3 +94,17 @@ def test_secrets_stay_out_of_the_log(app):
     log = (app.data / "app.log").read_text()
     assert "Uvicorn running" in log
     assert "secret-key" not in log and APP_TOKEN not in log
+
+
+def test_reads_the_log_of_an_app(app, home, claude):
+    seen = []
+    def note(request):
+        seen.append(json.dumps(request["messages"][-1]))
+        return ["Mosquitto can't start: its port is taken."]
+    claude.script = [
+        [("check_connections", {}), ("read_logs", {"source": "app", "app": "core_mosquitto"})], note]
+    claude.errors = []
+    say(app, "Why is nothing on MQTT working?")
+    assert not claude.errors
+    assert "Mosquitto broker" in seen[0] and "Address already in use" in seen[0]
+    assert "in-the-options" not in seen[0] and "in-the-log" not in seen[0]

@@ -16,8 +16,14 @@ panel_admin: true # only Home Assistant administrators
 panel_icon: mdi:robot-happy-outline
 panel_title: Alfred
 
-# A token for Home Assistant itself. No access to the Supervisor, the host or Home Assistant's files.
+# A token for Home Assistant itself. No access to Home Assistant's files.
 homeassistant_api: true
+
+# To read the logs of apps, the Supervisor and the host. No smaller role includes them, but this one can
+# do far more, such as install apps. ha-bridge/ha/supervisor.go is the only code that uses it, and it can
+# only read logs and list apps. Ask the owner before it does anything else.
+hassio_api: true
+hassio_role: manager
 
 # Only the app's own folder, to bring in databases from another computer; see DOCS.md
 map:

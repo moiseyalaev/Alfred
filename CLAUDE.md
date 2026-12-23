@@ -99,7 +99,7 @@ Home Assistant (:8123)
 
 **One request per command:** `control_device` takes a `reply`, what to tell the user if it works. `devices.finished_reply` ends the turn with it only when every call of that turn is confirmed by the states read back; in any other case the model gets the results and answers itself. The chat model's system prompt is cached for an hour, the expert's for 5 minutes. The backend logs `timing:` and `usage:` lines for every request.
 
-**Logs and names from outside:** logs, integration titles and repair texts can hold secrets and text written by strangers. Whatever a tool returns from them goes through `redact()` and carries `logs.NOTE`. Test a new kind of secret in `test_logs.py`.
+**Logs and names from outside:** logs, integration titles and repair texts can hold secrets and text written by strangers. Whatever a tool returns from them goes through `redact()` and carries `logs.NOTE`. Test a new kind of secret in `test_logs.py`. App, Supervisor and host logs come from the Supervisor: directly with the `manager` role on Home Assistant OS (`SUPERVISOR_URL`), through Home Assistant elsewhere. `ha-bridge/ha/supervisor.go` is the only code that may use that role, and only for reading logs and the list of apps.
 
 **Confirm/deploy:** Browser sends `confirmed: true` → backend enforces gate in `tools.py` → `create_automation` tool calls `versions.deploy`, which saves the current HA version, then calls `bridge_client.write_automation` → Go bridge parses YAML, POSTs config to HA, triggers reload.
 
@@ -141,7 +141,7 @@ Home Assistant (:8123)
 | `diagnose` | something misbehaves | config, states and `GET /traces`, summarized by `backend/diagnose.py` |
 | `get_activity` | what changed a device | bridge `GET /logbook` → each change with its cause |
 | `check_connections` | something is offline or won't connect | bridge `GET /connections` → summarized by `backend/connections.py` |
-| `read_logs` | why an integration fails | Home Assistant's errors (bridge `GET /errors`) or the app's own log, through `backend/logs.py` |
+| `read_logs` | why an integration fails | Home Assistant's errors (bridge `GET /errors`), app, Supervisor and host logs (`GET /logs`) or the app's own log, through `backend/logs.py` |
 | `propose_solutions` | cause found | stores 2-3 options in session, SSE push `solutions` (cards in chat) |
 | `choose_solution` | user picks one in words | stages it as the pending draft; the card button uses `POST /api/solutions/choose` |
 | `get_history` | judging how a sensor behaves | bridge `GET /history` → summarized by `backend/history.py` |
@@ -175,6 +175,7 @@ Sessions are dicts in `backend/session.py`, cached in memory and written through
 | `EXPERT_MODEL` | backend | Model that builds and debugs, default `claude-opus-5-6` |
 | `HA_URL` | Go bridge | e.g. `http://homeassistant.local:8123` |
 | `HA_TOKEN` | Go bridge, backend | Long-lived HA access token; the backend only derives the bridge's key from it |
+| `SUPERVISOR_URL` | Go bridge | Where to read logs of apps; set by `homeassistant-app/start.py`, empty elsewhere |
 | `BRIDGE_HOST` | Go bridge | Listen address, default `127.0.0.1` |
 | `BRIDGE_URL` | backend | Go bridge address, default `http://localhost:8080`; `docker-compose.yml` overrides it with `http://ha-bridge:8080` |
 | `APP_HOST` | justfile, Compose | Listen address, default `127.0.0.1` |

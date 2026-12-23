@@ -61,6 +61,7 @@ def environment(options: dict, token: str, simulator: Path) -> dict[str, str]:
         "EXPERT_MODEL": options["expert_model"],
         "HA_URL": f"{SUPERVISOR_URL}/core",
         "HA_TOKEN": token,
+        "SUPERVISOR_URL": SUPERVISOR_URL,  # the bridge reads logs there, with the same token
         "TRUSTED_PEER": SUPERVISOR,
         "BRIDGE_HOST": "127.0.0.1",  # it skips every confirm step, so nothing outside may reach it
         "BRIDGE_PORT": BRIDGE_PORT,
