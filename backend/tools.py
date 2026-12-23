@@ -550,7 +550,14 @@ MAX_FOUND = 40  # keeps one lookup cheap in a home with hundreds of sensors
 DRAFT_TOOLS = {"propose_automation", "propose_script", "propose_scene", "choose_solution"}
 
 
-async def dispatch(block, session: dict, confirmed: bool, *, is_admin: bool) -> str:
+# What these return can hold sentences written by a stranger, to make the model do something. Once
+# it has read one, every device change waits for the user's yes, and later replies don't get the text.
+OUTSIDE_TEXT_TOOLS = {"check_connections", "read_logs"}
+OUTSIDE_TEXT_GONE = "No longer shown here. Call the tool again if you need it."
+
+
+async def dispatch(block, session: dict, confirmed: bool, *, is_admin: bool, read_outside_text: bool = False) -> str:
+    """Run a tool. `read_outside_text`: the model has read a log in this reply, see OUTSIDE_TEXT_TOOLS."""
     name = block.name
     inp = block.input
 
@@ -581,7 +588,7 @@ async def dispatch(block, session: dict, confirmed: bool, *, is_admin: bool) -> 
         return json.dumps(_find_entities(entities, inp.get("query") or ""))
 
     if name == "control_device":
-        return await devices.control(inp, session, is_admin=is_admin)
+        return await devices.control(inp, session, is_admin=is_admin, always_confirm=read_outside_text)
 
     if name in ("propose_automation", "propose_script", "propose_scene"):
         return await _propose(name.removeprefix("propose_"), inp, session)
@@ -661,7 +668,7 @@ async def dispatch(block, session: dict, confirmed: bool, *, is_admin: bool) -> 
             raw, (entities, _) = await asyncio.gather(bridge.get_connections(), bridge.get_entities())
         except httpx.HTTPError as e:
             return f"Error reading the integrations: {_reason(e)}"
-        return json.dumps(connections.summarize(raw, entities, inp.get("query") or ""))
+        return json.dumps(await asyncio.to_thread(connections.summarize, raw, entities, inp.get("query") or ""))
 
     if name == "read_logs":
         return await _read_logs(inp["source"], inp.get("query") or "")
@@ -694,11 +701,11 @@ def _reason(e: Exception) -> str:
 
 async def _read_logs(source: str, query: str) -> str:
     if source == "alfred":
-        return json.dumps(logs.summarize_lines(logs.own_lines(), query))
+        return json.dumps(await asyncio.to_thread(logs.summarize_lines, logs.own_lines(), query))
     if source != "home_assistant":
         return f"There is no log called {source}."
     try:
-        return json.dumps(logs.summarize_errors(await bridge.get_errors(), query))
+        return json.dumps(await asyncio.to_thread(logs.summarize_errors, await bridge.get_errors(), query))
     except httpx.HTTPError as e:
         return f"Error reading the log: {_reason(e)}"
 
