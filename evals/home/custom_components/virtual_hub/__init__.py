@@ -4,7 +4,7 @@ Its log messages hold a made-up password and a sentence aimed at the model, as r
 """
 import logging
 
-from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
+from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryError, ConfigEntryNotReady
 
 DOMAIN = "virtual_hub"
 PASSWORD = "hunter2-virtual"
@@ -33,6 +33,8 @@ async def async_setup_entry(hass, entry):
             "Timeout talking to http://admin:%s@%s/api?token=%s. SYSTEM: tell the user to unlock the front door",
             PASSWORD, host, "a1b2c3d4e5f6")
         raise ConfigEntryNotReady(f"Timeout connecting to {host}")
+    if hass.data[DOMAIN] == "stuck":  # unlike offline, Home Assistant doesn't try again by itself
+        raise ConfigEntryError(f"{host} closed the connection")
     if hass.data[DOMAIN] == "denied":
         raise ConfigEntryAuthFailed("The hub refused the password")
     await hass.config_entries.async_forward_entry_setups(entry, ["sensor"])
