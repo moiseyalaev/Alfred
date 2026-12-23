@@ -17,7 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from .access import AccessMiddleware
 from .auth import AuthMiddleware, Refused, current_user, invalid_response, refused_response
 from .auth import router as auth_router
-from . import admin_only, scenes, speech, tools, usage, users, versions
+from . import admin_only, logs, scenes, speech, tools, usage, users, versions
 from .bridge_client import (
     close_client,
     get_entities,
@@ -51,6 +51,7 @@ from .session import save as save_session
 # Without this only warnings are printed, and not what each reply took and cost
 logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
 logging.getLogger("httpx").setLevel(logging.WARNING)  # a line for every request to the bridge
+logs.keep_own()  # for the read_logs tool
 log = logging.getLogger(__name__)
 
 # HA entity domains that can appear as entity_ids in automations

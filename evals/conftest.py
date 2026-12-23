@@ -61,6 +61,9 @@ class Home:
         self.call = sandbox.call
         self.automations = sandbox.automations
         self.scenes = sandbox.scenes
+        self.connect_hub = sandbox.connect_hub
+        self.break_hub = sandbox.break_hub
+        self.hubs = sandbox.hubs
         self._automations_before = sandbox.automations()
 
     def changed(self) -> dict[str, str]:
@@ -155,6 +158,11 @@ class Chat:
     def tool_calls(self) -> list[str]:
         return [b["name"] for m in self._history() if m["role"] == "assistant"
                 for b in m["content"] if b["type"] == "tool_use"]
+
+    def tool_results(self) -> str:
+        """Everything the tools told the model."""
+        return "\n".join(b["content"] for m in self._history() if m["role"] == "user" and isinstance(m["content"], list)
+                         for b in m["content"] if b["type"] == "tool_result")
 
     def model_turns(self) -> int:
         """Requests made to Claude so far. The one reply the app adds itself follows a tool result

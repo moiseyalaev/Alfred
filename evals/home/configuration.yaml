@@ -15,6 +15,9 @@ api:
 config:
 history:
 logbook:
+repairs:
+system_log:
+virtual_hub:
 recorder:
   commit_interval: 0
 sun:

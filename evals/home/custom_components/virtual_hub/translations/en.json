@@ -1,0 +1,18 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect the hub",
+        "description": "The password is on the bottom of the hub.",
+        "data": {"host": "Address", "password": "Password"}
+      },
+      "reauth_confirm": {
+        "title": "Sign in again",
+        "description": "The hub no longer accepts the saved password.",
+        "data": {"password": "Password"}
+      }
+    },
+    "error": {"invalid_auth": "Wrong password"},
+    "abort": {"already_configured": "Already set up", "reauth_successful": "Signed in again"}
+  }
+}

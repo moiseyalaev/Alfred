@@ -22,6 +22,8 @@ const BY_TOOL = {
   get_activity: 'Retracing what happened',
   get_history: 'Reading the history',
   propose_solutions: 'Weighing the options',
+  check_connections: 'Checking every connection',
+  read_logs: 'Poring over the logs',
   choose_solution: 'Preparing that solution',
 }
 

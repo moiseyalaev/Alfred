@@ -11,7 +11,9 @@ import yaml
 
 from . import admin_only
 from . import bridge_client as bridge
+from . import connections
 from . import devices
+from . import logs
 from . import scenes
 from . import simulator
 from . import versions
@@ -460,13 +462,57 @@ TOOLS = [
             "required": ["number"],
         },
     },
+    {
+        "name": "check_connections",
+        "description": (
+            "Start here when a device, integration or hub is offline, unavailable or won't connect. "
+            "Without a query it lists every integration that isn't running, needs a new sign-in or "
+            "has offline devices, plus devices Home Assistant discovered but that aren't set up, and "
+            "its open repairs. With a query it shows the matching integrations, healthy or not. "
+            "Read-only."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "query": {
+                    "type": "string",
+                    "description": "Words that must all match an integration or one of its devices, e.g. 'hue'",
+                },
+            },
+        },
+    },
+    {
+        "name": "read_logs",
+        "description": (
+            "Read recent log messages, newest problems first, with secrets removed. Use it to find "
+            "out why an integration fails or something reports an error. Read-only."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "source": {
+                    "type": "string",
+                    "enum": ["home_assistant", "alfred"],
+                    "description": (
+                        "home_assistant: its warnings and errors since it last started, from every "
+                        "integration. alfred: this app's own log."
+                    ),
+                },
+                "query": {
+                    "type": "string",
+                    "description": "Words that must all be in the message or logger name, e.g. 'zha' or 'timeout'",
+                },
+            },
+            "required": ["source"],
+        },
+    },
 ]
 
 HAND_OFF = {
     "name": "hand_off",
     "description": (
-        "Bring in the specialist to create, change or test an automation, script or scene, or to find "
-        "out why something went wrong. The specialist sees this conversation and finishes the "
+        "Bring in the specialist to create, change or test an automation, script or scene, to find "
+        "out why something went wrong, or for a device or integration that isn't connected. The specialist sees this conversation and finishes the "
         "reply, so call this last and on its own."
     ),
     "input_schema": {
@@ -610,6 +656,16 @@ async def dispatch(block, session: dict, confirmed: bool, *, is_admin: bool) -> 
             entries = [{k: v for k, v in e.items() if not k.startswith("context_")} for e in entries]
         return json.dumps({"window_hours": hours, **summarize_activity(entries)})
 
+    if name == "check_connections":
+        try:
+            raw, (entities, _) = await asyncio.gather(bridge.get_connections(), bridge.get_entities())
+        except httpx.HTTPError as e:
+            return f"Error reading the integrations: {_reason(e)}"
+        return json.dumps(connections.summarize(raw, entities, inp.get("query") or ""))
+
+    if name == "read_logs":
+        return await _read_logs(inp["source"], inp.get("query") or "")
+
     if name == "test_automation":
         return await _test_automation(inp, session)
 
@@ -630,6 +686,21 @@ async def dispatch(block, session: dict, confirmed: bool, *, is_admin: bool) -> 
         return await _create(name.removeprefix("create_"), inp, session, confirmed)
 
     return f"Unknown tool: {name}"
+
+
+def _reason(e: Exception) -> str:
+    return (e.response.text.strip() if isinstance(e, httpx.HTTPStatusError) else "") or str(e) or type(e).__name__
+
+
+async def _read_logs(source: str, query: str) -> str:
+    if source == "alfred":
+        return json.dumps(logs.summarize_lines(logs.own_lines(), query))
+    if source != "home_assistant":
+        return f"There is no log called {source}."
+    try:
+        return json.dumps(logs.summarize_errors(await bridge.get_errors(), query))
+    except httpx.HTTPError as e:
+        return f"Error reading the log: {_reason(e)}"
 
 
 async def _create(kind: str, inp: dict, session: dict, confirmed: bool) -> str:
