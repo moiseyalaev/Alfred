@@ -137,7 +137,7 @@ Press the clock button in the header to see the versions of each automation, scr
 
 - A running Home Assistant instance and a [long-lived access token](https://www.home-assistant.io/docs/authentication/#your-account-profile)
 - An Anthropic API key
-- Either Docker with Compose, or Go 1.22+, Python 3.12+, Node 20.19+ (or 22.12+) and [`just`](https://github.com/casey/just)
+- Either Docker with Compose, or Go 1.22+, Python 3.12+ (or [`uv`](https://docs.astral.sh/uv/), which downloads it), Node 20.19+ (or 22.12+) and [`just`](https://github.com/casey/just)
 
 ## Quick start
 
