@@ -83,7 +83,7 @@ jobs:
       - run: python -m pytest evals -q --tb=short
 
   images:
-    name: Images for Home Assistant and Docker
+    name: Image for Home Assistant # a rule for main requires this name; it also checks the Compose version
     runs-on: ubuntu-24.04-arm # what Home Assistant Yellow, Green and Raspberry Pi use
     timeout-minutes: 5
     steps:
