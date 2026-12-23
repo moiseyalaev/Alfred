@@ -6,7 +6,6 @@ import useRegistryStatus from './hooks/useRegistryStatus'
 import Header from './components/Header'
 import EmptyState from './components/EmptyState'
 import ChatMessage from './components/ChatMessage'
-import LoadingIndicator from './components/LoadingIndicator'
 import ActionConfirm from './components/ActionConfirm'
 import DeployBanner from './components/DeployBanner'
 import StatusBanner from './components/StatusBanner'
@@ -21,6 +20,8 @@ import styles from './App.module.css'
 const DEFAULT_RATIO = 55   // percent for the chat pane
 const MIN_RATIO = 25
 const MAX_RATIO = 80
+
+const WAITING_REPLY = { role: 'assistant', content: '', isStreaming: true }
 
 /** The app itself, for someone who is signed in. */
 export default function App({ user, onUserChange, onSignOut }) {
@@ -138,6 +139,9 @@ export default function App({ user, onUserChange, onSignOut }) {
   const showPanel = !!chat.pendingAutomation
   const visibleMessages = chat.messages.filter(m => !m.hidden)
   const isEmpty = visibleMessages.length === 0
+  // Alfred's reply shows as soon as the message is sent. The real one takes over this row.
+  const isWaiting = chat.isLoading && !chat.isConfirming && !visibleMessages.at(-1)?.isStreaming
+  const rows = isWaiting ? [...visibleMessages, WAITING_REPLY] : visibleMessages
 
   const chatPane = (
     <div className={styles.chatPane}>
@@ -146,7 +150,7 @@ export default function App({ user, onUserChange, onSignOut }) {
           <EmptyState onSuggestion={chat.send} isAdmin={isAdmin} />
         ) : (
           <div className={styles.messages}>
-            {visibleMessages.map((msg, i) => (
+            {rows.map((msg, i) => (
               <ChatMessage
                 key={i}
                 {...msg}
@@ -158,7 +162,6 @@ export default function App({ user, onUserChange, onSignOut }) {
               <ActionConfirm actions={chat.pendingAction.actions} onAnswer={chat.answerAction} />
             )}
             {chat.isConfirming && <DeployBanner />}
-            {chat.isLoading && !chat.isConfirming && <LoadingIndicator />}
             {chat.error && <div className={styles.error}>{chat.error}</div>}
           </div>
         )}

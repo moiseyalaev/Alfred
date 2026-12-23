@@ -101,6 +101,11 @@ def _build_messages(history: list[dict], turn_context: str) -> list[dict]:
     return messages
 
 
+def _working_on(what: str) -> str:
+    """Tells the browser what to show while there is no text: a tool's name, or "thinking"."""
+    return f"data: {json.dumps({'working': what})}\n\n"
+
+
 async def stream_chat(
     session: dict,
     prompts: dict[str, str],
@@ -134,12 +139,17 @@ async def stream_chat(
             cache_control=CACHE,  # the end of the request, for the next step of this loop
         ) as stream:
             new_step = True
-            async for text in stream.text_stream:
+            async for event in stream:
+                if event.type == "content_block_start" and event.content_block.type == "tool_use":
+                    # Said now, because writing the input (a whole automation) can take longest
+                    yield _working_on(event.content_block.name)
+                if event.type != "text":
+                    continue
                 if new_step and said_something:
                     # Text before and after a tool call would otherwise run together
                     yield f"data: {json.dumps({'text': chr(10) * 2})}\n\n"
                 new_step, said_something = False, True
-                yield f"data: {json.dumps({'text': text})}\n\n"
+                yield f"data: {json.dumps({'text': event.text})}\n\n"
 
             final = await stream.get_final_message()
 
@@ -224,3 +234,4 @@ async def stream_chat(
                 for m in messages
             ]
             role = next_role
+        yield _working_on("thinking")
