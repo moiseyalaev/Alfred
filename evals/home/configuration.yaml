@@ -13,6 +13,7 @@ http:
 
 api:
 config:
+conversation:
 history:
 logbook:
 repairs:

@@ -1,7 +1,7 @@
 import asyncio
 import json
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterable
 
 from contextlib import asynccontextmanager
 
@@ -17,7 +17,8 @@ from .access import AccessMiddleware
 from .auth import AuthMiddleware, Refused, current_user, invalid_response, refused_response
 from .auth import router as auth_router
 from . import (
-    activity, admin_only, connections, home, logs, page, questions, repairs, scenes, setup_forms, speech, tools, usage, users, versions, workshop,
+    activity, admin_only, connections, home, logs, page, questions, repairs, scenes, setup_forms, simple_commands,
+    speech, tools, usage, users, versions, workshop,
 )
 from .bridge_client import (
     close_client,
@@ -140,9 +141,9 @@ async def transcribe_speech(request: Request):
         return JSONResponse({"error": str(exc)}, status_code=503)
 
 
-async def _stream_reply(session_id: str, text: str):
+async def _stream_reply(session_id: str, text: str, events: Iterable[dict] = ()):
     """Send a finished reply in the same event format as a streamed one."""
-    for event in ({"session_id": session_id}, {"text": text}, {"done": True}):
+    for event in ({"session_id": session_id}, *events, {"text": text}, {"done": True}):
         yield f"data: {json.dumps(event)}\n\n"
 
 
@@ -219,6 +220,14 @@ async def chat(req: ChatRequest, user: dict = Depends(current_user)):
     reply = await devices.answer_pending(
         session, req.message, req.action_decision.model_dump() if req.action_decision else None
     )
+
+    # Home Assistant understands plain commands by itself, which is free and takes no time
+    if reply is None and not req.confirmed and not req.action_decision:
+        done = await simple_commands.answer(session, req.message, is_admin=user["role"] == users.ADMIN)
+        if done is not None:
+            events = devices.drain_events(session)
+            save_session(session_id)
+            return StreamingResponse(_stream_reply(session_id, done, events), media_type="text/event-stream")
 
     # Add user message; if confirming without text, inject a standard trigger
     if req.message:

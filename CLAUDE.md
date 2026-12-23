@@ -82,6 +82,7 @@ FastAPI backend (:8000)          Python, .venv/
   ├── tools.py                   read tools + propose_*/create_* for automations, scripts and scenes
   ├── scenes.py                  scene checks, and the warning when one reaches a lock or similar
   ├── devices.py                 control_device: allowed services, confirmation gate, execution
+  ├── simple_commands.py         plain commands that Home Assistant's Assist understands, without a model
   ├── questions.py               what a press on the home screen still needs a yes for
   ├── home.py                    what the home screen shows: rooms, devices, scenes, recent changes
   ├── activity.py                the logbook for the home screen, read only from where it left off
@@ -109,6 +110,8 @@ Home Assistant (:8123)
 ### Key data flows
 
 **Chat request:** Browser `POST /api/chat` → backend syncs `edited_yaml` into session → builds the system prompts and the live context (device states, pending automation YAML) → streams Claude response as SSE (a `working` event names the tool being prepared or run; `workingPhrases.js` turns it into the line next to the animated Alfred, so a new tool needs a phrase there) → tool calls dispatched inline → `propose_automation` tool stores automation in `session["pending_automation"]` and emits `data: {"automation": ...}` SSE event.
+
+**Commands without a model:** `simple_commands.answer` runs before the models. The bridge's `POST /understand` asks Assist what the sentence means, with a command that carries nothing out; never let Assist execute it, because it unlocks doors without asking. What it understood runs through `devices.control` and joins the history as a normal tool call. Return None, so that the chat model answers, whenever it isn't certain which devices are meant. In `evals/`, no device is shared with Assist unless a test does it, or the cases for the model would never reach it.
 
 **Model routing:** `claude_client.py::stream_chat` starts every message with the `CHAT` role (cheap). Calling `hand_off` switches the rest of that reply to the `EXPERT` role; the next message starts with `CHAT` again. The split is enforced by tools, not the prompt: `_CHAT_TOOL_NAMES` in `tools.py` lists what the chat model gets, so a new tool is expert-only until it is added there. People who aren't admins get a third list, `_MEMBER_TOOL_NAMES`.
 
