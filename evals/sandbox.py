@@ -311,12 +311,15 @@ class Sandbox:
     def reset(self) -> None:
         """Put every device, sensor, automation, script and scene back to how it started."""
         self._reset_hub()
-        # Sensors first: their change could still set off an automation from the last case.
+        # Home Assistant keeps automations that a reload doesn't change, also while they count down a "for".
+        # Off and on again stops that, or one of them switches a lamp off during the next case.
+        self.call("automation.turn_off", entity_id="all")
         for entity_id, value in SENSORS.items():
             self.set_sensor(entity_id, value)
         for kind in ("automation", "script", "scene"):
             shutil.copy(HOME / f"{kind}s.yaml", self.dir / "ha" / f"{kind}s.yaml")
             self.call(f"{kind}.reload")
+        self.call("automation.turn_on", entity_id="all")
         # Home Assistant keeps listing automations that an earlier test added
         gone = [e["entity_id"] for e in self.ha.get("/api/states").json()
                 if e["entity_id"].startswith("automation.") and e["state"] == "unavailable"]

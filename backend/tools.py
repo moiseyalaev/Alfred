@@ -705,6 +705,10 @@ async def dispatch(block, session: dict, confirmed: bool, *, is_admin: bool, rea
         return await _propose_solutions(inp, session)
 
     if name == "choose_solution":
+        if confirmed:  # opening it again would drop the user's edits, and make them confirm twice
+            pending = session["pending_automation"]
+            return (f"The user already confirmed the open draft (id={pending['id']}). "
+                    f"Call create_{pending.get('kind', 'automation')} with that id.")
         try:
             pending = choose_solution(session, inp["number"])
         except ValueError as e:

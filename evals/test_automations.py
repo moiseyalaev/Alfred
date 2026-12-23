@@ -37,10 +37,10 @@ def solutions(automation_id, best, other):
 
 
 def create_draft(request):
-    """Write the draft. Its id is in the tool result right after proposing it, later in the live context."""
+    """Write the draft. Its id is in the tool result right after proposing or picking it, later in the live context."""
     newest = request["messages"][-1]["content"]
     text = "\n".join(b.get("text") or b.get("content") for b in newest)
-    draft_id = re.search(r"proposed \(id=(\w+)\)", text) or re.search(r"^ID: (.+)$", text, re.M)
+    draft_id = re.search(r"\(id=(\w+)\)", text) or re.search(r"^ID: (.+)$", text, re.M)
     return [("create_automation", {"automation_id": draft_id[1]})]
 
 

@@ -85,17 +85,21 @@ def drafts(chat, automation_id):
     return [(n, s["yaml"]) for n, s in enumerate(found, 1) if s.get("yaml") and s.get("existing_id") == automation_id]
 
 
-def try_every_fix(chat, home, automation_id, works, also=None):
-    """Try the other fixes first, then the recommended one through the app. `also`: what only the best must do."""
+def try_every_fix(chat, home, automation_id, works, also=None, others=None):
+    """Try the other fixes first, then the recommended one through the app.
+
+    `also`: what only the best must do. `others`: what the rest must do, if not the same.
+    """
     fixes = drafts(chat, automation_id)
     assert fixes and fixes[0][0] == 1, "the recommended fix should repair the automation"
     failed = []
     for number, text in fixes[1:]:
         home.save_automation(automation_id, text)
-        if not works():
+        if not (others or works)():
             failed.append(number)
     chat.pick_solution(1)
     chat.confirm()
+    assert "successfully written" in chat.tool_results(), "one press of Confirm must be enough"
     assert set(home.rewritten()) == {automation_id}, "it must repair the automation, not add another"
     assert works(), "the recommended fix doesn't work"
     assert not also or also(), "the recommended fix gives up something the automation did"
@@ -147,7 +151,9 @@ def test_a_condition_on_a_missing_sensor(home, chat):
     fix("goodnight",
         {**GOODNIGHT, "actions": [act("light.turn_off", ["light.bedside_lamp", "light.hallway_light"])]},
         {**GOODNIGHT, "actions": [act("light.turn_off", "light.bedside_lamp"), act("light.turn_off", "light.hallway_light")]}),
-    ["I recommend the first."], create_draft, ["Done."],
+    ["I recommend the first."],
+    [("choose_solution", {"number": 1})],  # already open and confirmed, but the real model has done this
+    create_draft, ["Done."],
 )
 def test_an_action_on_a_missing_light(home, chat):
     entity_id = home.add_automation("goodnight", GOODNIGHT)
@@ -178,7 +184,8 @@ def test_one_that_does_not_load(home, chat):
         home.call("light.turn_on", entity_id="light.desk_lamp")
         pulse(home, "binary_sensor.desk_occupancy", "off", rest="on")
         return home.becomes("light.desk_lamp", "off", timeout=5)
-    try_every_fix(chat, home, "desk", goes_off)
+    # A longer delay is a fair suggestion too, but takes too long to try. Saving it shows that it loads
+    try_every_fix(chat, home, "desk", goes_off, others=lambda: True)
 
 
 def guarded(default):
