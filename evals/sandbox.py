@@ -21,6 +21,7 @@ import time
 from pathlib import Path
 
 import httpx
+import yaml
 from websockets.sync.client import connect
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -271,6 +272,18 @@ class Sandbox:
         """Every automation's full config, by id."""
         return self._configs("automation")
 
+    def add_automation(self, automation_id: str, config: dict) -> str:
+        """Add one behind the app's back, even one that doesn't load, and return its entity id."""
+        file = self.dir / "ha" / "automations.yaml"
+        file.write_text(json.dumps([*yaml.safe_load(file.read_text()), {"id": automation_id, **config}]))
+        self.call("automation.reload")
+
+        def known():
+            return next((e["entity_id"] for e in self.bridge.get("/entities").json()["entities"]
+                         if e["entity_id"].startswith("automation.") and e["attributes"].get("id") == automation_id), None)
+
+        return wait_until(known, 25, f"{automation_id} to reach the bridge")
+
     def scenes(self) -> dict[str, dict]:
         """Every scene's full config, by id."""
         return self._configs("scene")
@@ -308,12 +321,15 @@ class Sandbox:
     def reset(self) -> None:
         """Put every device, sensor, automation, script and scene back to how it started."""
         self._reset_hub()
-        # Sensors first: their change could still set off an automation from the last case.
+        # Home Assistant keeps automations that a reload doesn't change, also while they count down a "for".
+        # Off and on again stops that, or one of them switches a lamp off during the next case.
+        self.call("automation.turn_off", entity_id="all")
         for entity_id, value in SENSORS.items():
             self.set_sensor(entity_id, value)
         for kind in ("automation", "script", "scene"):
             shutil.copy(HOME / f"{kind}s.yaml", self.dir / "ha" / f"{kind}s.yaml")
             self.call(f"{kind}.reload")
+        self.call("automation.turn_on", entity_id="all")
         # Home Assistant keeps listing automations that an earlier test added
         gone = [e["entity_id"] for e in self.ha.get("/api/states").json()
                 if e["entity_id"].startswith("automation.") and e["state"] == "unavailable"]
