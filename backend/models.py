@@ -18,6 +18,11 @@ class ChatRequest(BaseModel):
     confirmed: bool = False
     edited_yaml: Optional[str] = None  # user-edited YAML from the panel
     action_decision: Optional[ActionDecision] = None
+    request_id: Optional[str] = Field(None, max_length=100)  # made up by the browser, for Stop
+
+
+class StopRequest(BaseModel):
+    request_id: str = Field(max_length=100)
 
 
 class ValidateRequest(BaseModel):
@@ -37,6 +42,7 @@ class LoadForEditRequest(BaseModel):
     id: str
     kind: str  # "automation" | "script" | "scene"
     session_id: Optional[str] = None
+    request_id: Optional[str] = Field(None, max_length=100)
 
 
 class ResetDayRequest(BaseModel):

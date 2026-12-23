@@ -96,6 +96,7 @@ A device can also write a sentence into a log that is meant to make the agent do
 - A workshop that shows every automation in plain words, points out broken ones, and lists what is connected and what isn't (see below)
 - Control devices by typing or speaking, with the resulting state read back from Home Assistant
 - Streaming chat with an agentic tool-use loop
+- Stop a reply at any time with the button where Send was. It also ends the request to Claude, so it costs nothing more. A change to your home that has already begun is finished, and Alfred says what ran; he doesn't undo it
 - Live device context: entity states plus area and device names
 - Side-by-side YAML panel, editable while the conversation continues
 - Edits shown as a diff, like on GitHub: what changes compared with Home Assistant, with an Edit view next to it. Only changes in meaning count, not key order, quotes or comments

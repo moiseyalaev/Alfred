@@ -135,5 +135,5 @@ def visible_messages(session: dict) -> list[dict]:
             messages.append({"role": "assistant", "content": text})
             new_turn = False
         else:
-            messages[-1]["content"] += text
+            messages[-1]["content"] += "\n\n" + text
     return messages

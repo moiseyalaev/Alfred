@@ -76,6 +76,7 @@ FastAPI backend (:8000)          Python, .venv/
   ├── users.py                   accounts, profiles and logins, in the sessions database
   ├── session.py                 {history, pending_automation, user_id} per session, saved in SQLite
   ├── versions.py                version history in SQLite; every HA write goes through deploy()
+  ├── stopping.py                the Stop button: which replies are running, and ending one
   ├── claude_client.py           Anthropic SDK agentic loop — streams text, dispatches tools
   ├── context_builder.py         one stable system prompt per model, plus the live context of each message
   ├── usage.py                   tokens and dollars per API request, in the sessions database
@@ -109,6 +110,8 @@ Home Assistant (:8123)
 ### Key data flows
 
 **Chat request:** Browser `POST /api/chat` → backend syncs `edited_yaml` into session → builds the system prompts and the live context (device states, pending automation YAML) → streams Claude response as SSE (a `working` event names the tool being prepared or run; `workingPhrases.js` turns it into the line next to the animated Alfred, so a new tool needs a phrase there) → tool calls dispatched inline → `propose_automation` tool stores automation in `session["pending_automation"]` and emits `data: {"automation": ...}` SSE event.
+
+**Stop:** the browser sends a `request_id` with each chat request, and `POST /api/chat/stop` presses `stopping.Stop` for it. `stream_chat` then cancels the request to Claude or the running tool, answers the calls that didn't run with `NOT_RUN`, and ends with what had already run. A tool that changes the home belongs in `CHANGES_HOME` in `tools.py`: it is finished once begun, never cancelled. The browser keeps reading until the reply ends, because closing the connection could cut a write in half.
 
 **Model routing:** `claude_client.py::stream_chat` starts every message with the `CHAT` role (cheap). Calling `hand_off` switches the rest of that reply to the `EXPERT` role; the next message starts with `CHAT` again. The split is enforced by tools, not the prompt: `_CHAT_TOOL_NAMES` in `tools.py` lists what the chat model gets, so a new tool is expert-only until it is added there. People who aren't admins get a third list, `_MEMBER_TOOL_NAMES`.
 

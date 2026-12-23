@@ -50,7 +50,7 @@ class FakeClaude:
 
 class FakeStream:
     def __init__(self, stop_reason, *blocks):
-        self.final = SimpleNamespace(stop_reason=stop_reason, content=list(blocks), usage=USAGE)
+        self.final = SimpleNamespace(type="message", stop_reason=stop_reason, content=list(blocks), usage=USAGE)
 
     async def __aenter__(self):
         return self
@@ -234,7 +234,7 @@ def test_restore_endpoint_returns_what_the_browser_showed(client, claude, write_
     body = client.get(f"/api/session/{sid}").json()
     assert body["messages"] == [
         {"role": "user", "content": "porch light at sunset"},
-        {"role": "assistant", "content": "Drafting. Confirm if it looks right."},
+        {"role": "assistant", "content": "Drafting. \n\nConfirm if it looks right."},
         {"role": "assistant", "content": "Written."},  # the injected confirm message is hidden
     ]
     assert body["automation"]["name"] == "Porch"
