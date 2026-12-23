@@ -4,6 +4,7 @@
 
 - Editing an automation, script or scene shows what changes, line by line, next to the editor.
 - The editor uses the full height of its panel.
+- Alfred has a face, and shows what he is doing while he works.
 
 ## 1.1.1
 
