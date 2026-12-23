@@ -38,7 +38,7 @@ update:
     git fetch --quiet --tags origin
     release=$(git tag --list 'v*' --sort=-v:refname | head -n 1)
     [ -n "$release" ] || { echo "No release has been tagged yet"; exit 1; }
-    git checkout --quiet --detach "$release"
+    git checkout --quiet --detach "refs/tags/$release"
     just install
     .venv/bin/python extras.py update
     echo "✓ Alfred ${release#v} is ready — restart it with 'just run'"

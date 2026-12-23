@@ -10,6 +10,7 @@ from pathlib import Path
 
 import certifi
 
+# For another model, also change the folder names in extras.py and start.py: an existing folder is kept
 URL = (
     "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/"
     "sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25.tar.bz2"

@@ -72,7 +72,8 @@ jobs:
           docker save "$TAG" -o image.tar
           skopeo copy -q --retry-times 3 docker-archive:image.tar "docker://$TAG"
 
-  # A job of its own, because it may write to the repository: it runs none of the app's code
+  # A job of its own, because it may write to the repository: it runs none of the app's code.
+  # If it fails, use "Re-run failed jobs": a new run sees the version as published and skips it.
   tag:
     needs: publish
     if: needs.publish.outputs.new
