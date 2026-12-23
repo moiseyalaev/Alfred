@@ -44,6 +44,23 @@ async def test_waits_conditions_and_expectations():
 
 @needs_engine
 @pytest.mark.asyncio
+@pytest.mark.parametrize("together", [True, False])
+async def test_each_device_counts_for_itself(together):
+    both = ["light.a", "light.b"]
+    off = [{"action": "light.turn_off", "target": {"entity_id": e}} for e in ([both] if together else both)]
+    script = {"alias": "Off", "sequence": off}
+
+    def expect(*entities):
+        return {"name": "off", "steps": [], "expect": [{"action": "light.turn_off", "entity_id": e} for e in entities]}
+    good, listed, twice, other = await simulator.run(script, kind="script", states={}, scenarios=[
+        expect(*both), expect(both), expect("light.a", "light.a", "light.b"), expect(*both, "light.c")])
+    assert good["passed"] and listed["passed"], (good, listed)
+    assert twice["problems"] == ["Expected light.turn_off light.a, but it didn't happen"]
+    assert other["problems"] == ["Expected light.turn_off light.c, but it didn't happen"]
+
+
+@needs_engine
+@pytest.mark.asyncio
 async def test_device_triggers_become_the_entity_they_stand_for():
     device = {"device_id": "d1", "entity_id": "abc123", "domain": "binary_sensor"}
     config = {**DESK, "triggers": [{"trigger": "device", "type": "not_occupied", "for": "00:05:00", **device}]}

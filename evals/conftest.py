@@ -5,9 +5,11 @@ import json
 import os
 import sqlite3
 import uuid
+from contextlib import contextmanager
 
 import httpx
 import pytest
+import yaml
 
 from evals.fake_claude import FakeClaude
 from evals.live_claude import LiveClaude
@@ -66,6 +68,28 @@ class Home:
         self.break_hub = sandbox.break_hub
         self.hubs = sandbox.hubs
         self._automations_before = sandbox.automations()
+
+    def add_automation(self, automation_id: str, config: dict) -> str:
+        entity_id = self._sandbox.add_automation(automation_id, config)
+        self._automations_before = self.automations()
+        return entity_id
+
+    @contextmanager
+    def reloading(self, automation_id: str):
+        """Wait until Home Assistant uses what is saved inside this. It answers before it has reloaded."""
+        def loaded_at():
+            return next((e["last_changed"] for e in self.all("automation")
+                         if e["attributes"].get("id") == automation_id and e["state"] == "on"), None)
+
+        before = loaded_at()
+        yield
+        wait_until(lambda: loaded_at() not in (None, before), 10, f"{automation_id} to load")
+
+    def save_automation(self, automation_id: str, text: str) -> None:
+        """Save it straight to Home Assistant, without the app."""
+        with self.reloading(automation_id):
+            self._sandbox.ha.post(
+                f"/api/config/automation/config/{automation_id}", json=yaml.safe_load(text)).raise_for_status()
 
     def changed(self) -> dict[str, str]:
         """Devices that are no longer in the state every test starts from."""
@@ -130,6 +154,10 @@ class Chat:
                     assert r.json() == {"stopped": True}
         assert finished, "the app stopped before the end of its reply"
         return reply
+
+    def workshop(self) -> list[dict]:
+        """The automations in the workshop, with what is wrong with each."""
+        return self._app.get("/api/workshop", timeout=30).raise_for_status().json()["automations"]
 
     def validate(self, config: dict, kind: str = "automation") -> dict:
         """What the YAML panel shows for this config."""

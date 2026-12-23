@@ -278,17 +278,24 @@ def failed_conditions(info):
 
 
 def compare(expected, calls):
-    """Mismatches between the expected actions and the calls made, ignoring order."""
-    left = [(c["action"], set(c["entity_ids"])) for c in calls]
+    """Mismatches between the expected actions and the calls made, ignoring order.
+
+    One call can reach several devices, so each device counts for itself: it makes no difference
+    whether two lights are switched off together or one by one.
+    """
+    left = [{"action": c["action"], "entities": set(c["entity_ids"]), "expected": False} for c in calls]
+    wanted = [(w["action"], e) for w in expected for e in as_list(w.get("entity_id")) or [None]]
     problems = []
-    for want in expected:
-        entities = set(as_list(want.get("entity_id")))
-        hit = next((c for c in left if c[0] == want["action"] and entities <= c[1]), None)
+    for action, entity in sorted(wanted, key=lambda w: w[1] is None):  # those that take any call come last
+        hit = next((c for c in left if c["action"] == action
+                    and (entity in c["entities"] if entity else not c["expected"])), None)
         if hit:
-            left.remove(hit)
+            hit["expected"] = True
+            hit["entities"].discard(entity)
         else:
-            problems.append(f"Expected {want['action']} {', '.join(sorted(entities))}".strip() + ", but it didn't happen")
-    problems += [f"Didn't expect {a} {', '.join(sorted(e))}".strip() + ", but it happened" for a, e in left]
+            problems.append(f"Expected {action} {entity or ''}".strip() + ", but it didn't happen")
+    problems += [f"Didn't expect {c['action']} {', '.join(sorted(c['entities']))}".strip() + ", but it happened"
+                 for c in left if not c["expected"]]
     return problems
 
 

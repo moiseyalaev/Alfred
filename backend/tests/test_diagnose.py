@@ -162,6 +162,17 @@ async def test_chosen_solution_still_needs_confirmation():
     assert "not confirmed" in result
 
 
+async def test_choosing_again_after_confirm_keeps_the_confirmed_draft():
+    session = {"pending_automation": None}
+    await propose(session, solution(), solution())
+    await tools.dispatch(block("choose_solution", {"number": 1}), session, False, is_admin=True)
+    draft = session["pending_automation"]
+    draft["yaml"] = "alias: Edited by hand\n"
+    told = await tools.dispatch(block("choose_solution", {"number": 1}), session, True, is_admin=True)
+    assert "create_automation" in told and "1001" in told
+    assert session["pending_automation"] is draft and "Edited" in draft["yaml"]
+
+
 async def test_choosing_a_manual_or_missing_solution_leaves_the_draft_alone():
     session = {"pending_automation": None}
     await propose(session, solution(), solution(yaml=None))
