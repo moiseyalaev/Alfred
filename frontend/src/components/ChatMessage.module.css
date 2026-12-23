@@ -31,8 +31,8 @@
 }
 
 .assistantAvatar {
-  background: linear-gradient(135deg, var(--ha-blue), var(--ha-cyan));
-  color: white;
+  width: 36px;
+  height: 36px;
   box-shadow: 0 2px 6px rgba(24, 188, 242, 0.2);
 }
 

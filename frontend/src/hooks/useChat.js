@@ -12,6 +12,13 @@ function startingSession(key) {
   return localStorage.getItem(key)
 }
 
+/** The messages once nothing more is coming, without a reply that never got any content. */
+function finished(messages) {
+  return messages
+    .map(m => m.isStreaming ? { ...m, isStreaming: false } : m)
+    .filter(m => m.role === 'user' || m.content || m.actions || m.solutions || m.tests)
+}
+
 export default function useChat(userId) {
   const SESSION_KEY = `ha-assistant-session-${userId}`
   const DISMISSED_KEY = `ha-assistant-draft-dismissed-${userId}`
@@ -141,9 +148,14 @@ export default function useChat(userId) {
                   role: 'assistant',
                   content: assistantText,
                   isStreaming: true,
+                  working: null,
                 }
                 return updated
               })
+            }
+
+            if (data.working) {
+              setMessages(prev => [...prev.slice(0, -1), { ...prev[prev.length - 1], working: data.working }])
             }
 
             if (data.device_action) {
@@ -199,6 +211,7 @@ export default function useChat(userId) {
         })
       }
     } finally {
+      if (abortRef.current === controller) setMessages(finished) // also when the connection broke
       setIsLoading(false)
       setIsStreaming(false)
       setIsConfirming(false)
@@ -219,7 +232,7 @@ export default function useChat(userId) {
     setIsLoading(true)
     setIsStreaming(false)
 
-    setMessages([])
+    setMessages([{ role: 'assistant', content: '', isStreaming: true }])
     setPendingAction(null)
     setPendingAutomation(null)
     rememberSession(null)
@@ -274,6 +287,9 @@ export default function useChat(userId) {
                 setMessages([{ role: 'assistant', content: assistantText, isStreaming: true }])
               }
             }
+            if (data.working) {
+              setMessages([{ role: 'assistant', content: assistantText, isStreaming: true, working: data.working }])
+            }
             if (data.done) {
               setMessages(prev => prev.length
                 ? [{ ...prev[0], isStreaming: false }]
@@ -290,6 +306,7 @@ export default function useChat(userId) {
         setError(err.message)
       }
     } finally {
+      if (abortRef.current === controller) setMessages(finished)
       setIsLoading(false)
       setIsStreaming(false)
       if (abortRef.current === controller) abortRef.current = null

@@ -58,11 +58,11 @@ class FakeStream:
     async def __aexit__(self, *_exc):
         return False
 
-    @property
-    async def text_stream(self):
+    async def __aiter__(self):
         for block in self.final.content:
+            yield SimpleNamespace(type="content_block_start", content_block=block)
             if block.type == "text":
-                yield block.text
+                yield SimpleNamespace(type="text", text=block.text)
 
     async def get_final_message(self):
         return self.final
@@ -102,6 +102,22 @@ def propose(client, claude):
         ("end_turn", text("Confirm if it looks right.")),
     )
     return chat(client, "porch light at sunset")
+
+
+def test_reply_says_what_it_is_working_on(client, claude):
+    claude(
+        ("tool_use", tool_use("hand_off", {"brief": "Porch light"}, id="toolu_0")),
+        ("tool_use", text("Drafting."), tool_use("propose_automation", PROPOSAL)),
+        ("end_turn", text("Done.")),
+    )
+    lines = client.post("/api/chat", json={"message": "porch light at sunset"}).text.splitlines()
+    events = [json.loads(line.removeprefix("data: ")) for line in lines if line]
+    steps = [e.get("working") or e.get("text") or "draft" for e in events if e.keys() & {"working", "text", "automation"}]
+    assert steps == [
+        "hand_off", "thinking",
+        "Drafting.", "propose_automation", "draft", "thinking",
+        "\n\n", "Done.",
+    ]
 
 
 def test_save_and_reload_after_restart():

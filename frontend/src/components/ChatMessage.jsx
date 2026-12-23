@@ -1,19 +1,23 @@
-import { User, Bot, Check, TriangleAlert } from 'lucide-react'
+import { User, Check, TriangleAlert } from 'lucide-react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import AlfredFace from './AlfredFace'
 import SolutionCards from './SolutionCards'
 import TestResults from './TestResults'
+import WorkingLine from './WorkingLine'
 import styles from './ChatMessage.module.css'
 
 export default function ChatMessage({
-  role, content, isStreaming, actions, solutions, tests, onChooseSolution, disabled,
+  role, content, isStreaming, working, actions, solutions, tests, onChooseSolution, disabled,
 }) {
   const isUser = role === 'user'
+  // Busy with something other than writing its answer
+  const isWorking = isStreaming && (!!working || !content)
 
   return (
     <div className={`${styles.row} ${isUser ? styles.userRow : styles.assistantRow}`}>
       <div className={`${styles.avatar} ${isUser ? styles.userAvatar : styles.assistantAvatar}`}>
-        {isUser ? <User size={16} /> : <Bot size={16} />}
+        {isUser ? <User size={16} /> : <AlfredFace isWorking={isWorking} />}
       </div>
       <div className={`${styles.bubble} ${isUser ? styles.userBubble : styles.assistantBubble}`}>
         {isUser ? (
@@ -35,7 +39,8 @@ export default function ChatMessage({
             )}
             {tests?.map((t, i) => <TestResults key={i} {...t} />)}
             <ReactMarkdown remarkPlugins={[remarkGfm]}>{content}</ReactMarkdown>
-            {isStreaming && <span className={styles.cursor} />}
+            {isWorking && <WorkingLine key={working} working={working} />}
+            {isStreaming && !isWorking && <span className={styles.cursor} />}
           </div>
         )}
         {isUser && isStreaming && <span className={styles.cursor} />}
