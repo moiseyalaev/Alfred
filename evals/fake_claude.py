@@ -4,6 +4,8 @@ A script is a list of model turns. A turn is a list of blocks: text, or a (tool,
 pair. A turn may also be a function that gets the request and returns the blocks, for
 input that is only known while running, such as the id of a new draft.
 
+KEEPS_GOING as the last block of a turn makes it never end, until the app closes the connection.
+
 Scripts leave out the hand-off between models: when the next turn uses a tool that only
 the expert has, the fake first calls hand_off, as the chat model should.
 """
@@ -11,7 +13,11 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+
+KEEPS_GOING = "(keeps going)"
 
 
 def _events(blocks: list, number: int):
@@ -20,6 +26,9 @@ def _events(blocks: list, number: int):
         "stop_reason": None, "stop_sequence": None, "usage": {"input_tokens": 1, "output_tokens": 1},
     }}
     for index, block in enumerate(blocks):
+        while block is KEEPS_GOING:
+            yield {"type": "ping"}
+            time.sleep(0.05)
         if isinstance(block, str):
             start = {"type": "text", "text": ""}
             delta = {"type": "text_delta", "text": block}
@@ -40,6 +49,7 @@ class FakeClaude:
     def __init__(self):
         self.script: list = []
         self.errors: list[str] = []
+        self.hung_up = threading.Event()  # the app closed the connection before the end of a turn
         self._sent = 0
         fake = self
 
@@ -64,8 +74,11 @@ class FakeClaude:
                 self.send_response(200)
                 self.send_header("Content-Type", "text/event-stream")
                 self.end_headers()
-                for event in _events(blocks, fake._sent):
-                    self.wfile.write(f"event: {event['type']}\ndata: {json.dumps(event)}\n\n".encode())
+                try:
+                    for event in _events(blocks, fake._sent):
+                        self.wfile.write(f"event: {event['type']}\ndata: {json.dumps(event)}\n\n".encode())
+                except ConnectionError:
+                    fake.hung_up.set()
 
             def log_message(self, *_):
                 pass

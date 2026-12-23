@@ -1,5 +1,5 @@
 import { useState, useCallback, useEffect, useRef } from 'react'
-import { reach } from './request'
+import { reach, sendJson } from './request'
 
 // The backend stores the conversation; the browser only remembers which one it was
 // and whether its draft was dismissed, for each person who uses this browser.
@@ -10,6 +10,16 @@ function startingSession(key) {
   localStorage.removeItem(OLD_SESSION_KEY)
   if (old && !localStorage.getItem(key)) localStorage.setItem(key, old)
   return localStorage.getItem(key)
+}
+
+// Long enough for a slow phone connection. A stopped reply itself may take longer to end.
+const STOP_TIMEOUT_MS = 8000
+// Stop appears where Send was, so the second half of a double tap lands on it
+const DOUBLE_TAP_MS = 400
+
+/** A name for one request, by which it can be stopped. randomUUID() is missing over plain HTTP. */
+function newRequestId() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('')
 }
 
 /** The messages once nothing more is coming, without a reply that never got any content. */
@@ -32,6 +42,10 @@ export default function useChat(userId) {
   const [error, setError] = useState(null)
   const sessionIdRef = useRef(localStorage.getItem(SESSION_KEY))
   const abortRef = useRef(null)
+  // The reply that Stop would end: { id, controller, startedAt, isStopped }
+  const runningRef = useRef(null)
+  const [canStop, setCanStop] = useState(false)
+  const [isStopping, setIsStopping] = useState(false)
   // Tracks user edits to the YAML panel — separate from the LLM-proposed version
   const editedYamlRef = useRef(null)
 
@@ -80,6 +94,51 @@ export default function useChat(userId) {
     return () => controller.abort()
   }, [rememberSession, DISMISSED_KEY])
 
+  const startRequest = useCallback((controller) => {
+    abortRef.current = controller
+    setCanStop(true)
+    setIsStopping(false)
+    return runningRef.current = { id: newRequestId(), controller, startedAt: Date.now(), isStopped: false }
+  }, [])
+
+  /** After the last event. A later request may already have taken over. */
+  const endRequest = useCallback((running) => {
+    if (runningRef.current !== running) return
+    runningRef.current = null
+    setCanStop(false)
+    setIsStopping(false)
+    if (!running.isStopped) return
+    setPendingAction(null) // the backend dropped it too
+    setMessages(prev => prev.at(-1)?.role === 'assistant' ? [...prev.slice(0, -1), { ...prev.at(-1), isStopped: true }] : prev)
+  }, [])
+
+  // The backend ends the reply and says in it what had already happened, so keep listening
+  const stop = useCallback(async () => {
+    const running = runningRef.current
+    if (!running || Date.now() - running.startedAt < DOUBLE_TAP_MS) return
+    running.isStopped = true
+    setIsStopping(true)
+    try {
+      const { stopped } = await sendJson('POST', 'api/chat/stop', { request_id: running.id }, AbortSignal.timeout(STOP_TIMEOUT_MS))
+      if (stopped || runningRef.current !== running) return
+      running.isStopped = false
+      setIsStopping(false)
+    } catch {
+      if (runningRef.current !== running) return
+      running.controller.abort()
+      setError("Alfred didn't answer, so he may still be working on it. Check your devices before you ask again.")
+    }
+  }, [])
+
+  /** Stop a reply that nobody will see any more, because its chat is being cleared. */
+  const abandon = useCallback(() => {
+    const running = runningRef.current
+    if (!running) return
+    // Closing the connection isn't enough: something in between may keep it open
+    sendJson('POST', 'api/chat/stop', { request_id: running.id }).catch(() => {})
+    running.controller.abort()
+  }, [])
+
   const send = useCallback(async (message, confirmed = false, actionDecision = null) => {
     setError(null)
     setPendingAction(null) // the backend drops it on any new message
@@ -100,7 +159,8 @@ export default function useChat(userId) {
     if (editedYamlRef.current !== null) body.edited_yaml = editedYamlRef.current
 
     const controller = new AbortController()
-    abortRef.current = controller
+    const running = startRequest(controller)
+    body.request_id = running.id
 
     try {
       const resp = await reach('api/chat', {
@@ -220,8 +280,9 @@ export default function useChat(userId) {
       setIsStreaming(false)
       setIsConfirming(false)
       if (abortRef.current === controller) abortRef.current = null
+      endRequest(running)
     }
-  }, [rememberSession, showAutomation])
+  }, [rememberSession, showAutomation, startRequest, endRequest])
 
   // Called by AutomationPanel when user edits the YAML textarea
   const updateEditedYaml = useCallback((yaml) => {
@@ -230,6 +291,7 @@ export default function useChat(userId) {
 
   const loadExistingForEdit = useCallback(async ({ id, kind }) => {
     // Stop any stream still running so it can't write into the new session's state.
+    abandon()
     abortRef.current?.abort()
     const previousSessionId = sessionIdRef.current
     setError(null)
@@ -243,13 +305,13 @@ export default function useChat(userId) {
     editedYamlRef.current = null
 
     const controller = new AbortController()
-    abortRef.current = controller
+    const running = startRequest(controller)
 
     try {
       const resp = await reach('api/load-for-edit', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id, kind, session_id: previousSessionId }),
+        body: JSON.stringify({ id, kind, session_id: previousSessionId, request_id: running.id }),
         signal: controller.signal,
       })
 
@@ -314,8 +376,9 @@ export default function useChat(userId) {
       setIsLoading(false)
       setIsStreaming(false)
       if (abortRef.current === controller) abortRef.current = null
+      endRequest(running)
     }
-  }, [rememberSession, showAutomation])
+  }, [rememberSession, showAutomation, startRequest, endRequest, abandon])
 
   // Opens a proposed solution in the YAML panel. Nothing is written until Confirm.
   const chooseSolution = useCallback(async (solutionsId, number) => {
@@ -350,6 +413,7 @@ export default function useChat(userId) {
   }, [DISMISSED_KEY])
 
   const reset = useCallback(() => {
+    abandon()
     setMessages([])
     setPendingAction(null)
     setPendingAutomation(null)
@@ -360,17 +424,20 @@ export default function useChat(userId) {
     }
     rememberSession(null)
     editedYamlRef.current = null
-  }, [rememberSession])
+  }, [rememberSession, abandon])
 
   return {
     messages,
     isLoading,
     isStreaming,
     isConfirming,
+    canStop,
+    isStopping,
     pendingAutomation,
     pendingAction,
     error,
     send,
+    stop,
     confirm,
     answerAction,
     chooseSolution,

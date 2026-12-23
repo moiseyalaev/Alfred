@@ -581,6 +581,8 @@ MAX_FOUND = 40  # keeps one lookup cheap in a home with hundreds of sensors
 
 # Tools that change the draft in the side panel, so the frontend needs the new one.
 DRAFT_TOOLS = {"propose_automation", "propose_script", "propose_scene", "choose_solution"}
+CREATE_TOOLS = {"create_automation", "create_script", "create_scene"}
+CHANGES_HOME = CREATE_TOOLS | {"control_device"}  # once begun, Stop waits for these. It cancels all others
 
 
 # What these return can hold sentences written by a stranger, to make the model do something. Once

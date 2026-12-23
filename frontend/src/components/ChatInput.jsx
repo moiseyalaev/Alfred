@@ -16,7 +16,9 @@ export default function ChatInput({
   setText,
   onSend,
   onLoadForEdit,
-  disabled,
+  onStop, // null when there is nothing to stop
+  isStopping,
+  disabled, // while Alfred is answering
   isDeploying,
   isListening,
   isFinishing,
@@ -133,6 +135,7 @@ export default function ChatInput({
             onKeyDown={handleKeyDown}
             placeholder={
               isListening ? 'Listening...'
+              : isStopping ? 'Stopping…'
               : isDeploying ? 'Deploying to Home Assistant — please wait…'
               : disabled ? 'Waiting for response…'
               : placeholder ? placeholder
@@ -155,19 +158,34 @@ export default function ChatInput({
                 {isListening ? <Square size={14} /> : <Mic size={14} />}
               </button>
             )}
-            <button
-              type="submit"
-              className={`${styles.btn} ${styles.sendBtn}`}
-              disabled={!text.trim() || disabled || showPicker || isListening}
-            >
-              <Send size={14} />
-            </button>
+            {disabled && onStop ? (
+              <button
+                type="button"
+                className={`${styles.btn} ${styles.stopBtn}`}
+                onClick={onStop}
+                disabled={isStopping}
+                aria-label="Stop Alfred"
+                title="Stop"
+              >
+                <Square size={14} fill="currentColor" />
+              </button>
+            ) : (
+              <button
+                type="submit"
+                className={`${styles.btn} ${styles.sendBtn}`}
+                disabled={!text.trim() || disabled || showPicker || isListening}
+                aria-label="Send"
+              >
+                <Send size={14} />
+              </button>
+            )}
           </div>
         </div>
         {voiceError && <p className={styles.voiceError} role="alert">{voiceError}</p>}
         {(!isCompact || isListening || isFinishing) && <p className={styles.hint}>
           {isFinishing ? 'Working out the last words…'
             : isListening ? 'Tap stop when you are done. You can edit before sending.'
+            : isStopping ? 'A change that has already begun is finished first'
             : isDeploying ? 'Writing to Home Assistant and reloading…'
             : !canEdit ? (isTouch ? '' : 'Press Enter to send · Shift+Enter for new line')
             : isTouch ? 'Type / to edit an existing automation, script or scene'

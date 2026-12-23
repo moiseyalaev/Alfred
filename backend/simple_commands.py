@@ -15,6 +15,7 @@ import httpx
 
 from . import bridge_client as bridge
 from . import devices
+from .stopping import Stop
 
 log = logging.getLogger(__name__)
 
@@ -48,7 +49,7 @@ _SETTINGS = {
 _WHICH = {"name", "area", "domain", "device_class"}
 
 
-async def answer(session: dict, message: str, *, is_admin: bool) -> Optional[str]:
+async def answer(session: dict, message: str, *, is_admin: bool, stop: Optional[Stop] = None) -> Optional[str]:
     """Carry out a plain command, and return the reply. None means the chat model has to answer.
 
     The call joins the history as if the model had made it, so "a bit dimmer" works afterwards.
@@ -64,8 +65,8 @@ async def answer(session: dict, message: str, *, is_admin: bool) -> Optional[str
         log.info("simple commands: Home Assistant could not read the message: %s", e)
         return None
     found = _to_call(understood, entities) if registry_available else None
-    if not found:
-        return None
+    if not found or stop and stop.pressed:
+        return None  # after Stop, the chat's own loop says that nothing was changed, without asking a model
     call, done, question = found
 
     result = await devices.control(call, session, is_admin=is_admin)
