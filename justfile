@@ -12,16 +12,35 @@ setup:
     @chmod 600 .env
 
 # Install all dependencies
-install:
+install: install-python
     @echo "→ Go dependencies"
     cd ha-bridge && go mod download
-    @echo "→ Python virtual environment"
-    python3 -m venv .venv
-    @echo "→ Python packages"
-    .venv/bin/pip install -q -r backend/requirements.txt
     @echo "→ Frontend dependencies"
     cd frontend && npm ci
     @echo "✓ Done — run 'just run' to start"
+
+# Python packages, in .venv. Alfred needs Python 3.12 or later, and a Mac's own python3 is older
+[private]
+install-python:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    echo "→ Python packages"
+    new_enough() { "$1" -c 'import sys; sys.exit(sys.version_info < (3, 12))' 2>/dev/null; }
+    if command -v uv >/dev/null; then
+        # uv downloads Python if there is none that fits
+        new_enough .venv/bin/python || uv venv --quiet --clear --python '>=3.12' .venv
+        uv pip install --quiet --python .venv/bin/python -r backend/requirements.txt
+        exit
+    fi
+    if ! new_enough .venv/bin/python; then
+        for python in python3 python3.14 python3.13 python3.12 ""; do
+            [ -n "$python" ] || { echo "Alfred needs Python 3.12 or later. Install it, or uv, and try again."; exit 1; }
+            if new_enough "$python"; then break; fi
+        done
+        "$python" -m venv --clear .venv
+    fi
+    .venv/bin/python -m pip --version >/dev/null 2>&1 || .venv/bin/python -m ensurepip
+    .venv/bin/python -m pip install -q -r backend/requirements.txt
 
 # Install Home Assistant's engine for simulated test runs (about 700 MB, needs uv or Python 3.14)
 install-simulator:
