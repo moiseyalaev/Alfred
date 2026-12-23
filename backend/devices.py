@@ -98,6 +98,9 @@ PENDING_TTL_SECONDS = 120
 
 _ADMINS_ONLY = "this person may not do that, only an admin of this app. Tell them so."
 
+# An id becomes part of a URL to the bridge, so anything else must never get there
+_ENTITY_ID = re.compile(r"[a-z_]+\.[a-z0-9_]+")
+
 _YES = re.compile(
     r"(yes|yeah|yep|yup|sure|ok|okay|confirm|confirmed|do it|go ahead)"
     r"( (yes|please|sure|confirm|do it|go ahead|thanks|thank you))*"
@@ -152,31 +155,41 @@ TOOL = {
 }
 
 
-async def control(inp: dict, session: dict, *, is_admin: bool, always_confirm: bool = False) -> str:
-    """Handle a control_device tool call: run it, or hold it for the user's confirmation.
+class NotAllowed(Exception):
+    """Why a call can't run, worded for the person. `for_model` is what Claude hears instead."""
 
-    What an admin has to confirm, turning automations on or off, and whatever `admin_only`
-    lists is refused for others.
+    def __init__(self, reason: str, for_model: str = "", admins_only: bool = False):
+        super().__init__(reason)
+        self.for_model = for_model or f"Nothing was changed: {reason}"
+        self.admins_only = admins_only
+
+
+async def _check(ids: Any, service: Any, data: Any, *, is_admin: bool) -> tuple[dict, bool]:
+    """Turn a request into a call that `_run` takes, and say whether it needs a yes first.
+
+    Every way to control a device goes through here. What an admin has to confirm, turning
+    automations on or off, and whatever `admin_only` lists is refused for others.
     """
-    ids, service, data = inp.get("entity_ids"), inp.get("service"), inp.get("data") or {}
-    if not isinstance(ids, list) or not ids or not all(isinstance(i, str) and "." in i for i in ids):
-        return "Invalid call: entity_ids must be a non-empty list of entity ids. Nothing was changed."
+    if not isinstance(ids, list) or not ids or not all(isinstance(i, str) and _ENTITY_ID.fullmatch(i) for i in ids):
+        reason = "entity_ids must be a non-empty list of entity ids."
+        raise NotAllowed(reason, f"Invalid call: {reason} Nothing was changed.")
     if not isinstance(service, str) or not isinstance(data, dict):
-        return "Invalid call: service must be a string and data an object. Nothing was changed."
+        reason = "service must be a string and data an object."
+        raise NotAllowed(reason, f"Invalid call: {reason} Nothing was changed.")
     ids = list(dict.fromkeys(ids))
 
     domains = {i.split(".", 1)[0] for i in ids}
     if len(domains) > 1:
-        return "Nothing was changed: make one call per domain."
+        raise NotAllowed("make one call per domain.")
     domain = domains.pop()
     if service not in ALLOWED_SERVICES.get(domain, set()):
         allowed = ", ".join(sorted(ALLOWED_SERVICES.get(domain, set()))) or "none"
-        return f"Nothing was changed: {domain}.{service} is not allowed. Allowed for {domain}: {allowed}."
+        raise NotAllowed(f"{domain}.{service} is not allowed. Allowed for {domain}: {allowed}.")
     if bad := _TARGET_KEYS & data.keys():
-        return f"Nothing was changed: put targets in entity_ids, not in data ({', '.join(sorted(bad))})."
+        raise NotAllowed(f"put targets in entity_ids, not in data ({', '.join(sorted(bad))}).")
 
-    if domain == "automation" and not is_admin:
-        return f"Nothing was changed: {_ADMINS_ONLY}"
+    if not is_admin:
+        await _check_member(domain, ids, data)
 
     entities = []
     for entity_id in ids:
@@ -184,13 +197,14 @@ async def control(inp: dict, session: dict, *, is_admin: bool, always_confirm: b
             entities.append(await bridge.get_entity(entity_id))
         except httpx.HTTPStatusError as e:
             if e.response.status_code == 404:
-                return f"Nothing was changed: {entity_id} does not exist. Use an id from the entity list."
-            return f"Nothing was changed: could not look up {entity_id}: {e}"
+                raise NotAllowed(f"{entity_id} does not exist.",
+                                 f"Nothing was changed: {entity_id} does not exist. Use an id from the entity list.")
+            raise NotAllowed(f"could not look up {entity_id}: {e}")
         except httpx.HTTPError as e:
-            return f"Nothing was changed: could not reach the Home Assistant bridge: {e}"
+            raise NotAllowed(f"could not reach the Home Assistant bridge: {e}")
     if offline := [_name(e) for e in entities if e.get("state") == "unavailable"]:
-        return (f"Nothing was changed: {', '.join(offline)} is unavailable in Home Assistant "
-                "(offline or disconnected). Tell the user.")
+        reason = f"{', '.join(offline)} is unavailable in Home Assistant (offline or disconnected)."
+        raise NotAllowed(reason, f"Nothing was changed: {reason} Tell the user.")
 
     call = {
         "domain": domain,
@@ -200,17 +214,69 @@ async def control(inp: dict, session: dict, *, is_admin: bool, always_confirm: b
         "data": data,
         "text": _describe(service, entities, data),
     }
-    if not is_admin and await _is_refused(domain, ids, data):
-        return f"Nothing was changed: {_ADMINS_ONLY}"
-    if always_confirm or await _needs_confirmation(domain, service, entities, data):
-        if not is_admin:
-            return f"Nothing was changed: {_ADMINS_ONLY}"
+    needs_yes = await _needs_confirmation(domain, service, entities, data)
+    if needs_yes and not is_admin:
+        raise _admins_only()
+    return call, needs_yes
+
+
+def _admins_only() -> NotAllowed:
+    return NotAllowed("Only an admin can do that.", f"Nothing was changed: {_ADMINS_ONLY}", admins_only=True)
+
+
+async def _check_member(domain: str, ids: list[str], data: dict) -> None:
+    """Refuse what only admins may do. Comes before any other look at the devices, because
+    whether a hidden one exists, what it is called or whether it is offline is hidden too."""
+    if domain == "automation":
+        raise _admins_only()
+    try:
+        entities, registry_available = await bridge.get_entities()
+    except httpx.HTTPError:
+        raise _admins_only()  # can't tell
+    if not set(ids) <= {e["entity_id"] for e in admin_only.visible(entities, registry_available)}:
+        reason = "That doesn't exist, or only an admin of this app may see it."
+        raise NotAllowed(reason, f"Nothing was changed: {reason} Tell the user so.", admins_only=True)
+    try:
+        steps = [
+            (await bridge.get_script_config(i.split(".", 1)[1]))["sequence"] for i in ids
+        ] if domain == "script" else None
+    except (KeyError, httpx.HTTPError):
+        raise _admins_only()  # can't tell
+    if admin_only.is_refused(ids, data, {e["entity_id"]: e for e in entities}, registry_available, steps):
+        raise _admins_only()
+
+
+async def control(inp: dict, session: dict, *, is_admin: bool, always_confirm: bool = False) -> str:
+    """Handle a control_device tool call: run it, or hold it for the user's confirmation."""
+    try:
+        call, needs_yes = await _check(
+            inp.get("entity_ids"), inp.get("service"), inp.get("data") or {}, is_admin=is_admin)
+        if always_confirm and not is_admin:
+            raise _admins_only()
+    except NotAllowed as e:
+        return e.for_model
+    if always_confirm or needs_yes:
         return _hold(call, session)
 
     ok, message, states = await _run(call)
     _emit(session, {"device_action": {"text": call["text"] if ok else message, "ok": ok}})
     return json.dumps({"ok": ok, "confirmed": ok and _is_confirmed(call, states),
                        "result": message, "states": states})
+
+
+async def press(ids: list[str], service: str, data: dict, *, is_admin: bool) -> tuple[Optional[dict], str]:
+    """A person used a control on the home screen. The same rules as for Claude's calls.
+
+    Returns the call if they have to confirm it first, else what happened. Raises NotAllowed.
+    """
+    call, needs_yes = await _check(ids, service, data, is_admin=is_admin)
+    return (call, "") if needs_yes else (None, await run(call))
+
+
+async def run(call: dict) -> str:
+    """Do a call or a repair that needs no further yes. Returns what went wrong, or nothing."""
+    ok, message = await repairs.run(call) if "repair" in call else (await _run(call))[:2]
+    return "" if ok else message
 
 
 def _hold(call: dict, session: dict) -> str:
@@ -356,19 +422,6 @@ def _describe(service: str, entities: list[dict], data: dict) -> str:
         for k, v in data.items() if k != "code"
     ]
     return f"{text} ({', '.join(options)})" if options else text
-
-
-async def _is_refused(domain: str, entity_ids: list[str], data: dict) -> bool:
-    """Whether the call reaches something only admins may use, or can't be judged."""
-    try:
-        entities, registry_available = await bridge.get_entities()
-        steps = [
-            (await bridge.get_script_config(i.split(".", 1)[1]))["sequence"] for i in entity_ids
-        ] if domain == "script" else None
-    except (KeyError, httpx.HTTPError):
-        return True
-    home = {e["entity_id"]: e for e in entities}
-    return admin_only.is_refused(entity_ids, data, home, registry_available, steps)
 
 
 async def _needs_confirmation(domain: str, service: str, entities: list[dict], data: dict) -> bool:

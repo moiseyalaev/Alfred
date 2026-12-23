@@ -180,8 +180,9 @@ func (c *Cache) IsStale() bool {
 
 // Area represents a Home Assistant area (room/zone).
 type Area struct {
-	ID   string
-	Name string
+	ID         string
+	Name       string
+	FloorLevel *int // 0 is the ground floor; nil if the area has no floor, or the floor no level
 }
 
 // Device represents a Home Assistant device.
@@ -201,6 +202,8 @@ type EntityMeta struct {
 	UniqueID   string // integration's id; for scripts it is the config key
 	DeviceID   string
 	AreaID     string // entity-level area; overrides Device.AreaID when set
+	Category   string // "config" or "diagnostic" for a device's settings and technical readings
+	Hidden     bool   // Home Assistant leaves it out of its own dashboards
 }
 
 // EnrichedEntity combines Entity state data with registry metadata.
@@ -211,6 +214,9 @@ type EnrichedEntity struct {
 	DeviceName   string `json:"device_name,omitempty"`
 	Manufacturer string `json:"manufacturer,omitempty"`
 	Model        string `json:"model,omitempty"`
+	FloorLevel   *int   `json:"floor_level,omitempty"`
+	Category     string `json:"category,omitempty"`
+	Hidden       bool   `json:"hidden,omitempty"`
 }
 
 // RegistryCache holds area, device, and entity registry data fetched via WebSocket.
@@ -274,6 +280,23 @@ func (rc *RegistryCache) RegistryID(entityID string) string {
 	rc.mu.RLock()
 	defer rc.mu.RUnlock()
 	return rc.entities[entityID].RegistryID
+}
+
+// WithRegistry adds everything the registries know about an entity to its state.
+func (rc *RegistryCache) WithRegistry(e Entity) EnrichedEntity {
+	out := EnrichedEntity{Entity: e}
+	out.AreaName, out.DeviceName, out.Manufacturer, out.Model = rc.Enrich(e.EntityID)
+
+	rc.mu.RLock()
+	defer rc.mu.RUnlock()
+	meta := rc.entities[e.EntityID]
+	out.RegistryID, out.Category, out.Hidden = meta.RegistryID, meta.Category, meta.Hidden
+	areaID := meta.AreaID
+	if areaID == "" {
+		areaID = rc.devices[meta.DeviceID].AreaID
+	}
+	out.FloorLevel = rc.areas[areaID].FloorLevel
+	return out
 }
 
 // Enrich returns area name, device name, manufacturer, and model for an entity.

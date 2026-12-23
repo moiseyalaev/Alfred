@@ -17,6 +17,8 @@
   --text-primary: #e1e3e8;
   --text-secondary: #8b8fa3;
   --text-muted: #5c6070;
+  --text-soft: #a3a7b8;  /* small text that has to be readable */
+  --lit: #e8c878;  /* whatever is switched on in the home */
   --border: #2a2e38;
   --border-focus: #18bcf2;
   --accent: #18bcf2;

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Literal, Optional
+from typing import Annotated, Literal, Optional
 
 from pydantic import BaseModel, Field
 
@@ -80,6 +80,23 @@ class UpdateUserRequest(BaseModel):
     role: Literal["admin", "member"] = "member"
     password: str = Field("", max_length=1000)
     ha_user_id: Optional[str] = None
+
+
+class DeviceSettings(BaseModel, extra="forbid"):
+    brightness_pct: Optional[int] = Field(None, ge=1, le=100)
+    temperature: Optional[float] = Field(None, allow_inf_nan=False)
+
+
+class DeviceRequest(BaseModel):
+    """A press on a device's control on the home screen."""
+
+    entity_ids: list[Annotated[str, Field(pattern=r"^[a-z_]+\.[a-z0-9_]+$", max_length=255)]] = Field(min_length=1, max_length=100)
+    service: str
+    data: DeviceSettings = DeviceSettings()
+
+
+class ConfirmRequest(BaseModel):
+    id: str = Field(max_length=100)
 
 
 class AdminOnlyRequest(BaseModel):

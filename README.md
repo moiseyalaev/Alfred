@@ -92,6 +92,7 @@ A device can also write a sentence into a log that is meant to make the agent do
 
 ## Features
 
+- A home screen that shows your home as a house: rooms light up with their lamps, and a tap on one gives you its devices (see below)
 - Control devices by typing or speaking, with the resulting state read back from Home Assistant
 - Streaming chat with an agentic tool-use loop
 - Live device context: entity states plus area and device names
@@ -162,6 +163,14 @@ For development with hot reload (frontend on `:5173`, backend on `:8000`, bridge
 ```bash
 just dev
 ```
+
+## The home screen
+
+The app opens on a drawing of your house with one room for each area in Home Assistant. Lit rooms glow, blinds and the garage door move, and the sky follows the sun. Tap a room for its switches, dimmers, blinds, locks, thermostat and media players. Your scenes are above the message box, and "What just happened" lists the changes of the last 24 hours with the automation, person or device behind each one. That list is for admins.
+
+Rooms go on the floors you set in Home Assistant (Settings, Areas). Without floors, the app guesses from the names: bedrooms, bathrooms and offices upstairs, and a garage or garden beside the house. Devices without an area are in the attic. Settings, sensors and anything hidden in Home Assistant are left out.
+
+The controls follow the same rules as the chat: locks, garage doors and the like ask you to confirm, and members only get what they may use.
 
 ## People and profiles
 

@@ -1,0 +1,168 @@
+"""What the home screen shows: rooms, the devices in them, scenes, and what changed lately.
+
+Only what a person would look for in a room. Settings and technical readings of a device, and
+whatever Home Assistant hides, are left out; Claude still knows about them.
+"""
+from __future__ import annotations
+
+import re
+from statistics import median
+from typing import Any, Optional
+
+from . import admin_only, devices
+
+ACTIVITY_HOURS = 24
+MAX_CHANGES = 30
+
+_ON_OFF = {"turn_on", "turn_off"}
+# What the controls in DeviceRow.jsx and the scene buttons do. Everything else is for the chat.
+CONTROLS = {
+    **dict.fromkeys(("light", "switch", "fan", "humidifier"), _ON_OFF),
+    "lock": {"lock", "unlock"},
+    "cover": {"open_cover", "close_cover"},
+    "valve": {"open_valve", "close_valve"},
+    "climate": {"turn_on", "set_temperature"},
+    "media_player": _ON_OFF | {"media_play", "media_pause"},
+    "scene": {"turn_on"},
+}
+# Temperatures that say nothing about the room
+_NOT_THE_ROOM = {"fridge", "refrigerator", "freezer", "oven", "water", "boiler", "cpu", "processor", "battery", "device", "chip"}
+_NO_STATE = {"unavailable", "unknown", None}
+
+
+def _attributes(entity: dict) -> dict:
+    return entity.get("attributes") or {}
+
+
+def _name(entity: dict) -> str:
+    return _attributes(entity).get("friendly_name") or entity["entity_id"]
+
+
+def _is_shown(entity: dict) -> bool:
+    return entity["entity_id"].split(".", 1)[0] in CONTROLS and not entity["entity_id"].startswith("scene.") and not entity.get("category") and not entity.get("hidden")
+
+
+def shown_ids(entities: list[dict]) -> list[str]:
+    return [e["entity_id"] for e in entities if _is_shown(e)]
+
+
+def _number(value: Any) -> Optional[float]:
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if number == number and abs(number) != float("inf") else None
+
+
+def _percent(value: Any, full: float = 100) -> Optional[int]:
+    number = _number(value)
+    return None if number is None else max(0, min(100, round(number * 100 / full)))
+
+
+def _device(entity: dict, *, may_use: bool) -> dict:
+    kind, attributes = entity["entity_id"].split(".", 1)[0], _attributes(entity)
+    out = {
+        "id": entity["entity_id"],
+        "name": _name(entity),
+        "kind": kind,
+        "state": entity["state"],
+        "may_use": may_use,
+        "device_class": attributes.get("device_class"),
+    }
+    if kind == "light":
+        modes = attributes.get("supported_color_modes") or []
+        out["dimmable"] = any(m not in ("onoff", "unknown") for m in modes) or "brightness" in attributes
+        out["level"] = _percent(attributes.get("brightness"), 255)
+    elif kind == "fan":
+        out["level"] = _percent(attributes.get("percentage"))
+    elif kind in ("cover", "valve"):
+        out["level"] = _percent(attributes.get("current_position"))
+    elif kind == "climate":
+        out |= {
+            "temperature": _number(attributes.get("current_temperature")),
+            "target": _number(attributes.get("temperature")),
+            "step": _number(attributes.get("target_temp_step")) or 0.5,
+            "min": _number(attributes.get("min_temp")),
+            "max": _number(attributes.get("max_temp")),
+        }
+    elif kind == "media_player":
+        out["title"] = attributes.get("media_title") or attributes.get("source")
+    return out
+
+
+def _temperature(entities: list[dict]) -> Optional[float]:
+    """How warm a room is, from its sensors or else its thermostat."""
+    def words(entity: dict) -> set[str]:
+        return set(re.findall(r"[a-z]+", f"{entity['entity_id']} {_name(entity)}".lower()))
+
+    sensors = [
+        _number(e["state"]) for e in entities
+        if e["entity_id"].startswith("sensor.") and _attributes(e).get("device_class") == "temperature"
+        and not e.get("category") and not e.get("hidden") and not words(e) & _NOT_THE_ROOM
+    ]
+    thermostats = [_number(_attributes(e).get("current_temperature")) for e in entities
+                   if e["entity_id"].startswith("climate.")]
+    for found in (sensors, thermostats):
+        if known := [t for t in found if t is not None]:
+            return round(median(known), 1)
+    return None
+
+
+def describe(entities: list[dict], registry_available: bool, *, is_admin: bool) -> dict:
+    """The whole home as `GET /api/home` returns it.
+
+    Takes what `bridge.get_entities()` returns for the whole home. People who aren't admins get
+    only what they may know about, and `may_use` says what they may control.
+    """
+    home = {e["entity_id"]: e for e in entities}
+    seen = entities if is_admin else admin_only.visible(entities, registry_available)
+
+    def may_use(entity: dict) -> bool:
+        # Only to leave out a control that would be refused. devices.press decides.
+        return is_admin or not (
+            any(map(devices.is_risky_itself, admin_only.reach(entity, home)))
+            or admin_only.is_refused([entity["entity_id"]], {}, home, registry_available))
+
+    areas: dict[str, list[dict]] = {}
+    for entity in seen:
+        areas.setdefault(entity.get("area_name") or "", []).append(entity)
+
+    rooms = []
+    for name, inside in areas.items():
+        found = sorted((_device(e, may_use=may_use(e)) for e in inside if _is_shown(e)),
+                       key=lambda d: (d["name"].lower(), d["id"]))
+        temperature = _temperature(inside) if name else None
+        if found or temperature is not None:
+            floor = next((e["floor_level"] for e in inside if e.get("floor_level") is not None), None)
+            rooms.append({"name": name, "floor": floor, "temperature": temperature, "devices": found})
+
+    sun = home.get("sun.sun")
+    return {
+        "rooms": sorted(rooms, key=lambda r: (not r["name"], r["name"].lower())),  # devices without a room last
+        "scenes": sorted((
+            {"id": e["entity_id"], "name": _name(e)} for e in seen
+            if e["entity_id"].startswith("scene.") and e["state"] != "unavailable" and not e.get("hidden") and may_use(e)
+        ), key=lambda s: s["name"].lower()),
+        "is_night": bool(sun) and sun["state"] == "below_horizon",
+    }
+
+
+def _who(entry: dict, people: dict[str, str]) -> dict:
+    """Who or what made a change."""
+    source = entry.get("context_entity_id")
+    if source and source != entry.get("entity_id"):
+        kind = source.split(".", 1)[0]
+        name = entry.get("context_name") or entry.get("context_entity_id_name") or source
+        return {"by": kind if kind in ("automation", "script", "scene") else "device", "who": name}
+    if user_id := entry.get("context_user_id"):
+        return {"by": "person", "who": people.get(user_id)}
+    return {"by": "unknown", "who": None}
+
+
+def recent_changes(entries: list[dict], people: dict[str, str]) -> list[dict]:
+    """`entries` is Home Assistant's logbook, in any order. `people`: names by Home Assistant user id."""
+    changes = [
+        {"at": e["when"], "id": e["entity_id"], "name": e.get("name") or e["entity_id"], "state": e["state"], **_who(e, people)}
+        for e in entries if e.get("entity_id") and e.get("state") not in _NO_STATE
+    ]
+    return sorted(changes, key=lambda c: c["at"], reverse=True)[:MAX_CHANGES]

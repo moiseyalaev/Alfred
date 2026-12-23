@@ -17,12 +17,14 @@ from fastapi.staticfiles import StaticFiles
 from .access import AccessMiddleware
 from .auth import AuthMiddleware, Refused, current_user, invalid_response, refused_response
 from .auth import router as auth_router
-from . import admin_only, logs, scenes, setup_forms, speech, tools, usage, users, versions
+from . import admin_only, home, logs, questions, scenes, setup_forms, speech, tools, usage, users, versions
 from .bridge_client import (
     close_client,
     get_entities,
     get_entity,
+    get_ha_users,
     get_ha_version,
+    get_logbook,
     get_registry_status,
     list_automations,
     list_scenes,
@@ -36,6 +38,8 @@ from .models import (
     AdminOnlyRequest,
     ChatRequest,
     ChooseSolutionRequest,
+    ConfirmRequest,
+    DeviceRequest,
     DiffRequest,
     LoadForEditRequest,
     ResetDayRequest,
@@ -472,6 +476,61 @@ async def set_usage_reset_day(req: ResetDayRequest):
     return JSONResponse(usage.current_cycle())
 
 
+_CANT_READ_HOME = "Can't read the devices from Home Assistant right now."
+
+
+@app.get("/api/home")
+async def home_now(user: dict = Depends(current_user)):
+    """The rooms and what is in them, as Home Assistant has them right now."""
+    try:
+        entities, registry_available = await get_entities()
+    except Exception as exc:
+        log.warning("home: could not read the devices: %s", exc)
+        return JSONResponse({"error": _CANT_READ_HOME}, status_code=502)
+    return home.describe(entities, registry_available, is_admin=user["role"] == users.ADMIN)
+
+
+@app.post("/api/devices")
+async def press_device(req: DeviceRequest, user: dict = Depends(current_user)):
+    """Change devices from the home screen, or return what the person has to confirm first."""
+    if req.service not in home.CONTROLS.get(req.entity_ids[0].split(".", 1)[0], set()):
+        return JSONResponse({"error": "The home screen has no such control. Ask in the chat."}, status_code=400)
+    try:
+        call, problem = await devices.press(
+            req.entity_ids, req.service, req.data.model_dump(exclude_none=True), is_admin=user["role"] == users.ADMIN)
+    except devices.NotAllowed as exc:
+        return JSONResponse({"error": str(exc)}, status_code=403 if exc.admins_only else 400)
+    return questions.ask(user["id"], call) if call else {"problem": problem or None}
+
+
+@app.post("/api/confirm")
+async def confirm(req: ConfirmRequest, user: dict = Depends(current_user)):
+    """The person said yes to what a control asked."""
+    call = questions.confirmed(user["id"], req.id)
+    if call is None:
+        return JSONResponse({"error": "That took too long, so nothing was changed. Try again."}, status_code=409)
+    return {"problem": await devices.run(call) or None}
+
+
+@app.get("/api/activity")
+async def activity():
+    """What changed in the home lately, newest first, and who or what did it."""
+    try:
+        entities, _ = await get_entities()
+        ids = home.shown_ids(entities)
+        parts = await asyncio.gather(*(
+            get_logbook(ids[i:i + 100], home.ACTIVITY_HOURS) for i in range(0, len(ids), 100)))  # short URLs
+    except Exception as exc:
+        log.warning("activity: could not read it: %s", exc)
+        return JSONResponse({"error": "Can't read what happened from Home Assistant right now."}, status_code=502)
+    try:
+        people = {p["id"]: p["name"] for p in await get_ha_users()}
+    except Exception as exc:  # needs an administrator's token
+        log.warning("activity: could not read who is who: %s", exc)
+        people = {}
+    return {"changes": home.recent_changes([e for part in parts for e in part], people)}
+
+
 @app.get("/api/admin-only")
 async def list_admin_only():
     """Every device, and whether only admins may use it: always, because it is marked, or not."""
@@ -479,7 +538,7 @@ async def list_admin_only():
         entities, _ = await get_entities()
     except Exception as exc:
         log.warning("admin-only: could not list devices: %s", exc)
-        return JSONResponse({"error": "Can't read the devices from Home Assistant right now."}, status_code=502)
+        return JSONResponse({"error": _CANT_READ_HOME}, status_code=502)
     marked = admin_only.marks()
     return {"devices": sorted((
         {

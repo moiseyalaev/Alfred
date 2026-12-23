@@ -1,4 +1,5 @@
-import { Zap, Lightbulb, Thermometer, Shield, Stethoscope } from 'lucide-react'
+import { Lightbulb, Thermometer, Shield, Stethoscope } from 'lucide-react'
+import AlfredFace from './AlfredFace'
 import styles from './EmptyState.module.css'
 
 const forEveryone = [{ icon: Lightbulb, text: 'Turn on the living room lights' }]
@@ -15,7 +16,7 @@ export default function EmptyState({ onSuggestion, isAdmin }) {
     <div className={styles.container}>
       <div className={styles.orbContainer}>
         <div className={styles.orb}>
-          <Zap size={32} />
+          <AlfredFace />
         </div>
         <div className={styles.orbRing} />
         <div className={styles.orbRing2} />

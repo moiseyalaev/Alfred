@@ -3,6 +3,8 @@ import useChat from './hooks/useChat'
 import useVoice from './hooks/useVoice'
 import useMediaQuery, { PHONE_QUERY } from './hooks/useMediaQuery'
 import useStatus from './hooks/useStatus'
+import useHome from './hooks/useHome'
+import { summarize } from './hooks/deviceControls'
 import Header from './components/Header'
 import EmptyState from './components/EmptyState'
 import ChatMessage from './components/ChatMessage'
@@ -14,6 +16,8 @@ import HistoryPanel from './components/HistoryPanel'
 import SpendingPanel from './components/SpendingPanel'
 import ProfilePanel from './components/ProfilePanel'
 import ChatInput from './components/ChatInput'
+import HomeView from './components/HomeView'
+import Navigation from './components/Navigation'
 import styles from './App.module.css'
 
 // Split direction: 'horizontal' = chat|panel, 'vertical' = chat/panel
@@ -43,10 +47,14 @@ export default function App({ user, onUserChange, onSignOut }) {
   const isPhone = useMediaQuery(PHONE_QUERY)
   const [phoneTab, setPhoneTab] = useState('chat')
   const [shownAutomation, setShownAutomation] = useState(null)
+  const [view, setView] = useState('home')
+  const [isTalking, setIsTalking] = useState(false) // on the home screen, showing the reply there
+  const [text, setText] = useState('') // in the message box, which every screen has
   if (chat.pendingAutomation !== shownAutomation) {
     // A new draft arrived (or was dismissed): bring the relevant tab forward
     setShownAutomation(chat.pendingAutomation)
     setPhoneTab(chat.pendingAutomation ? 'yaml' : 'chat')
+    if (chat.pendingAutomation) setView('chat') // drafts are edited and saved there
   }
 
   const [showHistory, setShowHistory] = useState(false)
@@ -58,6 +66,17 @@ export default function App({ user, onUserChange, onSignOut }) {
   const closeProfile = useCallback(() => setShowProfile(false), [])
 
   const voice = useVoice()
+
+  const home = useHome({ isShown: view === 'home', withActivity: isAdmin })
+  const { refresh } = home
+  useEffect(() => {
+    if (!chat.isStreaming) refresh() // the reply may have changed something
+  }, [chat.isStreaming, refresh])
+
+  const openChat = useCallback(() => {
+    setView('chat')
+    setIsTalking(false)
+  }, [])
 
   // Scroll to bottom when a new message is added (non-streaming) or continuously
   // during streaming via the interval. A single effect avoids redundant scrollTo
@@ -81,7 +100,7 @@ export default function App({ user, onUserChange, onSignOut }) {
     if (isPhone && phoneTab === 'chat') {
       scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight })
     }
-  }, [isPhone, phoneTab])
+  }, [isPhone, phoneTab, view])
 
   // Speak the last assistant message once streaming completes
   useEffect(() => {
@@ -143,53 +162,82 @@ export default function App({ user, onUserChange, onSignOut }) {
   const isWaiting = chat.isLoading && !chat.isConfirming && !visibleMessages.at(-1)?.isStreaming
   const rows = isWaiting ? [...visibleMessages, WAITING_REPLY] : visibleMessages
 
+  const renderRow = (msg, i) => (
+    <ChatMessage
+      key={i}
+      {...msg}
+      onChooseSolution={chat.chooseSolution}
+      disabled={chat.isLoading || chat.isStreaming}
+    />
+  )
+  const latest = (
+    <>
+      {chat.pendingAction && !chat.isStreaming && (
+        <ActionConfirm actions={chat.pendingAction.actions} onAnswer={chat.answerAction} />
+      )}
+      {chat.isConfirming && <DeployBanner />}
+      {chat.error && <div className={styles.error}>{chat.error}</div>}
+    </>
+  )
+  const input = (
+    <ChatInput
+      text={text}
+      setText={setText}
+      isCompact={view === 'home'}
+      onSend={(message) => {
+        setIsTalking(view === 'home')
+        chat.send(message)
+      }}
+      onLoadForEdit={isAdmin ? (item) => {
+        setView('chat')
+        return chat.loadExistingForEdit(item)
+      } : null}
+      disabled={chat.isLoading || chat.isStreaming}
+      isDeploying={chat.isConfirming}
+      isListening={voice.isListening}
+      isFinishing={voice.isFinishing}
+      transcript={voice.transcript}
+      onStartListening={voice.startListening}
+      onStopListening={voice.stopListening}
+      hasRecognition={voice.hasRecognition}
+      canChooseEngine={voice.canChooseEngine}
+      speechEngine={voice.speechEngine}
+      onChooseEngine={voice.setSpeechEngine}
+      voiceError={voice.voiceError}
+      onClearVoiceError={voice.clearVoiceError}
+    />
+  )
+
   const chatPane = (
     <div className={styles.chatPane}>
-      <div className={styles.chatScroll} ref={scrollRef}>
+      <div className={styles.chatScroll} ref={view === 'chat' ? scrollRef : null}>
         {isEmpty ? (
           <EmptyState onSuggestion={chat.send} isAdmin={isAdmin} />
         ) : (
           <div className={styles.messages}>
-            {rows.map((msg, i) => (
-              <ChatMessage
-                key={i}
-                {...msg}
-                onChooseSolution={chat.chooseSolution}
-                disabled={chat.isLoading || chat.isStreaming}
-              />
-            ))}
-            {chat.pendingAction && !chat.isStreaming && (
-              <ActionConfirm actions={chat.pendingAction.actions} onAnswer={chat.answerAction} />
-            )}
-            {chat.isConfirming && <DeployBanner />}
-            {chat.error && <div className={styles.error}>{chat.error}</div>}
+            {rows.map(renderRow)}
+            {latest}
           </div>
         )}
       </div>
-      <ChatInput
-        onSend={chat.send}
-        onLoadForEdit={isAdmin ? chat.loadExistingForEdit : null}
-        disabled={chat.isLoading || chat.isStreaming}
-        isDeploying={chat.isConfirming}
-        isListening={voice.isListening}
-        isFinishing={voice.isFinishing}
-        transcript={voice.transcript}
-        onStartListening={voice.startListening}
-        onStopListening={voice.stopListening}
-        hasRecognition={voice.hasRecognition}
-        canChooseEngine={voice.canChooseEngine}
-        speechEngine={voice.speechEngine}
-        onChooseEngine={voice.setSpeechEngine}
-        voiceError={voice.voiceError}
-        onClearVoiceError={voice.clearVoiceError}
-      />
+      {view === 'chat' && input}
     </div>
   )
+
+  // The home screen shows what was asked there last, and the answer
+  const lastAsked = rows.findLastIndex(m => m.role === 'user')
+  const talk = isTalking && (
+    <div className={styles.talk} ref={scrollRef}>
+      {rows.slice(Math.max(lastAsked, 0)).map(renderRow)}
+      {latest}
+    </div>
+  )
+  const navigation = <Navigation view={view} onChange={v => v === 'chat' ? openChat() : setView(v)} isBottom={isPhone} />
 
   return (
     <>
       <Header
-        onReset={chat.reset}
+        onReset={view === 'chat' ? chat.reset : null}
         onOpenHistory={() => setShowHistory(true)}
         onOpenSpending={() => setShowSpending(true)}
         onOpenProfile={() => setShowProfile(true)}
@@ -197,6 +245,8 @@ export default function App({ user, onUserChange, onSignOut }) {
         voiceEnabled={voice.voiceEnabled}
         onToggleVoice={() => voice.setVoiceEnabled(v => !v)}
         hasRecognition={voice.hasRecognition}
+        summary={view === 'home' && home.rooms && summarize(home.rooms)}
+        navigation={!isPhone && navigation}
       />
 
       {showHistory && <HistoryPanel onClose={closeHistory} />}
@@ -209,7 +259,7 @@ export default function App({ user, onUserChange, onSignOut }) {
 
       {!registryAvailable && <StatusBanner />}
 
-      {showPanel && isPhone && (
+      {view === 'chat' && showPanel && isPhone && (
         <div className={styles.tabs} role="tablist">
           {[['chat', 'Chat'], ['yaml', 'Draft YAML']].map(([id, label]) => (
             <button
@@ -228,11 +278,24 @@ export default function App({ user, onUserChange, onSignOut }) {
         </div>
       )}
 
+      {view === 'home' && (
+        <HomeView
+          home={home}
+          isPhone={isPhone}
+          isAdmin={isAdmin}
+          talk={talk}
+          onCloseTalk={() => setIsTalking(false)}
+          onOpenChat={openChat}
+          input={input}
+        />
+      )}
+
+      {/* Stays mounted, which keeps edits to the draft */}
       {showPanel ? (
         <div
           ref={splitContainerRef}
           className={styles.splitContainer}
-          style={{ flexDirection: splitDir === 'horizontal' ? 'row' : 'column' }}
+          style={{ flexDirection: splitDir === 'horizontal' ? 'row' : 'column', display: view === 'chat' ? undefined : 'none' }}
         >
           {/* Chat pane */}
           <div
@@ -281,10 +344,9 @@ export default function App({ user, onUserChange, onSignOut }) {
           </div>
         </div>
       ) : (
-        <div className={styles.fullChat}>
-          {chatPane}
-        </div>
+        view === 'chat' && <div className={styles.fullChat}>{chatPane}</div>
       )}
+      {isPhone && navigation}
     </>
   )
 }
