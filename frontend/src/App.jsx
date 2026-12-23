@@ -3,6 +3,7 @@ import useChat from './hooks/useChat'
 import useVoice from './hooks/useVoice'
 import useMediaQuery, { PHONE_QUERY } from './hooks/useMediaQuery'
 import useStatus from './hooks/useStatus'
+import idForChat from './hooks/idForChat'
 import useHome from './hooks/useHome'
 import useWorkshop from './hooks/useWorkshop'
 import { summarize } from './hooks/deviceControls'
@@ -191,23 +192,22 @@ export default function App({ user, onUserChange, onSignOut }) {
     openChat()
     chat.send(message)
   }
-  // What a message from the workshop is about. Connections go by their id: a device can
-  // give itself any name, also one that reads like an order to Claude.
+  // What a message from the workshop is about
   const automation = workshop.automations.list?.find(a => a.id === workshopItem) ?? (isPhone ? null : workshop.automations.list?.[0])
   const connection = workshop.connections.list?.find(c => c.id === workshopItem) ?? (isPhone ? null : workshop.connections.list?.[0])
-  const about = workshopTab === 'automations' ? automation && `my automation “${automation.name}”` : connection && `the ${connection.integration} integration`
+  const about = workshopTab === 'automations' ? automation : connection
   const input = (
     <ChatInput
       text={text}
       setText={setText}
       isCompact={view !== 'chat'}
       onSend={(message) => {
-        if (view === 'workshop') return ask(about ? `About ${about}: ${message}` : message)
+        if (view === 'workshop') return ask(about ? `About ${idForChat(about)}: ${message}` : message)
         setIsTalking(view === 'home')
         chat.send(message)
       }}
       onLoadForEdit={isAdmin ? setEditing : null}
-      placeholder={view === 'workshop' ? (about ? `Tell Alfred about ${about}` : 'Ask Alfred about your home') : null}
+      placeholder={view === 'workshop' ? (about ? `Tell Alfred about “${about.name}”` : 'Ask Alfred about your home') : null}
       disabled={chat.isLoading || chat.isStreaming}
       isDeploying={chat.isConfirming}
       isListening={voice.isListening}

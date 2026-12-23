@@ -185,7 +185,7 @@ Risky `control_device` calls (locks, alarms, garage doors, valves, sirens, and s
 - `workshop.py` reports only what is certainly wrong, such as an entity that no longer exists. Whether an automation does what someone wanted is for Claude: "Find a fix" sends a message to the chat. Better miss a problem than show a false one.
 - A trigger, condition or action that `plain_words.py` doesn't know is named by its type. Add a method for it and a case in `test_plain_words.py`.
 - `connections.overview` says what helps: one of Home Assistant's forms (`SetupCard.jsx`, the same as in the chat) or a repair. `POST /api/repairs` always goes through `repairs.prepare` and `questions.ask`.
-- A message about a connection names only its integration id. A device can give itself any name, also one that reads like an order to Claude.
+- A message to the chat names an automation or connection only by its id (`idForChat.js`). A device or a shared automation can have a name that reads like an order, and Claude would take it for the person's own words.
 
 ### Frontend split-pane design
 

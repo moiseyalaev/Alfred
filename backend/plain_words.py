@@ -8,6 +8,8 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from .redact import redact
+
 MAX_LINES = 8
 
 _ENTITY_ID = re.compile(r"\b([a-z_]+)\.([a-z0-9_]+)\b")
@@ -67,8 +69,22 @@ def _join(parts: list[str], word: str = "and") -> str:
     return parts[0] if len(parts) == 1 else f"{', '.join(parts[:-1])} {word} {parts[-1]}" if parts else ""
 
 
+_SECRET_WORDS = {"code", "codes", "pin", "pins", "password", "passwords", "passcode", "passphrase", "secret", "token", "key", "keypad"}
+
+
+def _is_template(value: Any) -> bool:
+    return isinstance(value, str) and ("{{" in value or "{%" in value)
+
+
+def _value(value: Any) -> str:
+    return "something calculated" if _is_template(value) else str(value)
+
+
 def _words(name: str) -> str:
-    return name.replace("_", " ").replace(".", " ")
+    if _is_template(name):
+        return "something calculated"
+    # Before the dots go, or an address is no longer recognized as one
+    return redact(name).replace("_", " ").replace(".", " ")
 
 
 def _duration(value: Any) -> str:
@@ -91,6 +107,8 @@ def _duration(value: Any) -> str:
 
 def _clock(value: Any) -> str:
     """HA reads an unquoted 07:00:00 in YAML as seconds in some spellings."""
+    if _is_template(value):
+        return "a calculated time"
     if isinstance(value, int):
         value = f"{value // 3600:02}:{value % 3600 // 60:02}"
     return re.sub(r"^(\d+:\d+):00$", r"\1", str(value))
@@ -134,6 +152,11 @@ class Describer:
         ids = [part.strip() for i in as_list(ids) for part in str(i).split(",")]
         return _join([self.name(i) for i in ids], word) or "something"
 
+    def _is_secret(self, step: dict) -> bool:
+        """Whether the value of what this looks at, such as a keypad's code, must not be shown."""
+        text = " ".join(f"{i} {self._names.get(str(i), '')}" for i in [*as_list(step.get("entity_id")), step.get("attribute")])
+        return bool(set(re.findall(r"[a-z]+", text.lower())) & _SECRET_WORDS)
+
     def _target(self, step: dict) -> str:
         data = step.get("data") or step.get("service_data") or {}
         target = step.get("target") or {}
@@ -175,6 +198,8 @@ class Describer:
         said = _STATES.get(classes.pop()) if len(classes) == 1 else None
         if said and to in ("on", "off"):
             return f"{who} {said[to == 'off']}"
+        if self._is_secret(t) and not (to is None and was is None):
+            return f"{who} becomes a certain value"
         if to is not None:
             return f"{who} turns {to}" if to in ("on", "off") else f"{who} becomes {self._state(to)}"
         return f"{who} is no longer {self._state(was)}" if was is not None else f"{who} changes"
@@ -188,7 +213,9 @@ class Describer:
 
     def _limits(self, step: dict) -> str:
         def limit(value: Any) -> str:
-            return self.name(value) if isinstance(value, str) and "." in value and not value[0].isdigit() else str(value)
+            return self.name(value) if isinstance(value, str) and _ENTITY_ID.fullmatch(value) else _value(value)
+        if self._is_secret(step):
+            return "past a certain value"
         above, below = step.get("above"), step.get("below")
         if above is not None and below is not None:
             return f"between {limit(above)} and {limit(below)}"
@@ -271,7 +298,8 @@ class Describer:
     def _if_state(self, c: dict) -> str:
         lasting = f" for {_duration(c['for'])}" if c.get("for") else ""
         what = f"{_words(str(c['attribute']))} of " if c.get("attribute") else ""
-        return f"{what}{self._who(c.get('entity_id'), c.get('match') == 'any' and 'or' or 'and')} is {self._state(c.get('state'))}{lasting}"
+        state = "a certain value" if self._is_secret(c) else self._state(c.get("state"))
+        return f"{what}{self._who(c.get('entity_id'), 'or' if c.get('match') == 'any' else 'and')} is {state}{lasting}"
 
     def _if_numeric_state(self, c: dict) -> str:
         return f"{self._who(c.get('entity_id'), 'and')} is {self._limits(c)}"
@@ -348,6 +376,8 @@ class Describer:
         return "something else"
 
     def _call(self, call: str, step: dict) -> str:
+        if _is_template(call):
+            return "do something calculated"
         domain, _, service = call.partition(".")
         data = step.get("data") or step.get("service_data") or {}
         data = data if isinstance(data, dict) else {}
@@ -361,8 +391,9 @@ class Describer:
         if domain == "scene" and service == "turn_on" and target:
             return f"turn on the scene {target}"
         if service == "set_temperature" and target:
-            return f"set {target} to {data.get('temperature')}°"
+            degrees = data.get("temperature")
+            return f"set {target} to a calculated temperature" if _is_template(degrees) else f"set {target} to {degrees}°"
         said = f"{_SERVICES.get(service, _words(service))} {target}".strip() if target else f"{_words(domain)}: {_words(service)}"
         if (level := data.get("brightness_pct")) is not None:
-            said += f" at {level}%"
+            said += " at a calculated level" if _is_template(level) else f" at {level}%"
         return said

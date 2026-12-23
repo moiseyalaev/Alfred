@@ -102,7 +102,7 @@ class ConfirmRequest(BaseModel):
 class RepairRequest(BaseModel):
     """A press on a connection's repair in the workshop."""
 
-    action: str
+    action: Literal["reload_integration", "enable_integration", "restart_home_assistant"]
     target: str = Field("", max_length=300)
 
 

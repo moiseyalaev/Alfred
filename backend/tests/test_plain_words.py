@@ -69,6 +69,26 @@ def test_an_alarm_code_is_never_shown():
     assert "9876" not in str(says.describe(config))
 
 
+@pytest.mark.parametrize("config", [
+    {"triggers": [{"trigger": "state", "entity_id": "sensor.alarm_code", "to": "4821"}]},
+    {"triggers": [{"trigger": "numeric_state", "entity_id": "sensor.front_pin", "above": 4820}]},
+    {"conditions": [{"condition": "state", "entity_id": "input_text.door", "state": "4821"}]},  # its name says code
+    {"actions": [{"choose": [{"conditions": [{"condition": "state", "entity_id": "input_text.keypad", "state": ["4821"]}], "sequence": []}]}]},
+    {"actions": [{"action": "light.turn_on", "target": {"entity_id": "light.a"}, "data": {"brightness_pct": "{{ 4821 }}"}}]},
+    {"actions": [{"action": "climate.set_temperature", "target": {"entity_id": "climate.a"}, "data": {"temperature": "{{ 4821 }}"}}]},
+    {"actions": [{"action": "{{ 'light.4821' }}"}]},
+    {"triggers": [{"trigger": "time", "at": "{{ 4821 }}"}]},
+    {"triggers": [{"trigger": "numeric_state", "entity_id": "sensor.a", "below": "{{ 4821 }}"}]},
+])
+def test_codes_and_templates_are_never_shown(config):
+    said = str(Describer({"input_text.door": "Door code"}, {}).describe(config))
+    assert "4821" not in said and "48" not in said and "{" not in said.strip("{}")
+
+
+def test_an_email_address_is_never_shown():
+    assert "ann" not in str(says.describe({"actions": [{"action": "notify.ann@example.com"}]}))
+
+
 def test_shortens_long_automations_and_names_the_blueprint():
     assert len(says.describe({"actions": [{"delay": 1}] * 30})["then"]) == MAX_LINES + 1
     assert says.describe({"use_blueprint": {"path": "homeassistant/motion_light.yaml"}})["when"] == ["As the blueprint “motion light” says"]

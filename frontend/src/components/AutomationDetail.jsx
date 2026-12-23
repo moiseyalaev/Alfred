@@ -1,5 +1,6 @@
 import { Pencil, Wrench } from 'lucide-react'
 import AlfredFace from './AlfredFace'
+import idForChat from '../hooks/idForChat'
 import when from '../hooks/when'
 import styles from './WorkshopView.module.css'
 
@@ -51,7 +52,7 @@ export default function AutomationDetail({ item, onTurn, onAsk, onEdit }) {
           <button
             type="button"
             className={styles.primary}
-            onClick={() => onAsk(`Find out why my automation “${name}” doesn't work, and suggest fixes.`)}
+            onClick={() => onAsk(`Find out why ${idForChat(item)} doesn't work, and suggest fixes.`)}
           >
             <Wrench size={16} aria-hidden="true" /> Find a fix
           </button>

@@ -96,6 +96,13 @@ def test_connections_offer_what_helps():
     assert seen["hue/old_firmware"]["form"] == {"kind": "repair", "integration": "hue", "id": "old_firmware"}
 
 
+def test_a_secret_in_a_repair_stays_hidden():
+    issue = {"domain": "mqtt", "issue_id": "bad_url_https://user:hunter2secret@host", "is_fixable": True}
+    raw = {"entries": [], "issues": {"issues": [issue]}}
+    assert "hunter2secret" not in str(connections.summarize(raw, []))
+    assert [i["form"] for i in connections.overview(raw, [])] == [None]
+
+
 def test_a_repair_waits_for_a_yes(client):
     repair = AsyncMock(return_value={"state": "loaded"})
     with patch.multiple("backend.bridge_client", get_connections=AsyncMock(return_value=RAW), repair=repair):
@@ -104,7 +111,7 @@ def test_a_repair_waits_for_a_yes(client):
         repair.assert_not_awaited()
         assert client.post("/api/confirm", json={"id": asked["id"]}).json() == {"problem": None}
         repair.assert_awaited_once_with("reload_integration", "e1")
-        assert client.post("/api/repairs", json={"action": "delete_integration", "target": "e1"}).status_code == 400
+        assert client.post("/api/repairs", json={"action": "delete_integration", "target": "e1"}).status_code == 422
 
 
 @pytest.mark.parametrize("path", ["workshop", "connections"])

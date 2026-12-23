@@ -128,8 +128,9 @@ def summarize(raw: dict, entities: list[dict], query: str = "", apps: Optional[l
     repairs = [
         _filled(
             integration=i["domain"],
-            issue_id=i["issue_id"] if i.get("is_fixable") else None,
-            problem=i.get("translation_key") or i["issue_id"],
+            # Without its exact id a form can't be opened, so one that holds a secret gets none
+            issue_id=i["issue_id"] if i.get("is_fixable") and redact(i["issue_id"]) == i["issue_id"] else None,
+            problem=_text(i.get("translation_key") or i["issue_id"]),
             details=_text(i.get("translation_placeholders")),
             severity=i.get("severity"),
             learn_more=_text(i.get("learn_more_url")),

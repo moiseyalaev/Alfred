@@ -1,4 +1,5 @@
 import { RefreshCw, Wrench } from 'lucide-react'
+import idForChat from '../hooks/idForChat'
 import SetupCard from './SetupCard'
 import styles from './WorkshopView.module.css'
 
@@ -8,9 +9,8 @@ const REPAIRS = {
 
 /** One integration, discovered device or suggested repair, and what can be done about it. */
 export default function ConnectionDetail({ item, onRepair, onAsk, onDone }) {
-  const { name, integration, status, details, form, repair, level } = item
-  // Only the integration's own id goes into the message: a device can give itself any name
-  const ask = () => onAsk(`Find out what is wrong with the ${integration} integration, and help me repair it.`)
+  const { name, status, details, form, repair, level } = item
+  const ask = () => onAsk(`Find out what is wrong with ${idForChat(item)}, and help me repair it.`)
   return (
     <>
       <div className={styles.titleRow}>
