@@ -2,7 +2,8 @@
 
 Every message starts with the inexpensive chat model. It controls devices and answers
 questions itself, and calls hand_off for building or debugging. The rest of that reply then
-comes from the expert model. The chat model has no tools to draft or diagnose with, so this
+comes from the expert model, which can call get_help for what it can't solve. The user can also
+ask for the strongest model by name. The chat model has no tools to draft or diagnose with, so this
 does not depend on it following its prompt.
 
 People who aren't admins get a third role: the chat model, without hand_off or anything else
@@ -12,6 +13,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import time
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
@@ -36,7 +38,7 @@ CONTEXT_DOMAINS = (
 
 @dataclass(frozen=True)
 class Role:
-    """One of the two models, with everything about its requests that must not vary."""
+    """One of the models, with everything about its requests that must not vary."""
 
     name: str
     model: str
@@ -58,9 +60,23 @@ CACHE_FOR_AN_HOUR = {"type": "ephemeral", "ttl": "1h"}
 CHAT = Role("chat", settings.chat_model, "low", 8000, tool_module.CHAT_TOOLS, CACHE_FOR_AN_HOUR)
 MEMBER = Role("member", settings.chat_model, "low", 8000, tool_module.MEMBER_TOOLS, CACHE_FOR_AN_HOUR)
 # propose_solutions carries up to three complete automations
-EXPERT = Role("expert", settings.expert_model, "medium", 32000, tool_module.EXPERT_TOOLS, CACHE)
+HARD = Role("hard", settings.hard_model, "medium", 32000, tool_module.HARD_TOOLS, CACHE)
+# With one model for both, there is nobody to get help from
+EXPERT = Role("expert", settings.expert_model, "medium", 32000,
+              tool_module.HARD_TOOLS if settings.expert_model == settings.hard_model else tool_module.EXPERT_TOOLS, CACHE)
+
+# The strongest model stays on the case for a while, for "that didn't help" and the like
+HARD_FOR_SECONDS = 30 * 60
 
 REFUSED = "Sorry, I can't help with that request."
+
+
+def asks_for_hard_model(message: str) -> bool:
+    """Whether the user asks for the strongest model by its name, as in "use Opus for this"."""
+    family = settings.hard_model.removeprefix("claude-").split("-")[0]
+    return bool(re.search(
+        rf"(?<!don't )(?<!not )(?<!never )\b(use|using|with|ask|let|try|get|have|bring in|switch to) (claude )?{re.escape(family)}\b",
+        message.replace("’", "'"), re.IGNORECASE))
 
 
 def _block_to_dict(block) -> dict:
@@ -110,6 +126,12 @@ def _build_messages(history: list[dict], turn_context: str) -> list[dict]:
     return messages
 
 
+def _newest_words(history: list[dict]) -> str:
+    """What the user just said."""
+    content = history[-1]["content"]
+    return content if isinstance(content, str) else ""
+
+
 def _working_on(what: str) -> str:
     """Tells the browser what to show while there is no text: a tool's name, or "thinking"."""
     return f"data: {json.dumps({'working': what})}\n\n"
@@ -132,6 +154,9 @@ async def stream_chat(
     """
     messages = _build_messages(session["history"], turn_context)
     is_admin = role is not MEMBER
+    if is_admin and asks_for_hard_model(_newest_words(session["history"])):
+        session["hard_until"] = time.time() + HARD_FOR_SECONDS
+        role = HARD
     said_something = False
     read_outside_text = False
     # Confirm covers the draft the user was looking at, not one the model makes during this reply
@@ -197,8 +222,12 @@ async def stream_chat(
                 # It can see the other model's calls in the history and try the same
                 result_str = f"You don't have {block.name}." + (" Call hand_off if it is needed." if is_admin else "")
             elif block.name == "hand_off":
-                next_role = EXPERT
+                next_role = HARD if session.get("hard_until", 0) > time.time() else EXPERT
                 result_str = "Handed off to the specialist, who continues from here."
+            elif block.name == "get_help":
+                next_role = HARD
+                session["hard_until"] = time.time() + HARD_FOR_SECONDS
+                result_str = "The stronger model continues from here."
             else:
                 result_str = await tool_module.dispatch(
                     block, session,

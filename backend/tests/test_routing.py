@@ -6,7 +6,7 @@ import pytest
 
 from backend.tests.conftest import OWNER
 from backend import claude_client, session, tools, usage
-from backend.claude_client import CHAT, EXPERT
+from backend.claude_client import CHAT, EXPERT, HARD
 from backend.tests.test_devices import bridge  # noqa: F401
 from backend.tests.test_session import PROPOSAL, chat, claude, text, tool_use  # noqa: F401
 
@@ -40,6 +40,45 @@ def test_expert_finishes_the_reply_and_the_next_message_starts_cheap(client, cla
     chat(client, "thanks", session_id=sid)
     assert models(fake) == [CHAT.model, EXPERT.model, EXPERT.model, CHAT.model]
     assert "specialist" in fake.requests[1][-1]["content"][0]["content"]
+
+
+def test_the_expert_gets_help_and_keeps_it_for_the_next_message(client, claude):  # noqa: F811
+    fake = claude(
+        ("tool_use", hand_off()),
+        ("tool_use", tool_use("get_help", {"brief": "Stuck"})),
+        ("end_turn", text("Found it.")),
+        ("tool_use", hand_off()),
+        ("end_turn", text("Then try this.")),
+    )
+    sid = chat(client, "the porch light misbehaves")
+    chat(client, "that didn't work", session_id=sid)
+    assert models(fake) == [CHAT.model, EXPERT.model, HARD.model, CHAT.model, HARD.model]
+    assert "get_help" not in HARD.tool_names | CHAT.tool_names
+
+    session.get(sid, OWNER)["hard_until"] = 0  # half an hour later
+    fake = claude(("tool_use", hand_off()), ("end_turn", text("Done.")))
+    chat(client, "porch light at sunset", session_id=sid)
+    assert models(fake) == [CHAT.model, EXPERT.model]
+
+
+def test_the_user_can_ask_for_the_strongest_model(client, claude):  # noqa: F811
+    fake = claude(("end_turn", text("Let me see.")))
+    chat(client, "Use Opus: why did the porch light come on?")
+    assert models(fake) == [HARD.model]
+
+
+def test_a_member_can_not_ask_for_it(client, member, claude):  # noqa: F811
+    fake = claude(("end_turn", text("Hi.")))
+    chat(member, "use opus")
+    assert models(fake) == [CHAT.model]
+
+
+@pytest.mark.parametrize("message, asks", [
+    ("ask Opus why the light came on", True), ("switch to claude opus please", True), ("try it with opus", True),
+    ("don't use Opus for this", False), ("why did Opus cost so much?", False), ("turn on the opus lamp", False),
+])
+def test_naming_the_model_is_not_always_asking_for_it(message, asks):
+    assert claude_client.asks_for_hard_model(message) is asks
 
 
 def test_chat_model_cannot_draft_even_if_it_tries(client, claude):  # noqa: F811
@@ -99,7 +138,7 @@ def test_usage_is_reported_per_model(client, claude):  # noqa: F811
     report = client.get("/api/usage").json()
     assert [m["role"] for m in report["models"]] == ["expert", "chat"]  # most expensive first
     # 100 fresh, 5,000 cached and 40 output tokens at each model's price
-    assert report["models"][0]["cost_usd"] == pytest.approx((100 * 4 + 5000 * 0.2 + 40 * 20) / 1e6)
+    assert report["models"][0]["cost_usd"] == pytest.approx((100 * 2 + 5000 * 0.1 + 40 * 10) / 1e6)
     assert report["models"][1]["cost_usd"] == pytest.approx((100 * 0.1 + 5000 * 0.01 + 40 * 0.5) / 1e6)
 
 

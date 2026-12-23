@@ -4,7 +4,7 @@ configuration:
     description: From platform.claude.com, under API keys. Claude's replies are billed to it.
   expert_model:
     name: Model for building and debugging
-    description: Claude Sonnet costs half as much as Claude Opus. Everyday chat uses a cheaper model either way.
+    description: Claude Sonnet costs half as much as Claude Opus, and brings in Opus for what it can't solve. Everyday chat uses a cheaper model either way.
   simulated_tests:
     name: Simulated test runs
     description: >-

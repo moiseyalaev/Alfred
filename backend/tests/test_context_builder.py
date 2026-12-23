@@ -64,3 +64,15 @@ def test_live_states_leave_out_the_usual_ones():
     assert "off: automation.old" in context
     for usual in ("light.shelf", "automation.night", "scene.movie"):
         assert usual not in context
+
+
+def test_the_list_of_the_home_is_short():
+    lamp = {**entity("light.desk_lamp", "on", "Desk lamp"), "device_name": "Hue 1", "manufacturer": "Signify"}
+    led = {**entity("switch.plug_led", "on", "Plug LED"), "category": "config"}
+    member = {**entity("light.spot_1", "on", "Spot"), "hidden": True}
+    for build in (build_chat_prompt, build_expert_prompt):
+        prompt = build([lamp, led, member])
+        assert "Office:\n  - light.desk_lamp\n" in prompt, "no heading for one entity, no name that repeats the id"
+        assert "plug_led" not in prompt and "spot_1" not in prompt
+    assert "plug_led" not in build_turn_context([lamp, led, member])
+    assert "light.spot_1 (Reading corner)" in build_chat_prompt([entity("light.spot_1", "on", "Reading corner")])

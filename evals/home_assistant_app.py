@@ -60,7 +60,7 @@ class HomeAssistantApp:
         self.data = Path(tempfile.mkdtemp(prefix="ha-app-"))
         (self.data / "options.json").write_text(json.dumps({
             "anthropic_api_key": self._env.get("ANTHROPIC_API_KEY") or os.environ["ANTHROPIC_API_KEY"],
-            "expert_model": "claude-opus-5-6", "simulated_tests": False, "local_speech": False,
+            "expert_model": "claude-sonnet-5-6", "simulated_tests": False, "local_speech": False,
         }))
         self._server = uvicorn.Server(uvicorn.Config(self._supervisor(), port=self.port, log_level="warning"))
         threading.Thread(target=self._server.run, daemon=True).start()

@@ -3,6 +3,7 @@ const THINKING = ['Thinking', 'Pondering', 'Polishing the monocle', 'Straighteni
 // What the user reads while a tool is being prepared and run. The backend sends the tool's name.
 const BY_TOOL = {
   hand_off: 'Rolling up my sleeves',
+  get_help: 'Calling in an expert',
   get_entity_details: 'Checking the device',
   find_entities: 'Looking around the house',
   control_device: 'Seeing to it',

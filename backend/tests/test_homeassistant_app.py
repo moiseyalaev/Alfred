@@ -160,6 +160,7 @@ NOT_SET_HERE = {
     "app_allowed_hosts": "only the sidebar gets in, whatever the address",
     "bridge_url": "launch.py sets it everywhere",
     "chat_model": "nothing cheaper to choose",
+    "hard_model": "only used for hard cases, and choosing the same model for everything is an option",
     "version_sync_seconds": "for tests",
 }
 

@@ -42,7 +42,7 @@ Plain commands such as "turn off the desk lamp" are free and instant, because Ho
 ## Configuration
 
 - **Anthropic API key**: from the [Claude Console](https://platform.claude.com/settings/keys).
-- **Model for building and debugging**: Claude Opus, or Claude Sonnet for half the price.
+- **Model for building and debugging**: Claude Sonnet, which brings in Claude Opus for what it can't solve, or Claude Opus for everything at twice the price. You can also write "use Opus" in a message.
 - **Simulated test runs**: off by default. Turning it on downloads about 700 MB in the background when the app starts, and again when an update of the app needs a newer engine.
 - **Local speech recognition**: off by default. Adds speech recognition that runs on this device and knows your room and device names. Pick **Local** under the message box to use it. It downloads about 1 GB, and uses about 2 GB of memory for up to 10 minutes after you last spoke, so turn it on only if the device has at least 4 GB. It has only been timed on a Mac, and will be slower on a small device.
 
