@@ -17,7 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from .access import AccessMiddleware
 from .auth import AuthMiddleware, Refused, current_user, invalid_response, refused_response
 from .auth import router as auth_router
-from . import admin_only, home, logs, scenes, setup_forms, speech, tools, usage, users, versions
+from . import admin_only, home, logs, questions, scenes, setup_forms, speech, tools, usage, users, versions
 from .bridge_client import (
     close_client,
     get_entities,
@@ -38,6 +38,7 @@ from .models import (
     AdminOnlyRequest,
     ChatRequest,
     ChooseSolutionRequest,
+    ConfirmRequest,
     DeviceRequest,
     DiffRequest,
     LoadForEditRequest,
@@ -492,11 +493,23 @@ async def home_now(user: dict = Depends(current_user)):
 @app.post("/api/devices")
 async def press_device(req: DeviceRequest, user: dict = Depends(current_user)):
     """Change devices from the home screen, or return what the person has to confirm first."""
+    if req.service not in home.CONTROLS.get(req.entity_ids[0].split(".", 1)[0], set()):
+        return JSONResponse({"error": "The home screen has no such control. Ask in the chat."}, status_code=400)
     try:
-        return await devices.press(req.entity_ids, req.service, req.data,
-                                   is_admin=user["role"] == users.ADMIN, confirmed=req.confirmed)
+        call, problem = await devices.press(
+            req.entity_ids, req.service, req.data.model_dump(exclude_none=True), is_admin=user["role"] == users.ADMIN)
     except devices.NotAllowed as exc:
         return JSONResponse({"error": str(exc)}, status_code=403 if exc.admins_only else 400)
+    return questions.ask(user["id"], call) if call else {"problem": problem or None}
+
+
+@app.post("/api/confirm")
+async def confirm(req: ConfirmRequest, user: dict = Depends(current_user)):
+    """The person said yes to what a control asked."""
+    call = questions.confirmed(user["id"], req.id)
+    if call is None:
+        return JSONResponse({"error": "That took too long, so nothing was changed. Try again."}, status_code=409)
+    return {"problem": await devices.run(call) or None}
 
 
 @app.get("/api/activity")

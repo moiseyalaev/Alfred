@@ -35,24 +35,25 @@ def test_shows_a_change_made_elsewhere(app, home):
 
 
 def test_dims_a_light(app, home):
-    assert press(app, "light.desk_lamp", "turn_on", data={"brightness_pct": 20}).json()["done"]
+    assert press(app, "light.desk_lamp", "turn_on", data={"brightness_pct": 20}).json() == {"problem": None}
     assert home.brightness("light.desk_lamp") == 51
 
 
 def test_the_door_unlocks_only_after_confirming(app, home):
-    assert "Front Door" in press(app, "lock.front_door", "unlock").json()["confirm"]
+    question = press(app, "lock.front_door", "unlock").json()["confirm"]
+    assert "Front Door" in question["text"]
     assert home.changed() == {}
-    assert press(app, "lock.front_door", "unlock", confirmed=True).json()["done"]
+    assert app.post("/api/confirm", json={"id": question["id"]}).json() == {"problem": None}
     assert home.changed() == {"lock.front_door": "unlocked"}
 
 
 def test_a_member_gets_no_way_around_the_rules(app, home, member):  # noqa: F811
     seen = devices(member)
     assert seen["light.desk_lamp"]["may_use"] and not seen["lock.front_door"]["may_use"]
-    assert press(member, "lock.front_door", "unlock", confirmed=True).status_code == 403
+    assert press(member, "lock.front_door", "unlock").status_code == 403
     assert member.get("/api/activity").status_code == 403
     assert home.changed() == {}
-    assert press(member, "light.desk_lamp", "turn_off").json()["done"]
+    assert press(member, "light.desk_lamp", "turn_off").json() == {"problem": None}
     assert home.changed() == {"light.desk_lamp": "off"}
 
 

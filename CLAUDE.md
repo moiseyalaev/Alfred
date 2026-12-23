@@ -82,6 +82,7 @@ FastAPI backend (:8000)          Python, .venv/
   ├── tools.py                   read tools + propose_*/create_* for automations, scripts and scenes
   ├── scenes.py                  scene checks, and the warning when one reaches a lock or similar
   ├── devices.py                 control_device: allowed services, confirmation gate, execution
+  ├── questions.py               what a press on the home screen still needs a yes for
   ├── home.py                    what the home screen shows: rooms, devices, scenes, recent changes
   ├── connections.py             which integrations and devices aren't connected, for check_connections
   ├── repairs.py                 restarts of integrations, apps and Home Assistant, after a yes
@@ -170,7 +171,7 @@ Risky `control_device` calls (locks, alarms, garage doors, valves, sirens, and s
 
 `App.jsx` has two views, Home (`HomeView.jsx`, shown first) and Chat. `useHome.js` asks `GET /api/home` every 3 seconds while Home is visible; `housePlan.js` places the rooms (Home Assistant's floors, else a guess from the names), `House.jsx` and `RoomScene.jsx` draw them, `DeviceRow.jsx` controls a device.
 
-- `POST /api/devices` → `devices.press` runs the same `_check` as `control_device`, so a rule added there covers both. What needs a yes comes back as `{"confirm": text}` and runs only when sent again with `confirmed`.
+- `POST /api/devices` → `devices.press` runs the same `_check` as `control_device`, so a rule added there covers both. It takes only the services in `home.CONTROLS`, so a new control goes there too. What needs a yes waits in `questions.py` for `POST /api/confirm`.
 - `home.describe` leaves out what members may not know about; `may_use` only hides controls, `devices.press` decides.
 - `GET /api/activity` is for admins, because the logbook names people.
 - What someone asks from Home is answered there (`talk` in `App.jsx`); a new draft switches to Chat. The message box's text lives in `App.jsx`, so it survives switching.

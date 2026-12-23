@@ -1,9 +1,10 @@
 """The home screen: what it lists for whom, and what its controls may do."""
+import json
 from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from backend import admin_only, devices, home, main
+from backend import admin_only, devices, home, main, questions
 
 
 def entity(entity_id, /, state="on", area="", **more):
@@ -23,6 +24,7 @@ HOME = [
     entity("cover.blind", "open", "Bedroom", current_position=40, device_class="blind"),
     entity("switch.heater", "off", "Bedroom", friendly_name="Heater"),
     entity("fan.loose", "off"),
+    entity("light.dead", "unavailable", hidden=True, friendly_name="Secret lamp"),
     entity("person.ann", "home", "Hall"),
     entity("scene.film", "2026-01-01", friendly_name="Film", entity_id=["light.desk"]),
     entity("scene.leave", "2026-01-01", friendly_name="Leave", entity_id=["lock.front"]),
@@ -101,32 +103,56 @@ def press(client, entity_id, service, **more):
 
 
 def test_a_press_changes_an_ordinary_device(client, bridge):
-    assert press(client, "light.desk", "turn_on", data={"brightness_pct": 30}).json()["done"]
+    assert press(client, "light.desk", "turn_on", data={"brightness_pct": 30}).json() == {"problem": None}
     bridge.assert_awaited_once_with("light", "turn_on", ["light.desk"], {"brightness_pct": 30})
 
 
-def test_a_lock_needs_a_second_press(client, bridge):
-    assert press(client, "lock.front", "unlock").json() == {"confirm": "Unlock: Front door"}
+def test_a_lock_needs_a_yes_and_only_once(client, bridge):
+    asked = press(client, "lock.front", "unlock").json()["confirm"]
+    assert asked["text"] == "Unlock: Front door"
     bridge.assert_not_awaited()
-    assert press(client, "lock.front", "unlock", confirmed=True).json()["done"]
+    assert client.post("/api/confirm", json={"id": asked["id"]}).json() == {"problem": None}
+    bridge.assert_awaited_once_with("lock", "unlock", ["lock.front"], {})
+    assert client.post("/api/confirm", json={"id": asked["id"]}).status_code == 409
     bridge.assert_awaited_once()
+
+
+def test_a_yes_that_comes_late_does_nothing(client, bridge):
+    asked = press(client, "lock.front", "unlock").json()["confirm"]
+    with patch.object(questions, "PENDING_TTL_SECONDS", -1):
+        assert client.post("/api/confirm", json={"id": asked["id"]}).status_code == 409
+    bridge.assert_not_awaited()
 
 
 @pytest.mark.parametrize("entity_id, service", [
     ("lock.front", "unlock"), ("climate.hall", "set_temperature"), ("switch.heater", "turn_on"), ("scene.leave", "turn_on"),
 ])
-def test_members_cannot_confirm_their_way_in(member, bridge, entity_id, service):
-    assert press(member, entity_id, service, confirmed=True).status_code == 403
+def test_members_are_refused(member, bridge, entity_id, service):
+    assert press(member, entity_id, service).status_code == 403
+    bridge.assert_not_awaited()
+
+
+def test_members_cannot_find_out_what_is_hidden(member, bridge):
+    with patch.object(admin_only, "marks", return_value={"light.desk", "light.dead"}):
+        answers = [press(member, i, "turn_on") for i in ("light.desk", "light.dead", "light.made_up")]
+    assert len({(a.status_code, a.text) for a in answers}) == 1
     bridge.assert_not_awaited()
 
 
 @pytest.mark.parametrize("entity_id, service, data", [
     ("light.desk", "delete", {}),
     ("light.desk", "turn_on", {"entity_id": "lock.front"}),
+    ("light.desk", "turn_on", {"brightness_pct": float("nan")}),
+    ("light.desk?", "turn_on", {}),
+    ("light.desk\n", "turn_on", {}),
+    ("light.x/../desk", "turn_on", {}),
+    ("light.desk", "\ud800", {}),
+    ("media_player.tv", "play_media", {}),
     ("person.ann", "turn_on", {}),
 ])
-def test_refuses_what_the_chat_would_refuse(client, bridge, entity_id, service, data):
-    assert press(client, entity_id, service, data=data, confirmed=True).status_code == 400
+def test_refuses_what_no_control_does(client, bridge, entity_id, service, data):
+    body = json.dumps({"entity_ids": [entity_id], "service": service, "data": data})
+    assert client.post("/api/devices", content=body, headers={"Content-Type": "application/json"}).status_code in (400, 422)
     bridge.assert_not_awaited()
 
 

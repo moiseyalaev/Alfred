@@ -14,7 +14,17 @@ from . import admin_only, devices
 ACTIVITY_HOURS = 24
 MAX_CHANGES = 30
 
-_KINDS = {"light", "switch", "fan", "cover", "lock", "climate", "media_player", "valve", "humidifier"}
+_ON_OFF = {"turn_on", "turn_off"}
+# What the controls in DeviceRow.jsx and the scene buttons do. Everything else is for the chat.
+CONTROLS = {
+    **dict.fromkeys(("light", "switch", "fan", "humidifier"), _ON_OFF),
+    "lock": {"lock", "unlock"},
+    "cover": {"open_cover", "close_cover"},
+    "valve": {"open_valve", "close_valve"},
+    "climate": {"turn_on", "set_temperature"},
+    "media_player": _ON_OFF | {"media_play", "media_pause"},
+    "scene": {"turn_on"},
+}
 # Temperatures that say nothing about the room
 _NOT_THE_ROOM = {"fridge", "refrigerator", "freezer", "oven", "water", "boiler", "cpu", "processor", "battery", "device", "chip"}
 _NO_STATE = {"unavailable", "unknown", None}
@@ -29,7 +39,7 @@ def _name(entity: dict) -> str:
 
 
 def _is_shown(entity: dict) -> bool:
-    return entity["entity_id"].split(".", 1)[0] in _KINDS and not entity.get("category") and not entity.get("hidden")
+    return entity["entity_id"].split(".", 1)[0] in CONTROLS and not entity["entity_id"].startswith("scene.") and not entity.get("category") and not entity.get("hidden")
 
 
 def shown_ids(entities: list[dict]) -> list[str]:

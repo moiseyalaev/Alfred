@@ -65,7 +65,7 @@ export default function useHome({ isShown, withActivity }) {
     }
   }, [states, withActivity, isShown])
 
-  const press = useCallback(async (ids, service, data = {}, confirmed = false) => {
+  const press = useCallback(async (ids, service, data = {}) => {
     setAsking(null)
     setPressError(null)
     const guess = expectedState(service, data)
@@ -73,9 +73,9 @@ export default function useHome({ isShown, withActivity }) {
     if (isStateful) setExpected(prev => ({ ...prev, ...Object.fromEntries(ids.map(id => [id, guess])) }))
     let problem = null
     try {
-      const answer = await sendJson('POST', 'api/devices', { entity_ids: ids, service, data, confirmed })
-      if (answer.confirm) setAsking({ text: answer.confirm, ids, service, data })
-      else if (!answer.done) problem = answer.message
+      const answer = await sendJson('POST', 'api/devices', { entity_ids: ids, service, data })
+      if (answer.confirm) setAsking(answer.confirm)
+      else problem = answer.problem
     } catch (err) {
       problem = err.message
     }
@@ -84,17 +84,25 @@ export default function useHome({ isShown, withActivity }) {
     if (problem) setPressError(problem)
   }, [refresh])
 
-  // An old question must not unlock the door hours later
+  // The backend forgets the question then too
   useEffect(() => {
     if (!asking) return
     const timer = setTimeout(() => setAsking(null), ASK_MS)
     return () => clearTimeout(timer)
   }, [asking])
 
-  const answer = useCallback((approve) => {
-    if (approve) press(asking.ids, asking.service, asking.data, true)
-    else setAsking(null)
-  }, [asking, press])
+  const answer = useCallback(async (approve) => {
+    setAsking(null)
+    if (!approve) return
+    let problem = null
+    try {
+      problem = (await sendJson('POST', 'api/confirm', { id: asking.id })).problem
+    } catch (err) {
+      problem = err.message
+    }
+    await refresh()
+    setPressError(problem)
+  }, [asking, refresh])
 
   const rooms = useMemo(() => home?.rooms.map(room => ({
     ...room, devices: room.devices.map(d => expected[d.id] ? { ...d, ...expected[d.id] } : d),

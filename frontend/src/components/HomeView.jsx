@@ -69,7 +69,7 @@ export default function HomeView({ home, isPhone, isAdmin, talk, onCloseTalk, on
       <aside className={styles.side}>
         {!isPhone && conversation}
         {rooms && error && <p className={styles.error} role="alert">{error}</p>}
-        {asking && <ActionConfirm key={asking.text} actions={[asking.text]} onAnswer={answer} />}
+        {asking && <ActionConfirm key={asking.id} actions={[asking.text]} onAnswer={answer} />}
         {room && (
           <section>
             <div className={styles.roomHeader}>
