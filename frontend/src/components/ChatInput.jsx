@@ -1,7 +1,6 @@
-import { useState, useRef, useEffect } from 'react'
+import { useRef, useEffect } from 'react'
 import { Send, Mic, Square } from 'lucide-react'
 import SlashPicker from './SlashPicker'
-import ConfirmModal from './ConfirmModal'
 import useEditableList from '../hooks/useEditableList'
 import { appendSpoken } from '../hooks/transcript'
 import useMediaQuery, { TOUCH_QUERY } from '../hooks/useMediaQuery'
@@ -30,9 +29,9 @@ export default function ChatInput({
   onChooseEngine,
   voiceError,
   onClearVoiceError,
+  placeholder, // instead of the usual one
   isCompact, // on the home screen: without the hints below
 }) {
-  const [pendingItem, setPendingItem] = useState(null)
   const inputRef = useRef(null)
   const wrapperRef = useRef(null)
   const canEdit = !!onLoadForEdit // only admins
@@ -59,7 +58,7 @@ export default function ChatInput({
     })
   }
 
-  const showPicker = canEdit && text.startsWith('/') && !pendingItem
+  const showPicker = canEdit && text.startsWith('/')
 
   useEffect(() => {
     if (showPicker) editable.refresh()
@@ -77,17 +76,12 @@ export default function ChatInput({
     e?.preventDefault()
     const trimmed = text.trim()
     if (!trimmed || disabled || isListening) return
-    if (showPicker || pendingItem) return
+    if (showPicker) return
     onSend(trimmed)
     setText('')
   }
 
   const handleKeyDown = (e) => {
-    // The confirm modal owns Enter/Escape; don't also send the "/edit ..." text as chat.
-    if (pendingItem) {
-      e.preventDefault()
-      return
-    }
     // Enter ends dictation; a second Enter sends, after a chance to edit
     if (isListening) {
       if (e.key === 'Enter') {
@@ -106,22 +100,13 @@ export default function ChatInput({
   }
 
   const handlePick = (item) => {
-    setPendingItem(item)
+    setText('')
+    inputRef.current?.blur() // the question that follows owns Enter and Escape
+    onLoadForEdit(item)
   }
 
   const handleClosePicker = () => {
     setText('')
-  }
-
-  const handleConfirmEdit = async () => {
-    const item = pendingItem
-    setPendingItem(null)
-    setText('')
-    await onLoadForEdit({ id: item.id, kind: item.kind })
-  }
-
-  const handleCancelEdit = () => {
-    setPendingItem(null)
   }
 
   return (
@@ -150,6 +135,7 @@ export default function ChatInput({
               isListening ? 'Listening...'
               : isDeploying ? 'Deploying to Home Assistant — please wait…'
               : disabled ? 'Waiting for response…'
+              : placeholder ? placeholder
               : !canEdit ? 'Control a device or ask about the home…'
               : isTouch ? 'Control a device or describe an automation…'
               : 'Control a device, describe an automation, or type / to edit one…'
@@ -208,15 +194,6 @@ export default function ChatInput({
         )}
       </form>
 
-      <ConfirmModal
-        open={!!pendingItem}
-        title={pendingItem ? `Start editing '${pendingItem.name}'?` : ''}
-        body="Your current chat will be cleared. This cannot be undone."
-        confirmLabel="Start editing"
-        cancelLabel="Cancel"
-        onConfirm={handleConfirmEdit}
-        onCancel={handleCancelEdit}
-      />
     </>
   )
 }

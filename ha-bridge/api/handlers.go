@@ -371,11 +371,11 @@ func (h *Handler) Logbook(w http.ResponseWriter, r *http.Request) {
 }
 
 // Traces returns HA's stored execution traces for one automation or script:
-// GET /traces?domain=automation&id=123
+// GET /traces?domain=automation&id=123. Without an id, one short line per run of all of them.
 func (h *Handler) Traces(w http.ResponseWriter, r *http.Request) {
 	domain, id := r.URL.Query().Get("domain"), r.URL.Query().Get("id")
-	if (domain != "automation" && domain != "script") || id == "" {
-		http.Error(w, "domain (automation or script) and id required", http.StatusBadRequest)
+	if domain != "automation" && domain != "script" {
+		http.Error(w, "domain must be automation or script", http.StatusBadRequest)
 		return
 	}
 	if h.client == nil {

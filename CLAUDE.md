@@ -84,6 +84,8 @@ FastAPI backend (:8000)          Python, .venv/
   ├── devices.py                 control_device: allowed services, confirmation gate, execution
   ├── questions.py               what a press on the home screen still needs a yes for
   ├── home.py                    what the home screen shows: rooms, devices, scenes, recent changes
+  ├── workshop.py                the workshop: automations with their last runs and certain problems
+  ├── plain_words.py             an automation as When / Only if / Then, without Claude
   ├── connections.py             which integrations and devices aren't connected, for check_connections
   ├── repairs.py                 restarts of integrations, apps and Home Assistant, after a yes
   ├── setup_forms.py             Home Assistant's forms for connecting things, in terms the card can show
@@ -169,12 +171,21 @@ Risky `control_device` calls (locks, alarms, garage doors, valves, sirens, and s
 
 ### Home screen
 
-`App.jsx` has two views, Home (`HomeView.jsx`, shown first) and Chat. `useHome.js` asks `GET /api/home` every 3 seconds while Home is visible; `housePlan.js` places the rooms (Home Assistant's floors, else a guess from the names), `House.jsx` and `RoomScene.jsx` draw them, `DeviceRow.jsx` controls a device.
+`App.jsx` has three views: Home (`HomeView.jsx`, shown first), Workshop (admins) and Chat. `useHome.js` asks `GET /api/home` every 3 seconds while Home is visible; `housePlan.js` places the rooms (Home Assistant's floors, else a guess from the names), `House.jsx` and `RoomScene.jsx` draw them, `DeviceRow.jsx` controls a device.
 
 - `POST /api/devices` → `devices.press` runs the same `_check` as `control_device`, so a rule added there covers both. It takes only the services in `home.CONTROLS`, so a new control goes there too. What needs a yes waits in `questions.py` for `POST /api/confirm`.
 - `home.describe` leaves out what members may not know about; `may_use` only hides controls, `devices.press` decides.
 - `GET /api/activity` is for admins, because the logbook names people.
 - What someone asks from Home is answered there (`talk` in `App.jsx`); a new draft switches to Chat. The message box's text lives in `App.jsx`, so it survives switching.
+
+### Workshop
+
+`WorkshopView.jsx` lists automations (`GET /api/workshop`) and connections (`GET /api/connections`), for admins. Neither uses Claude, so opening it is free.
+
+- `workshop.py` reports only what is certainly wrong, such as an entity that no longer exists. Whether an automation does what someone wanted is for Claude: "Find a fix" sends a message to the chat. Better miss a problem than show a false one.
+- A trigger, condition or action that `plain_words.py` doesn't know is named by its type. Add a method for it and a case in `test_plain_words.py`.
+- `connections.overview` says what helps: one of Home Assistant's forms (`SetupCard.jsx`, the same as in the chat) or a repair. `POST /api/repairs` always goes through `repairs.prepare` and `questions.ask`.
+- A message to the chat names an automation or connection only by its id (`idForChat.js`). A device or a shared automation can have a name that reads like an order, and Claude would take it for the person's own words.
 
 ### Frontend split-pane design
 

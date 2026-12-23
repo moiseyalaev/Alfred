@@ -59,6 +59,19 @@ func TestFetchTraces_returnsEachRunAndSkipsEvictedOnes(t *testing.T) {
 	}
 }
 
+func TestFetchTraces_withoutIdListsAllRuns(t *testing.T) {
+	c := fakeTraceServer(t, func(req map[string]interface{}) map[string]interface{} {
+		if _, ok := req["item_id"]; ok || req["type"] != "trace/list" {
+			t.Errorf("unexpected request %v", req)
+		}
+		return map[string]interface{}{"success": true, "result": []map[string]string{{"item_id": "a"}, {"item_id": "b"}}}
+	})
+	traces, err := c.FetchTraces("automation", "")
+	if err != nil || len(traces) != 2 || string(traces[1]) != `{"item_id":"b"}` {
+		t.Errorf("got %s, %v", traces, err)
+	}
+}
+
 func TestFetchTraces_reportsHAError(t *testing.T) {
 	c := fakeTraceServer(t, func(map[string]interface{}) map[string]interface{} {
 		return map[string]interface{}{"success": false, "error": map[string]string{"code": "unauthorized", "message": "Unauthorized"}}

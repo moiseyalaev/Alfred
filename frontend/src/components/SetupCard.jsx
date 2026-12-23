@@ -71,7 +71,7 @@ function Field({ field, value, onChange }) {
  * One of Home Assistant's own forms. The answers go to Home Assistant through the backend and
  * are not part of the chat, so Claude never sees them.
  */
-export default function SetupCard({ kind, integration, id, name }) {
+export default function SetupCard({ kind, integration, id, name, onDone }) {
   const [step, setStep] = useState(null)
   const [values, setValues] = useState({})
   const [busy, setBusy] = useState(false)
@@ -110,6 +110,11 @@ export default function SetupCard({ kind, integration, id, name }) {
     timer = setTimeout(look, 3000)
     return () => clearTimeout(timer)
   }, [step, url, integration])
+
+  const isDone = step?.status === 'done'
+  useEffect(() => {
+    if (isDone) onDone?.()
+  }, [isDone, onDone])
 
   const cancel = () => {
     if (step.ours) fetch(url, { method: 'DELETE' }).catch(() => {})

@@ -37,6 +37,12 @@ def _text(value: Any) -> Optional[str]:
     return redact(str(value))[:300] if value else None
 
 
+def _holds_login(issue_id: str) -> bool:
+    """A form needs the exact id, so a repair whose id holds a login gets none. A "[key]" is
+    fine: Home Assistant's own entry ids look like one too."""
+    return any(mark in redact(issue_id) for mark in ("[login]", "[secret]"))
+
+
 def _filled(**fields) -> dict:
     return {k: v for k, v in fields.items() if v not in (None, [], "", 0)}
 
@@ -128,8 +134,8 @@ def summarize(raw: dict, entities: list[dict], query: str = "", apps: Optional[l
     repairs = [
         _filled(
             integration=i["domain"],
-            issue_id=i["issue_id"] if i.get("is_fixable") else None,
-            problem=i.get("translation_key") or i["issue_id"],
+            issue_id=i["issue_id"] if i.get("is_fixable") and not _holds_login(i["issue_id"]) else None,
+            problem=_text(i.get("translation_key") or i["issue_id"]),
             details=_text(i.get("translation_placeholders")),
             severity=i.get("severity"),
             learn_more=_text(i.get("learn_more_url")),
@@ -150,3 +156,61 @@ def summarize(raw: dict, entities: list[dict], query: str = "", apps: Optional[l
         # Everything installed next to Home Assistant, since a hub's server is often one of them
         **({} if apps is None else {"apps": [_filled(**{**a, "name": _text(a["name"])}) for a in apps]}),
     }
+
+
+def overview(raw: dict, entities: list[dict]) -> list[dict]:
+    """The same for the workshop: one line per connection, what is wrong first, each with what can
+    be done about it. `form` opens one of Home Assistant's own forms, `repair` is for repairs.py."""
+    found = summarize(raw, entities)
+    items = []
+    for i in found["with_problems"]:
+        name = i.get("title") or _title(i["integration"])
+        offline = [d.get("device") or ", ".join(d["entities"]) for d in i.get("offline", [])]
+        state = i["state"]
+        is_off, is_stuck = state == "turned off by the user", state == STATES["failed_unload"]
+        if i.get("needs_sign_in"):
+            status, form = "Needs you to sign in again", {"kind": "sign_in", "integration": i["integration"], "id": i["entry_id"]}
+        else:
+            form = None
+            status = state[:1].upper() + state[1:] if state != STATES["loaded"] else (
+                f"{len(offline) + i.get('more_offline', 0)} not responding")
+        items.append({
+            "id": i["entry_id"], "integration": i["integration"], "name": name, "status": status, "level": "off" if is_off else "problem",
+            "details": [d for d in (i.get("reason"), offline and f"Not responding: {', '.join(offline)}") if d],
+            "form": form,
+            "repair": {"action": "restart_home_assistant", "target": ""} if is_stuck
+            else {"action": "enable_integration" if is_off else "reload_integration", "target": i["entry_id"]},
+        })
+    for r in found["repairs"]:
+        if r["problem"] == "config_entry_reauth":
+            continue  # listed above, with its form
+        items.append({
+            "id": f"{r['integration']}/{r.get('issue_id') or r['problem']}", "integration": r["integration"],
+            "name": _title(r["problem"].replace("[key]", "").strip(" _")) or _title(r["integration"]),
+            "status": f"Home Assistant suggests a repair for {_title(r['integration'])}", "level": "problem", "details": [],
+            "form": {"kind": "repair", "integration": r["integration"], "id": r["issue_id"]} if r.get("issue_id") else None,
+            "repair": None,
+        })
+    for d in found["discovered_but_not_set_up"]:
+        items.append({
+            "id": d["flow_id"], "integration": d["integration"], "name": d.get("name") or _title(d["integration"]),
+            "status": "New, not connected yet", "level": "new",
+            "details": [], "repair": None,
+            "form": {"kind": "discovered", "integration": d["integration"], "id": d["flow_id"]},
+        })
+    listed = {i["id"] for i in items}
+    for e in raw["entries"]:
+        if e.get("source") != "ignore" and e["entry_id"] not in listed:
+            is_off = bool(e.get("disabled_by"))
+            items.append({
+                "id": e["entry_id"], "integration": e["domain"], "name": _text(e.get("title")) or _title(e["domain"]),
+                "form": None, "details": [],
+                "status": "Turned off" if is_off else "Connected", "level": "off" if is_off else "ok",
+                "repair": {"action": "enable_integration" if is_off else "reload_integration", "target": e["entry_id"]},
+            })
+    order = ("problem", "new", "ok", "off")
+    return sorted(items, key=lambda i: (order.index(i["level"]), i["name"].lower()))
+
+
+def _title(domain: str) -> str:
+    return "Home Assistant" if domain == "homeassistant" else domain.replace("_", " ").capitalize()
