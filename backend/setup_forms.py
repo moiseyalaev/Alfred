@@ -7,6 +7,7 @@ parts this card can't show are finished in Home Assistant.
 from __future__ import annotations
 
 import difflib
+import json
 import re
 from typing import Any, Optional
 
@@ -128,6 +129,10 @@ async def _step(method: str, flow: str, flow_id: str, values: Optional[dict] = N
 
 
 async def answer(flow: str, flow_id: str, integration: str, values: dict) -> dict:
+    try:
+        json.dumps(values, ensure_ascii=False, allow_nan=False).encode()
+    except ValueError:  # NaN, or half of a character
+        raise SetupError("The form holds something Home Assistant can't read. Check what you filled in.") from None
     return await _show(await _step("POST", flow, flow_id, values), flow, integration)
 
 

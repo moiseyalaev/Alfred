@@ -104,3 +104,11 @@ async def test_an_address_from_the_browser_cannot_leave_the_forms(flow, flow_id)
     with patch.object(setup_forms.bridge, "setup_step", AsyncMock()) as step, pytest.raises(setup_forms.SetupError):
         await setup_forms.answer(flow, flow_id, "hue", {"domain": "lock"})
     step.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("value", [float("nan"), "\ud800"])
+async def test_refuses_what_cannot_be_sent(value):
+    with patch.object(setup_forms.bridge, "setup_step", AsyncMock()) as sent, pytest.raises(setup_forms.SetupError):
+        await setup_forms.answer("config", "abc", "hue", {"password": value})
+    sent.assert_not_called()
