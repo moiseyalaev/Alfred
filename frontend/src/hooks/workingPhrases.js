@@ -23,6 +23,7 @@ const BY_TOOL = {
   get_history: 'Reading the history',
   propose_solutions: 'Weighing the options',
   check_connections: 'Checking every connection',
+  repair_connection: 'Fetching the toolbox',
   read_logs: 'Poring over the logs',
   choose_solution: 'Preparing that solution',
 }

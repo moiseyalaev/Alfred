@@ -14,6 +14,7 @@ from . import bridge_client as bridge
 from . import connections
 from . import devices
 from . import logs
+from . import repairs
 from . import scenes
 from . import simulator
 from . import versions
@@ -513,6 +514,7 @@ TOOLS = [
             "required": ["source"],
         },
     },
+    repairs.TOOL,
 ]
 
 HAND_OFF = {
@@ -681,6 +683,9 @@ async def dispatch(block, session: dict, confirmed: bool, *, is_admin: bool, rea
             log.warning("check_connections: could not list the apps: %s", _reason(e))
             apps = None
         return json.dumps(await asyncio.to_thread(connections.summarize, raw, entities, inp.get("query") or "", apps))
+
+    if name == "repair_connection":
+        return await devices.hold_repair(inp, session)
 
     if name == "read_logs":
         return await _read_logs(inp["source"], inp.get("app") or "", inp.get("query") or "")
