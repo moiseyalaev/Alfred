@@ -81,6 +81,7 @@ FastAPI backend (:8000)          Python, .venv/
   ├── users.py                   accounts, profiles and logins, in the sessions database
   ├── session.py                 {history, pending_automation, user_id} per session, saved in SQLite
   ├── versions.py                version history in SQLite; every HA write goes through deploy()
+  ├── stopping.py                the Stop button: which replies are running, and ending one
   ├── claude_client.py           Anthropic SDK agentic loop — streams text, dispatches tools
   ├── context_builder.py         one stable system prompt per model, plus the live context of each message
   ├── usage.py                   tokens and dollars per API request, in the sessions database
@@ -115,6 +116,8 @@ Home Assistant (:8123)
 ### Key data flows
 
 **Chat request:** Browser `POST /api/chat` → backend syncs `edited_yaml` into session → builds the system prompts and the live context (device states, pending automation YAML) → streams Claude response as SSE (a `working` event names the tool being prepared or run; `workingPhrases.js` turns it into the line next to the animated Alfred, so a new tool needs a phrase there) → tool calls dispatched inline → `propose_automation` tool stores automation in `session["pending_automation"]` and emits `data: {"automation": ...}` SSE event.
+
+**Stop:** the browser sends a `request_id` with each chat request, and `POST /api/chat/stop` presses `stopping.Stop` for it. `stream_chat` then cancels the request to Claude or the running tool, answers the calls that didn't run with `NOT_RUN`, and ends with what had already run. A tool that changes the home belongs in `CHANGES_HOME` in `tools.py`: it is finished once begun, never cancelled. The browser keeps reading until the reply ends, because closing the connection could cut a write in half.
 
 **Commands without a model:** `simple_commands.answer` runs before the models. The bridge's `POST /understand` asks Assist what the sentence means, with a command that carries nothing out; never let Assist execute it, because it unlocks doors without asking. What it understood runs through `devices.control` and joins the history as a normal tool call. Return None, so that the chat model answers, whenever it isn't certain which devices are meant. In `evals/`, no device is shared with Assist unless a test does it, or the cases for the model would never reach it.
 

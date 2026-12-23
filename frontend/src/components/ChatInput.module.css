@@ -91,6 +91,16 @@
   background: var(--ha-blue-dark);
 }
 
+.stopBtn {
+  background: var(--text-primary);
+  color: var(--bg-primary);
+}
+
+.stopBtn:hover:not(:disabled) {
+  background: var(--text-secondary);
+  color: var(--bg-primary);
+}
+
 .listening {
   color: var(--ha-red) !important;
   animation: ripple 1.5s ease-out infinite;

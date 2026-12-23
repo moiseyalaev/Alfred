@@ -58,7 +58,7 @@ def test_what_members_can_reach(member):
     assert allowed == {
         ("GET", "/api/auth/status"), ("POST", "/api/auth/login"), ("POST", "/api/auth/setup"),
         ("POST", "/api/auth/logout"), ("POST", "/api/auth/password"), ("PUT", "/api/auth/profile"),
-        ("POST", "/api/chat"), ("GET", "/api/session/{session_id}"), ("DELETE", "/api/session/{session_id}"),
+        ("POST", "/api/chat"), ("POST", "/api/chat/stop"), ("GET", "/api/session/{session_id}"), ("DELETE", "/api/session/{session_id}"),
         ("GET", "/api/status"), ("GET", "/api/speech"), ("POST", "/api/speech"),
         ("GET", "/api/home"), ("POST", "/api/devices"),
     }

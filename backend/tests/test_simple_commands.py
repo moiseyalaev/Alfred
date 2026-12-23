@@ -4,6 +4,7 @@ import httpx
 import pytest
 
 from backend import devices, simple_commands
+from backend.stopping import Stop
 
 
 def entity(entity_id, name, area="", **more):
@@ -137,3 +138,21 @@ async def test_says_so_when_it_failed(assist, monkeypatch):
     session = new_session()
     assert await answer(session) == "Turn off: Desk Lamp: failed."
     assert [m["role"] for m in session["history"]] == ["user", "assistant", "user", "assistant"]
+
+
+@pytest.mark.asyncio
+async def test_stop_while_home_assistant_reads_the_command_changes_nothing(monkeypatch):
+    stop = Stop()
+
+    async def understand(_message):
+        stop.press()
+        return understood("HassTurnOff", ["light.desk"], name="desk lamp")
+
+    control = AsyncMock()
+    monkeypatch.setattr(simple_commands.bridge, "understand", understand)
+    monkeypatch.setattr(simple_commands.bridge, "get_entities", AsyncMock(return_value=(HOME, True)))
+    monkeypatch.setattr(devices, "control", control)
+    session = {"history": [], "pending_automation": None}
+    assert await simple_commands.answer(session, "turn off the desk lamp", is_admin=True, stop=stop) is None
+    control.assert_not_awaited()
+    assert session["history"] == []
