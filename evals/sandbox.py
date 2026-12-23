@@ -269,8 +269,33 @@ class Sandbox:
                if e["entity_id"].startswith(f"{kind}.") and "id" in e["attributes"]]
         return {i: self.ha.get(f"/api/config/{kind}/config/{i}").json() for i in ids}
 
+    def connect_hub(self) -> str:
+        """Set up the made-up hub (evals/home/custom_components) and return its entry id."""
+        flow = self.ha.post("/api/config/config_entries/flow", json={"handler": "virtual_hub"}).json()
+        done = self.ha.post(f"/api/config/config_entries/flow/{flow['flow_id']}",
+                            json={"host": "192.168.1.50", "password": "hunter2-virtual"}).json()
+        return done["result"]["entry_id"]
+
+    def hubs(self) -> list[dict]:
+        return self.ha.get("/api/config/config_entries/entry", params={"domain": "virtual_hub"}).json()
+
+    def break_hub(self, mode: str) -> None:
+        """Make the hub `offline`, or `denied`: it refuses the saved password."""
+        self.call("virtual_hub.set_mode", mode=mode)
+        for hub in self.hubs():
+            self.ha.post(f"/api/config/config_entries/entry/{hub['entry_id']}/reload").raise_for_status()
+
+    def _reset_hub(self) -> None:
+        self.call("virtual_hub.set_mode", mode="ok")
+        for hub in self.hubs():
+            self.ha.delete(f"/api/config/config_entries/entry/{hub['entry_id']}").raise_for_status()
+        for flow in self._websocket(self._token, [{"type": "config_entries/flow/progress"}])[0]:
+            self.ha.delete(f"/api/config/config_entries/flow/{flow['flow_id']}")
+        self.call("system_log.clear")
+
     def reset(self) -> None:
         """Put every device, sensor, automation, script and scene back to how it started."""
+        self._reset_hub()
         # Sensors first: their change could still set off an automation from the last case.
         for entity_id, value in SENSORS.items():
             self.set_sensor(entity_id, value)

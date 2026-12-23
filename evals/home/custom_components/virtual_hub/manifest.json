@@ -1,0 +1,10 @@
+{
+  "domain": "virtual_hub",
+  "name": "Virtual Hub",
+  "codeowners": [],
+  "config_flow": true,
+  "documentation": "https://example.com",
+  "integration_type": "hub",
+  "iot_class": "local_polling",
+  "version": "1.0.0"
+}

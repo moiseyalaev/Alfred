@@ -82,6 +82,8 @@ FastAPI backend (:8000)          Python, .venv/
   ├── tools.py                   read tools + propose_*/create_* for automations, scripts and scenes
   ├── scenes.py                  scene checks, and the warning when one reaches a lock or similar
   ├── devices.py                 control_device: allowed services, confirmation gate, execution
+  ├── connections.py             which integrations and devices aren't connected, for check_connections
+  ├── logs.py / redact.py        shortens logs, and takes secrets out before Claude reads them
   ├── bridge_client.py           httpx calls to Go bridge
   └── main.py                    FastAPI routes + static file mount (frontend-dist/)
   ▼
@@ -105,6 +107,8 @@ Home Assistant (:8123)
 **Prompt caching:** `build_chat_prompt` and `build_expert_prompt` must return the same text for every message. Anything that changes (states, the draft, the time) belongs in `build_turn_context`, which goes into the newest user message and is never saved. Thinking blocks are replayed only within one reply and to the same model.
 
 **One request per command:** `control_device` takes a `reply`, what to tell the user if it works. `devices.finished_reply` ends the turn with it only when every call of that turn is confirmed by the states read back; in any other case the model gets the results and answers itself. The chat model's system prompt is cached for an hour, the expert's for 5 minutes. The backend logs `timing:` and `usage:` lines for every request.
+
+**Logs and names from outside:** logs, integration titles and repair texts can hold secrets and text written by strangers. Whatever a tool returns from them goes through `redact()` and carries `logs.NOTE`. A tool that returns such text belongs in `OUTSIDE_TEXT_TOOLS` in `tools.py`: after it, `control_device` holds every call for the rest of the reply, and later requests get the history without its result. Test a new kind of secret in `test_logs.py`.
 
 **Confirm/deploy:** Browser sends `confirmed: true` → backend enforces gate in `tools.py` → `create_automation` tool calls `versions.deploy`, which saves the current HA version, then calls `bridge_client.write_automation` → Go bridge parses YAML, POSTs config to HA, triggers reload.
 
@@ -145,6 +149,8 @@ Home Assistant (:8123)
 | `test_automation` | trying a draft, reproducing a problem or checking a fix | `backend/simulator.py`; results go to the UI as a `tests` SSE event |
 | `diagnose` | something misbehaves | config, states and `GET /traces`, summarized by `backend/diagnose.py` |
 | `get_activity` | what changed a device | bridge `GET /logbook` → each change with its cause |
+| `check_connections` | something is offline or won't connect | bridge `GET /connections` → summarized by `backend/connections.py` |
+| `read_logs` | why an integration fails | Home Assistant's errors (bridge `GET /errors`) or the app's own log, through `backend/logs.py` |
 | `propose_solutions` | cause found | stores 2-3 options in session, SSE push `solutions` (cards in chat) |
 | `choose_solution` | user picks one in words | stages it as the pending draft; the card button uses `POST /api/solutions/choose` |
 | `get_history` | judging how a sensor behaves | bridge `GET /history` → summarized by `backend/history.py` |

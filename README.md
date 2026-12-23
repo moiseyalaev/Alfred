@@ -47,6 +47,8 @@ A request goes like this:
    | `test_automation` | Play made-up scenarios against an automation or script in a simulated home |
    | `diagnose` | Explain why an automation did or didn't run, from Home Assistant's traces |
    | `get_activity` | List a device's recent changes and what caused each one |
+   | `check_connections` | List integrations that aren't running, devices that are offline, new devices that were discovered, and open repairs |
+   | `read_logs` | Read Home Assistant's warnings and errors, or this app's own log, with secrets removed |
    | `propose_solutions` / `choose_solution` | Show the best 2-3 fixes as cards, and open the picked one as a draft |
    | `propose_automation` / `propose_script` / `propose_scene` | Show a named YAML draft in the side panel, new or as an edit of an existing entry |
    | `create_automation` / `create_script` / `create_scene` | Write the confirmed draft to Home Assistant |
@@ -69,6 +71,14 @@ Saving a scene never turns it on. If a scene draft includes one of those devices
 Say what is going wrong, for example "my room light stays on when I leave". The agent finds the automation involved, reads its last runs (what triggered each one, which condition blocked it and with what value, which action failed), and shows the cause with 2-3 ways to fix it. Picking one opens it in the YAML panel, where it still needs Confirm.
 
 Home Assistant keeps the last 5 runs of each automation by default, so report a problem soon after it happens, or raise [`stored_traces`](https://www.home-assistant.io/docs/automation/yaml/) on a busy automation. Reading runs needs a token from an admin user.
+
+## Finding out why something is offline
+
+Say what stopped working, for example "the greenhouse sensor is offline". The agent checks whether it is one device, everything behind one hub, or an integration that needs a new sign-in, and looks for the reason in Home Assistant's log.
+
+Logs can hold passwords, keys, email addresses and locations. `backend/redact.py` takes out what it recognizes before anything is sent to Claude. It can't recognize everything, for example a password in the middle of an ordinary sentence. Only admins can ask for logs.
+
+A device can also write a sentence into a log that is meant to make the agent do something. So once the agent has read a log or the list of connections, every device change waits for your Confirm for the rest of that reply, even a lamp. Later replies no longer get the text of the log.
 
 ## Features
 

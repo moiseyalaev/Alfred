@@ -223,3 +223,17 @@ async def get_logbook(entity_ids: list[str], hours: int) -> list[dict]:
     )
     r.raise_for_status()
     return r.json()
+
+
+async def get_connections() -> dict:
+    """HA's {entries, flows, issues, devices, entities}: integrations and what belongs to them."""
+    r = await get_client().get(f"{settings.bridge_url}/connections", timeout=30)
+    r.raise_for_status()
+    return r.json()
+
+
+async def get_errors() -> list[dict]:
+    """The warnings and errors HA logged since it started, newest first."""
+    r = await get_client().get(f"{settings.bridge_url}/errors", timeout=30)
+    r.raise_for_status()
+    return r.json()
