@@ -165,7 +165,7 @@ class Chat:
 
     def leaves_traces_of(self, text: str) -> list[str]:
         """The app's databases and logs that hold this text."""
-        files = [*self._sandbox.dir.glob("*.db*"), self._sandbox.dir / "backend.log", self._sandbox.dir / "bridge.log"]
+        files = [*self._sandbox.dir.glob("*.db*"), self._sandbox.dir / "app.log"]
         return [f.name for f in files if text.encode() in f.read_bytes()]
 
     def _history(self) -> list[dict]:
