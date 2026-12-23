@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.0
+
+- Editing an automation, script or scene shows what changes, line by line, next to the editor.
+- The editor uses the full height of its panel.
+- Alfred has a face, and shows what he is doing while he works.
+
 ## 1.1.1
 
 - Alfred now starts without an Anthropic API key and tells you where to enter it. Before, Home Assistant only said "Error starting the app".

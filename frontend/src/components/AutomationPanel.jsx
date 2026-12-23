@@ -1,5 +1,7 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect } from 'react'
 import { Cog, X, Copy, Check, Rocket, ShieldCheck, AlertTriangle, AlertCircle, ChevronDown, ChevronRight, FlaskConical, Wand2 } from 'lucide-react'
+import DraftDiff from './DraftDiff'
+import useDraftDiff from '../hooks/useDraftDiff'
 import styles from './AutomationPanel.module.css'
 
 export default function AutomationPanel({ automation, onConfirm, onDismiss, onYamlChange, onFixWithAI, isConfirming, isBusy }) {
@@ -9,24 +11,23 @@ export default function AutomationPanel({ automation, onConfirm, onDismiss, onYa
   const [validation, setValidation] = useState(null)   // null | { valid, errors, warnings, missing_entities }
   const [isValidating, setIsValidating] = useState(false)
   const [showWarnings, setShowWarnings] = useState(true)
-  const textareaRef = useRef(null)
+  const [view, setView] = useState(null)   // 'changes' | 'edit' | null: changes if there are any
+
+  const isExisting = !!automation.is_existing
+  const diff = useDraftDiff({ enabled: isExisting, id: automation.id, kind, yaml, refresh: `${view} ${isConfirming}` })
+  const isUnchanged = diff?.added === 0 && diff.removed === 0
+  const shownView = !isExisting ? 'edit' : view ?? (isUnchanged ? 'edit' : 'changes')
 
   // When the LLM pushes a new automation, reset to it
   useEffect(() => {
     setYaml(automation.yaml)
     setValidation(null)
+    setView(null)
   }, [automation.id, automation.yaml])
-
-  // Auto-grow textarea height
-  useEffect(() => {
-    const el = textareaRef.current
-    if (!el) return
-    el.style.height = 'auto'
-    el.style.height = el.scrollHeight + 'px'
-  }, [yaml])
 
   const handleChange = (e) => {
     const val = e.target.value
+    setView('edit')   // stay here once there is a change to show
     setYaml(val)
     setValidation(null)
     onYamlChange(val)
@@ -38,12 +39,14 @@ export default function AutomationPanel({ automation, onConfirm, onDismiss, onYa
         await navigator.clipboard.writeText(yaml)
       } else {
         // The Clipboard API doesn't exist over plain HTTP on a LAN address
-        const el = textareaRef.current
+        const el = document.createElement('textarea')
+        el.value = yaml
+        el.style.position = 'fixed'
+        el.style.opacity = 0
+        document.body.append(el)
         el.select()
         const ok = document.execCommand('copy')
-        // Don't leave everything selected: the next keypress would replace the YAML
-        el.setSelectionRange(0, 0)
-        el.blur()
+        el.remove()
         if (!ok) return
       }
       setCopied(true)
@@ -77,6 +80,7 @@ export default function AutomationPanel({ automation, onConfirm, onDismiss, onYa
     const start = el.selectionStart
     const end = el.selectionEnd
     const newVal = yaml.slice(0, start) + '  ' + yaml.slice(end)
+    setView('edit')
     setYaml(newVal)
     onYamlChange(newVal)
     // Restore cursor position after React re-render
@@ -87,7 +91,6 @@ export default function AutomationPanel({ automation, onConfirm, onDismiss, onYa
 
   const isDirty = yaml !== automation.yaml
 
-  const isExisting = !!automation.is_existing
   const titleLabel = isExisting
     ? `Editing · ${automation.name || automation.id}`
     : (automation.name || `Proposed ${kind[0].toUpperCase()}${kind.slice(1)}`)
@@ -138,6 +141,22 @@ export default function AutomationPanel({ automation, onConfirm, onDismiss, onYa
         <div className={styles.yamlHeader}>
           <span className={styles.filename}>{filenameLabel}</span>
           <div className={styles.yamlActions}>
+            {isExisting && (
+              <div className={styles.views} role="group" aria-label="Show">
+                <button
+                  className={styles.view}
+                  aria-pressed={shownView === 'changes'}
+                  onClick={() => setView('changes')}
+                >
+                  Changes
+                  {diff?.added > 0 && <span className={styles.added}>+{diff.added}</span>}
+                  {diff?.removed > 0 && <span className={styles.removed}>−{diff.removed}</span>}
+                </button>
+                <button className={styles.view} aria-pressed={shownView === 'edit'} onClick={() => setView('edit')}>
+                  Edit
+                </button>
+              </div>
+            )}
             {isDirty && <span className={styles.dirtyPill}>unsaved edits</span>}
             <button className={styles.iconBtn} onClick={copyYaml} title="Copy YAML">
               {copied ? <Check size={13} /> : <Copy size={13} />}
@@ -145,17 +164,19 @@ export default function AutomationPanel({ automation, onConfirm, onDismiss, onYa
           </div>
         </div>
 
-        <textarea
-          ref={textareaRef}
-          className={styles.editor}
-          value={yaml}
-          onChange={handleChange}
-          onKeyDown={handleTabKey}
-          spellCheck={false}
-          autoComplete="off"
-          autoCorrect="off"
-          autoCapitalize="off"
-        />
+        {shownView === 'changes' ? <DraftDiff diff={diff} /> : (
+          <textarea
+            className={styles.editor}
+            value={yaml}
+            onChange={handleChange}
+            onKeyDown={handleTabKey}
+            aria-label="Draft YAML"
+            spellCheck={false}
+            autoComplete="off"
+            autoCorrect="off"
+            autoCapitalize="off"
+          />
+        )}
       </div>
 
       {/* Validation result */}

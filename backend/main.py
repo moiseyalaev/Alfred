@@ -36,6 +36,7 @@ from .models import (
     AdminOnlyRequest,
     ChatRequest,
     ChooseSolutionRequest,
+    DiffRequest,
     LoadForEditRequest,
     ResetDayRequest,
     RestoreVersionRequest,
@@ -341,6 +342,19 @@ async def validate_yaml(req: ValidateRequest):
         "warnings": warnings,
         "missing_entities": missing_entities,
     })
+
+
+@app.post("/api/diff")
+async def diff_draft(req: DiffRequest):
+    """Compare a draft with the entry it would replace, as Home Assistant has it now."""
+    try:
+        return {"rows": await versions.compare_draft(req.kind, req.id, req.yaml)}
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=422)
+    except httpx.HTTPError as exc:
+        log.warning("diff: could not read %s %s: %s", req.kind, req.id, exc)
+        return JSONResponse(
+            {"error": f"Couldn’t read the current {req.kind} from Home Assistant."}, status_code=502)
 
 
 @app.post("/api/load-for-edit")

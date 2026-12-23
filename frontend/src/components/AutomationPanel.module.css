@@ -148,6 +148,44 @@
   gap: 6px;
 }
 
+.views {
+  display: flex;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.view {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 10px;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+  color: var(--text-secondary);
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+.view[aria-pressed='true'] {
+  color: var(--text-primary);
+  background: var(--accent-glow);
+}
+
+.view:focus-visible {
+  outline: 2px solid var(--ha-blue);
+  outline-offset: -2px;
+}
+
+.added,
+.removed { font-family: monospace; }
+.added { color: var(--ha-green); }
+.removed { color: var(--ha-red); }
+
 .dirtyPill {
   font-size: 10px;
   color: var(--ha-orange);
@@ -193,7 +231,6 @@
   outline: none;
   resize: none;
   min-height: 120px;
-  max-height: 340px;
   box-sizing: border-box;
   caret-color: var(--ha-blue);
 }
@@ -392,11 +429,15 @@
   .yamlHeader {
     padding: 4px 6px 4px 10px;
   }
+  .view {
+    height: 40px;
+    padding: 0 12px;
+    font-size: 13px;
+  }
   .yamlBlock {
     margin: 10px 10px 0;
   }
   .editor {
-    max-height: none;
     min-height: 0;
     font-size: 13px;
   }

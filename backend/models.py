@@ -25,6 +25,10 @@ class ValidateRequest(BaseModel):
     kind: Literal["automation", "script", "scene"] = "automation"
 
 
+class DiffRequest(ValidateRequest):
+    id: str
+
+
 class RestoreVersionRequest(BaseModel):
     version_id: int
 

@@ -113,6 +113,8 @@ Home Assistant (:8123)
 
 **Version history:** `backend/versions.py`. Never call `bridge_client.write_*` directly; use `versions.deploy`, which refuses to write if the version being replaced can't be saved. `versions.sync_forever` runs from the lifespan handler to pick up edits made in HA. `GET /api/history`, `GET /api/history/{kind}/{id}` and `GET /api/version/{id}` read; `POST /api/version/restore` writes, after the user confirms in `HistoryPanel.jsx`.
 
+**Draft diff:** for a draft of an existing entry, `AutomationPanel.jsx` shows Changes (`DraftDiff.jsx`) or Edit. `POST /api/diff` → `versions.compare_draft` parses the draft as a write would and compares it with what Home Assistant has now, so key order, quotes and comments never show up as changes. It returns every line; `diffRows.js` folds the unchanged ones and marks the changed part of a line.
+
 **YAML validation:** Browser `POST /api/validate` → pyyaml parse → field checks → entity ID walk (only under `entity_id`/`entity_ids` keys in parsed structure, not raw regex, to avoid matching service names).
 
 ### Claude tool contract
