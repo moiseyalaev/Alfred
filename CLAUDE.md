@@ -91,7 +91,8 @@ FastAPI backend (:8000)          Python, .venv/
   ├── setup_forms.py             Home Assistant's forms for connecting things, in terms the card can show
   ├── logs.py / redact.py        shortens logs, and takes secrets out before Claude reads them
   ├── bridge_client.py           httpx calls to Go bridge
-  └── main.py                    FastAPI routes + static file mount (frontend-dist/)
+  ├── page.py                    serves frontend-dist/ without stale pages, and names the current script
+  └── main.py                    FastAPI routes
   ▼
 Go bridge (:8080)                ha-bridge/
   ├── ha/state_stream.go         WebSocket state_changed subscription; full resync on (re)connect
@@ -125,6 +126,8 @@ Home Assistant (:8123)
 **Login and roles:** `backend/auth.py` refuses every `/api/` request without a login, and everything outside `_FOR_MEMBERS` to people who aren't admins, so a new route is admin-only by default. `test_auth.py` walks all routes; update its lists on purpose. Members get the `MEMBER` role in `claude_client.py`, with only `_MEMBER_TOOL_NAMES` and no `hand_off`; `devices.control` refuses them whatever an admin would have to confirm and whatever `admin_only.py` recognizes or an admin has marked, also inside scenes, groups and scripts. A tool or route that shows members entities must pass them through `admin_only.visible`. A session belongs to one person: always pass `user_id` to `session.get`. With `TRUSTED_PEER` set, passwords are off, the person comes from `X-Remote-User-Id`, and only Home Assistant says who is an administrator (bridge `GET /users`), never our database. A matching name only suggests a Home Assistant link. What the app learns about a person later belongs to their `users` row, and reaches the model through `_user_section` in `context_builder.py`, never through the cached system prompt.
 
 **On Home Assistant:** `homeassistant-app/start.py` turns the app's options into environment variables and calls `launch.run`. The page is served under a path, so the frontend's URLs never start with a slash (`fetch('api/…')`; ESLint checks). `TRUSTED_PEER` replaces the checks in `access.py`: only the Supervisor's address gets in, because Home Assistant does the login. The Supervisor says who that is in `X-Remote-User-Id`, `-Name` and `-Display-Name`; believe these only while `TRUSTED_PEER` is set, because anyone can send them otherwise. `config.yaml` must not gain ports or permissions; a test lists what it has. Bump its `version` to release.
+
+**After an update:** `backend/page.py` makes browsers ask for the page every time and keep only the hashed files in `assets/`. `GET /api/status` names the current script; a page running another one shows `UpdateBanner.jsx`, because Home Assistant's phone app can keep a page open for days.
 
 **Simulated test runs:** `backend/simulator.py::run(config, scenarios, ...)` starts `simulator/run_scenarios.py` in `.venv-sim` as a separate process and returns one result per scenario. It needs no bridge or HA, so tests and scripts can call it directly. The runner is a pytest file because HA's test harness is a pytest plugin. `run_with_live_home` adds the real home's states and location, read-only. Its tests skip when the simulator isn't installed.
 

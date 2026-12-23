@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.1
+
+- After an update, Alfred no longer keeps showing his old screens. A page that was open during the update offers to reload.
+
 ## 1.5.0
 
 - Alfred opens on your home, drawn as a house. Rooms light up with their lamps, and a tap on one gives you its devices. Locks and garage doors still ask you to confirm. The chat is its own tab.

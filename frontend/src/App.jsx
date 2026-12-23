@@ -13,6 +13,7 @@ import ChatMessage from './components/ChatMessage'
 import ActionConfirm from './components/ActionConfirm'
 import DeployBanner from './components/DeployBanner'
 import StatusBanner from './components/StatusBanner'
+import UpdateBanner from './components/UpdateBanner'
 import AutomationPanel from './components/AutomationPanel'
 import HistoryPanel from './components/HistoryPanel'
 import SpendingPanel from './components/SpendingPanel'
@@ -38,7 +39,7 @@ export default function App({ user, onUserChange, onSignOut }) {
   const scrollRef = useRef(null)
   const prevMessageCount = useRef(0)
 
-  const { version, registryAvailable } = useStatus()
+  const { version, registryAvailable, isOutdated } = useStatus()
 
   // Split-pane state
   const [splitDir, setSplitDir] = useState('horizontal')
@@ -273,6 +274,7 @@ export default function App({ user, onUserChange, onSignOut }) {
         />
       )}
 
+      {isOutdated && <UpdateBanner />}
       {!registryAvailable && <StatusBanner />}
 
       {view === 'chat' && showPanel && isPhone && (

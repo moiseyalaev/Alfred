@@ -2,7 +2,6 @@ import asyncio
 import json
 import logging
 from collections.abc import AsyncIterator
-from pathlib import Path
 
 from contextlib import asynccontextmanager
 
@@ -12,13 +11,12 @@ import yaml as pyyaml
 from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, StreamingResponse
-from fastapi.staticfiles import StaticFiles
 
 from .access import AccessMiddleware
 from .auth import AuthMiddleware, Refused, current_user, invalid_response, refused_response
 from .auth import router as auth_router
 from . import (
-    admin_only, connections, home, logs, questions, repairs, scenes, setup_forms, speech, tools, usage, users, versions, workshop,
+    admin_only, connections, home, logs, page, questions, repairs, scenes, setup_forms, speech, tools, usage, users, versions, workshop,
 )
 from .bridge_client import (
     close_client,
@@ -112,10 +110,11 @@ async def health():
 
 @app.get("/api/status")
 async def status():
-    """Which Alfred this is, and whether the bridge has loaded the home's areas and devices."""
+    """Which Alfred and which page this is, and whether the bridge has loaded the home's areas and devices."""
     registry_available = await get_registry_status()
     return JSONResponse({
         "version": VERSION, "registry_available": registry_available, "ha_version": app.state.ha_version,
+        "page": page.current_script(),
     })
 
 
@@ -672,6 +671,5 @@ async def restore_version(req: RestoreVersionRequest):
 
 
 # Serve built frontend — must come last so API routes take priority
-_frontend_dir = Path(__file__).resolve().parent.parent / "frontend-dist"
-if _frontend_dir.is_dir():
-    app.mount("/", StaticFiles(directory=str(_frontend_dir), html=True), name="frontend")
+if page.FOLDER.is_dir():
+    app.mount("/", page.Page(directory=str(page.FOLDER), html=True), name="frontend")
