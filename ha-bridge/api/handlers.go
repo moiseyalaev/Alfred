@@ -220,7 +220,7 @@ func (h *Handler) WriteScript(w http.ResponseWriter, r *http.Request) {
 }
 
 // ListAutomations returns automations from the entity cache as
-// [{id, alias, last_modified}], stripping the "automation." prefix from id.
+// [{id, alias, state, last_modified}], stripping the "automation." prefix from id.
 func (h *Handler) ListAutomations(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -230,7 +230,7 @@ func (h *Handler) ListAutomations(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-// ListScripts returns scripts from the entity cache as [{id, alias, last_modified}].
+// ListScripts returns scripts from the entity cache as [{id, alias, state, last_modified}].
 func (h *Handler) ListScripts(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -268,7 +268,7 @@ func (h *Handler) ScriptByID(w http.ResponseWriter, r *http.Request) {
 }
 
 // listByDomain projects cached entities for a single domain into the
-// {id, alias, last_modified} shape used by the editable-list endpoints.
+// {id, alias, state, last_modified} shape used by the editable-list endpoints.
 func listByDomain(entities []ha.Entity, domain string, reg *ha.RegistryCache) []map[string]interface{} {
 	prefix := domain + "."
 	out := make([]map[string]interface{}, 0)
@@ -293,6 +293,7 @@ func listByDomain(entities []ha.Entity, domain string, reg *ha.RegistryCache) []
 		out = append(out, map[string]interface{}{
 			"id":            id,
 			"alias":         alias,
+			"state":         e.State,
 			"last_modified": e.LastChanged,
 		})
 	}

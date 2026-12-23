@@ -38,6 +38,13 @@ def test_shows_that_a_condition_stopped_a_run(app, home):
     assert wait_until(stopped, 10, "the run to be listed")
 
 
+def test_shows_an_edit_made_in_home_assistant(app, home, sandbox):
+    assert automations(app)["morning_coffee"]["name"] != "Edited"
+    config = home.automations()["morning_coffee"]
+    sandbox.ha.post("/api/config/automation/config/morning_coffee", json={**config, "alias": "Edited"}).raise_for_status()
+    assert wait_until(lambda: automations(app)["morning_coffee"]["name"] == "Edited", 10, "the edit to be shown")
+
+
 def test_turns_an_automation_off_and_on(app, home):
     entity_id = automations(app)["morning_coffee"]["entity_id"]
     for service, state in (("turn_off", False), ("turn_on", True)):

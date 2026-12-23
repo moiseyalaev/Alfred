@@ -47,6 +47,9 @@ func TestListAutomations_filtersToAutomationDomain(t *testing.T) {
 		if _, ok := item["alias"]; !ok {
 			t.Errorf("missing alias field: %v", item)
 		}
+		if _, ok := item["state"]; !ok {
+			t.Errorf("missing state field: %v", item)
+		}
 		if _, ok := item["last_modified"]; !ok {
 			t.Errorf("missing last_modified field: %v", item)
 		}

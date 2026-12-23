@@ -36,7 +36,7 @@ func (h *Handler) WriteScene(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "written"})
 }
 
-// ListScenes returns the scenes HA lets us edit as [{id, alias, last_modified}].
+// ListScenes returns the scenes HA lets us edit as [{id, alias, state, last_modified}].
 func (h *Handler) ListScenes(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)

@@ -136,12 +136,12 @@ async def overview() -> list[dict]:
     (entities, _), listed = await asyncio.gather(bridge.get_entities(), bridge.list_automations())
     limit = asyncio.Semaphore(_AT_ONCE)
 
-    async def read(automation_id: str) -> Optional[dict]:
+    async def read(automation: dict) -> Optional[dict]:
         async with limit:
             try:
-                return await versions.read_config("automation", automation_id)
+                return await versions.read_listed("automation", automation)
             except Exception as e:
-                log.warning("workshop: could not read automation %s: %s", automation_id, e)
+                log.warning("workshop: could not read automation %s: %s", automation["id"], e)
                 return None
 
     async def resolve(opaque: str) -> Optional[dict]:
@@ -158,9 +158,8 @@ async def overview() -> list[dict]:
             log.warning("workshop: could not read the last runs: %s", e)
             return None
 
-    ids = [a["id"] for a in listed]
-    traces, *read_configs = await asyncio.gather(runs(), *map(read, ids))
-    configs = {i: c for i, c in zip(ids, read_configs, strict=True) if c is not None}
+    traces, *read_configs = await asyncio.gather(runs(), *map(read, listed))
+    configs = {a["id"]: c for a, c in zip(listed, read_configs, strict=True) if c is not None}
     opaque = sorted(find_references(list(configs.values()), set())[1])
     answers = dict(zip(opaque, await asyncio.gather(*map(resolve, opaque)), strict=True))
     return describe(configs, entities, {i: a for i, a in answers.items() if a}, {i for i, a in answers.items() if a == {}}, traces)

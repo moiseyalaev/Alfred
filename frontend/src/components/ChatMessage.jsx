@@ -1,3 +1,4 @@
+import { memo } from 'react'
 import { User, Check, TriangleAlert } from 'lucide-react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
@@ -8,7 +9,7 @@ import TestResults from './TestResults'
 import WorkingLine from './WorkingLine'
 import styles from './ChatMessage.module.css'
 
-export default function ChatMessage({
+function ChatMessage({
   role, content, isStreaming, working, actions, solutions, tests, setup, onChooseSolution, disabled,
 }) {
   const isUser = role === 'user'
@@ -50,3 +51,6 @@ export default function ChatMessage({
     </div>
   )
 }
+
+// Reading Markdown is slow, and the app renders on every key press and every word of a reply
+export default memo(ChatMessage)

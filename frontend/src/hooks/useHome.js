@@ -19,7 +19,7 @@ export default function useHome({ isShown, withActivity }) {
     try {
       const data = await request('api/home')
       if (number !== latest.current) return // a newer request is on its way
-      setHome(data)
+      setHome(prev => JSON.stringify(prev) === JSON.stringify(data) ? prev : data) // mostly nothing changed
       setReadError(null)
     } catch (err) {
       if (number === latest.current) setReadError(err.message)

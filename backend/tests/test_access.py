@@ -1,5 +1,5 @@
 """Which requests get past backend/access.py."""
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from fastapi.testclient import TestClient
@@ -111,3 +111,9 @@ def test_websockets_are_refused(client):
 
 def test_the_trusted_peers_address_means_nothing_elsewhere(client):
     assert client.get("/health", headers={**INGRESS, "X-Forwarded-For": "172.30.32.2"}).status_code == 403
+
+
+def test_large_answers_are_compressed(client):
+    entities = [{"entity_id": f"light.l{i}", "state": "on", "attributes": {}, "area_name": "Office"} for i in range(50)]
+    with patch("backend.main.get_entities", AsyncMock(return_value=(entities, True))):
+        assert client.get("/api/home").headers["content-encoding"] == "gzip"
