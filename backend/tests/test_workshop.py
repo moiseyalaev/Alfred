@@ -103,6 +103,13 @@ def test_a_secret_in_a_repair_stays_hidden():
     assert [i["form"] for i in connections.overview(raw, [])] == [None]
 
 
+def test_a_repair_with_an_entry_id_keeps_its_form():
+    issue_id = "config_entry_broken_hue_01MAGTB56383JDG7JCH0E9SBK4"
+    raw = {"entries": [], "issues": {"issues": [{"domain": "hue", "issue_id": issue_id, "is_fixable": True}]}}
+    shown = connections.overview(raw, [])[0]
+    assert shown["form"]["id"] == issue_id and shown["name"] == "Hue"
+
+
 def test_a_repair_waits_for_a_yes(client):
     repair = AsyncMock(return_value={"state": "loaded"})
     with patch.multiple("backend.bridge_client", get_connections=AsyncMock(return_value=RAW), repair=repair):

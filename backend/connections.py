@@ -37,6 +37,12 @@ def _text(value: Any) -> Optional[str]:
     return redact(str(value))[:300] if value else None
 
 
+def _holds_login(issue_id: str) -> bool:
+    """A form needs the exact id, so a repair whose id holds a login gets none. A "[key]" is
+    fine: Home Assistant's own entry ids look like one too."""
+    return any(mark in redact(issue_id) for mark in ("[login]", "[secret]"))
+
+
 def _filled(**fields) -> dict:
     return {k: v for k, v in fields.items() if v not in (None, [], "", 0)}
 
@@ -128,8 +134,7 @@ def summarize(raw: dict, entities: list[dict], query: str = "", apps: Optional[l
     repairs = [
         _filled(
             integration=i["domain"],
-            # Without its exact id a form can't be opened, so one that holds a secret gets none
-            issue_id=i["issue_id"] if i.get("is_fixable") and redact(i["issue_id"]) == i["issue_id"] else None,
+            issue_id=i["issue_id"] if i.get("is_fixable") and not _holds_login(i["issue_id"]) else None,
             problem=_text(i.get("translation_key") or i["issue_id"]),
             details=_text(i.get("translation_placeholders")),
             severity=i.get("severity"),
@@ -180,7 +185,8 @@ def overview(raw: dict, entities: list[dict]) -> list[dict]:
         if r["problem"] == "config_entry_reauth":
             continue  # listed above, with its form
         items.append({
-            "id": f"{r['integration']}/{r['problem']}", "integration": r["integration"], "name": _title(r["problem"]),
+            "id": f"{r['integration']}/{r.get('issue_id') or r['problem']}", "integration": r["integration"],
+            "name": _title(r["problem"].replace("[key]", "").strip(" _")) or _title(r["integration"]),
             "status": f"Home Assistant suggests a repair for {_title(r['integration'])}", "level": "problem", "details": [],
             "form": {"kind": "repair", "integration": r["integration"], "id": r["issue_id"]} if r.get("issue_id") else None,
             "repair": None,
