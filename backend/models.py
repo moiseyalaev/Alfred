@@ -99,6 +99,13 @@ class ConfirmRequest(BaseModel):
     id: str = Field(max_length=100)
 
 
+class RepairRequest(BaseModel):
+    """A press on a connection's repair in the workshop."""
+
+    action: str
+    target: str = Field("", max_length=300)
+
+
 class AdminOnlyRequest(BaseModel):
     admin_only: bool
 

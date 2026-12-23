@@ -17,9 +17,12 @@ from fastapi.staticfiles import StaticFiles
 from .access import AccessMiddleware
 from .auth import AuthMiddleware, Refused, current_user, invalid_response, refused_response
 from .auth import router as auth_router
-from . import admin_only, home, logs, questions, scenes, setup_forms, speech, tools, usage, users, versions
+from . import (
+    admin_only, connections, home, logs, questions, repairs, scenes, setup_forms, speech, tools, usage, users, versions, workshop,
+)
 from .bridge_client import (
     close_client,
+    get_connections,
     get_entities,
     get_entity,
     get_ha_users,
@@ -42,6 +45,7 @@ from .models import (
     DeviceRequest,
     DiffRequest,
     LoadForEditRequest,
+    RepairRequest,
     ResetDayRequest,
     RestoreVersionRequest,
     SetupStepRequest,
@@ -529,6 +533,40 @@ async def activity():
         log.warning("activity: could not read who is who: %s", exc)
         people = {}
     return {"changes": home.recent_changes([e for part in parts for e in part], people)}
+
+
+@app.get("/api/workshop")
+async def workshop_automations():
+    """Every automation in plain words, with its last runs and what is certainly wrong with it."""
+    try:
+        return {"automations": await workshop.overview()}
+    except Exception as exc:
+        log.warning("workshop: could not read the automations: %s", exc)
+        return JSONResponse({"error": "Can't read the automations from Home Assistant right now."}, status_code=502)
+
+
+@app.get("/api/connections")
+async def workshop_connections():
+    """Every integration, whether it works, and what is new or waiting for a repair."""
+    try:
+        raw, (entities, _) = await asyncio.gather(get_connections(), get_entities())
+    except Exception as exc:
+        log.warning("connections: could not read them: %s", exc)
+        return JSONResponse({"error": "Can't read the connections from Home Assistant right now."}, status_code=502)
+    return {"connections": connections.overview(raw, entities)}
+
+
+@app.post("/api/repairs")
+async def repair_connection(req: RepairRequest, user: dict = Depends(current_user)):
+    """A repair from the workshop. As in the chat, the person always has to confirm it first."""
+    try:
+        call = await repairs.prepare({"action": req.action, "target": req.target})
+    except ValueError as exc:
+        return JSONResponse({"error": f"{str(exc)[:1].upper()}{str(exc)[1:]}."}, status_code=400)
+    except httpx.HTTPError as exc:
+        log.warning("repairs: could not prepare %s: %s", req.action, exc)
+        return JSONResponse({"error": "Home Assistant didn't answer. Try again."}, status_code=502)
+    return questions.ask(user["id"], call)
 
 
 @app.get("/api/admin-only")

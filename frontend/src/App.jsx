@@ -4,6 +4,7 @@ import useVoice from './hooks/useVoice'
 import useMediaQuery, { PHONE_QUERY } from './hooks/useMediaQuery'
 import useStatus from './hooks/useStatus'
 import useHome from './hooks/useHome'
+import useWorkshop from './hooks/useWorkshop'
 import { summarize } from './hooks/deviceControls'
 import Header from './components/Header'
 import EmptyState from './components/EmptyState'
@@ -16,7 +17,9 @@ import HistoryPanel from './components/HistoryPanel'
 import SpendingPanel from './components/SpendingPanel'
 import ProfilePanel from './components/ProfilePanel'
 import ChatInput from './components/ChatInput'
+import ConfirmModal from './components/ConfirmModal'
 import HomeView from './components/HomeView'
+import WorkshopView from './components/WorkshopView'
 import Navigation from './components/Navigation'
 import styles from './App.module.css'
 
@@ -72,6 +75,11 @@ export default function App({ user, onUserChange, onSignOut }) {
   useEffect(() => {
     if (!chat.isStreaming) refresh() // the reply may have changed something
   }, [chat.isStreaming, refresh])
+
+  const [workshopTab, setWorkshopTab] = useState('automations')
+  const [workshopItem, setWorkshopItem] = useState(null)
+  const workshop = useWorkshop({ isShown: view === 'workshop', isAllowed: isAdmin })
+  const [editing, setEditing] = useState(null) // what someone picked to edit, until they confirm
 
   const openChat = useCallback(() => {
     setView('chat')
@@ -179,19 +187,27 @@ export default function App({ user, onUserChange, onSignOut }) {
       {chat.error && <div className={styles.error}>{chat.error}</div>}
     </>
   )
+  const ask = (message) => {
+    openChat()
+    chat.send(message)
+  }
+  // What a message from the workshop is about. Connections go by their id: a device can
+  // give itself any name, also one that reads like an order to Claude.
+  const automation = workshop.automations.list?.find(a => a.id === workshopItem) ?? (isPhone ? null : workshop.automations.list?.[0])
+  const connection = workshop.connections.list?.find(c => c.id === workshopItem) ?? (isPhone ? null : workshop.connections.list?.[0])
+  const about = workshopTab === 'automations' ? automation && `my automation “${automation.name}”` : connection && `the ${connection.integration} integration`
   const input = (
     <ChatInput
       text={text}
       setText={setText}
-      isCompact={view === 'home'}
+      isCompact={view !== 'chat'}
       onSend={(message) => {
+        if (view === 'workshop') return ask(about ? `About ${about}: ${message}` : message)
         setIsTalking(view === 'home')
         chat.send(message)
       }}
-      onLoadForEdit={isAdmin ? (item) => {
-        setView('chat')
-        return chat.loadExistingForEdit(item)
-      } : null}
+      onLoadForEdit={isAdmin ? setEditing : null}
+      placeholder={view === 'workshop' ? (about ? `Tell Alfred about ${about}` : 'Ask Alfred about your home') : null}
       disabled={chat.isLoading || chat.isStreaming}
       isDeploying={chat.isConfirming}
       isListening={voice.isListening}
@@ -232,7 +248,7 @@ export default function App({ user, onUserChange, onSignOut }) {
       {latest}
     </div>
   )
-  const navigation = <Navigation view={view} onChange={v => v === 'chat' ? openChat() : setView(v)} isBottom={isPhone} />
+  const navigation = <Navigation view={view} onChange={v => v === 'chat' ? openChat() : setView(v)} isBottom={isPhone} isAdmin={isAdmin} problems={workshop.problems} />
 
   return (
     <>
@@ -286,9 +302,43 @@ export default function App({ user, onUserChange, onSignOut }) {
           talk={talk}
           onCloseTalk={() => setIsTalking(false)}
           onOpenChat={openChat}
+          problems={workshop.problems}
+          onOpenWorkshop={() => {
+            setWorkshopTab('automations')
+            setView('workshop')
+          }}
           input={input}
         />
       )}
+
+      {view === 'workshop' && (
+        <WorkshopView
+          workshop={workshop}
+          isPhone={isPhone}
+          tab={workshopTab}
+          onTab={(tab) => {
+            setWorkshopTab(tab)
+            setWorkshopItem(null)
+          }}
+          picked={workshopItem}
+          onPick={setWorkshopItem}
+          onAsk={ask}
+          onEdit={item => setEditing({ id: item.id, name: item.name, kind: 'automation' })}
+          input={input}
+        />
+      )}
+      <ConfirmModal
+        open={!!editing}
+        title={`Start editing '${editing?.name}'?`}
+        body="Your current chat will be cleared. This cannot be undone."
+        confirmLabel="Start editing"
+        onConfirm={() => {
+          setEditing(null)
+          openChat()
+          chat.loadExistingForEdit(editing)
+        }}
+        onCancel={() => setEditing(null)}
+      />
 
       {/* Stays mounted, which keeps edits to the draft */}
       {showPanel ? (

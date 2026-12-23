@@ -93,6 +93,7 @@ A device can also write a sentence into a log that is meant to make the agent do
 ## Features
 
 - A home screen that shows your home as a house: rooms light up with their lamps, and a tap on one gives you its devices (see below)
+- A workshop that shows every automation in plain words, points out broken ones, and lists what is connected and what isn't (see below)
 - Control devices by typing or speaking, with the resulting state read back from Home Assistant
 - Streaming chat with an agentic tool-use loop
 - Live device context: entity states plus area and device names
@@ -171,6 +172,15 @@ The app opens on a drawing of your house with one room for each area in Home Ass
 Rooms go on the floors you set in Home Assistant (Settings, Areas). Without floors, the app guesses from the names: bedrooms, bathrooms and offices upstairs, and a garage or garden beside the house. Devices without an area are in the attic. Settings, sensors and anything hidden in Home Assistant are left out.
 
 The controls follow the same rules as the chat: locks, garage doors and the like ask you to confirm, and members only get what they may use.
+
+## The workshop
+
+The second tab, for admins, has two lists:
+
+- **Automations.** Each one as When, Only if and Then in plain words, with its last runs and where they stopped. A number on the tab counts those that can't work, because they use a device that is gone or silent, stopped with an error, or don't load. "Find a fix" hands it to Alfred in the chat, who suggests two or three.
+- **Connections.** Every integration, new devices that Home Assistant found, and repairs it suggests. From here you can reconnect, sign in again or set up something new. Reconnecting and restarts ask you to confirm.
+
+The lists come straight from Home Assistant and cost nothing. Only asking Alfred uses Claude. An automation that runs but does the wrong thing isn't marked, because the app can't know what you wanted: tell Alfred in the box below it.
 
 ## People and profiles
 

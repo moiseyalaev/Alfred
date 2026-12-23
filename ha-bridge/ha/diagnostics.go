@@ -17,6 +17,8 @@ const tracesTimeout = 15 * time.Second
 // as HA's trace/get returns them. HA keeps the last 5 runs by default and only
 // serves traces over WebSocket, to admin users. The connection is opened per
 // call because traces are only read while the user is debugging something.
+// Without an id it returns the runs of the whole domain as trace/list has them:
+// when each started, how it ended and its last step, but not the other steps.
 func (c *Client) FetchTraces(domain, id string) ([]json.RawMessage, error) {
 	conn, err := dialHA(c.baseURL, c.token)
 	if err != nil {
@@ -28,7 +30,10 @@ func (c *Client) FetchTraces(domain, id string) ([]json.RawMessage, error) {
 	nextID := 0
 	call := func(msgType, runID string) (json.RawMessage, string, error) {
 		nextID++
-		req := map[string]interface{}{"id": nextID, "type": msgType, "domain": domain, "item_id": id}
+		req := map[string]interface{}{"id": nextID, "type": msgType, "domain": domain}
+		if id != "" {
+			req["item_id"] = id
+		}
 		if runID != "" {
 			req["run_id"] = runID
 		}
@@ -54,6 +59,13 @@ func (c *Client) FetchTraces(domain, id string) ([]json.RawMessage, error) {
 	listed, _, err := call("trace/list", "")
 	if err != nil {
 		return nil, err
+	}
+	if id == "" {
+		var short []json.RawMessage
+		if err := json.Unmarshal(listed, &short); err != nil {
+			return nil, fmt.Errorf("trace/list: %w", err)
+		}
+		return short, nil
 	}
 	var runs []struct {
 		RunID string `json:"run_id"`

@@ -1,21 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import request, { sendJson } from './request'
+import request from './request'
+import useAsking from './useAsking'
 import { expectedState } from './deviceControls'
 
 const EVERY_MS = 3000
-const ASK_MS = 120000 // like the backend's PENDING_TTL_SECONDS for the chat
 const LOGBOOK_MS = 1500 // Home Assistant writes a change down a moment after it happens
 
-/**
- * The home as Home Assistant has it now, and the way to change it.
- * `asking` is what the person has to confirm first, such as opening the garage.
- */
+/** The home as Home Assistant has it now, and the way to change it. */
 export default function useHome({ isShown, withActivity }) {
   const [home, setHome] = useState(null)
   const [readError, setReadError] = useState(null)
-  const [pressError, setPressError] = useState(null)
   const [expected, setExpected] = useState({}) // by entity id, until Home Assistant answers
-  const [asking, setAsking] = useState(null)
   const [changes, setChanges] = useState(null)
   const latest = useRef(0)
 
@@ -65,44 +60,14 @@ export default function useHome({ isShown, withActivity }) {
     }
   }, [states, withActivity, isShown])
 
+  const { asking, answer, send, error: pressError } = useAsking(refresh)
   const press = useCallback(async (ids, service, data = {}) => {
-    setAsking(null)
-    setPressError(null)
     const guess = expectedState(service, data)
     const isStateful = !ids[0].startsWith('scene.')
     if (isStateful) setExpected(prev => ({ ...prev, ...Object.fromEntries(ids.map(id => [id, guess])) }))
-    let problem = null
-    try {
-      const answer = await sendJson('POST', 'api/devices', { entity_ids: ids, service, data })
-      if (answer.confirm) setAsking(answer.confirm)
-      else problem = answer.problem
-    } catch (err) {
-      problem = err.message
-    }
-    await refresh()
+    await send('api/devices', { entity_ids: ids, service, data })
     setExpected(prev => Object.fromEntries(Object.entries(prev).filter(([id, value]) => !ids.includes(id) || value !== guess)))
-    if (problem) setPressError(problem)
-  }, [refresh])
-
-  // The backend forgets the question then too
-  useEffect(() => {
-    if (!asking) return
-    const timer = setTimeout(() => setAsking(null), ASK_MS)
-    return () => clearTimeout(timer)
-  }, [asking])
-
-  const answer = useCallback(async (approve) => {
-    setAsking(null)
-    if (!approve) return
-    let problem = null
-    try {
-      problem = (await sendJson('POST', 'api/confirm', { id: asking.id })).problem
-    } catch (err) {
-      problem = err.message
-    }
-    await refresh()
-    setPressError(problem)
-  }, [asking, refresh])
+  }, [send])
 
   const rooms = useMemo(() => home?.rooms.map(room => ({
     ...room, devices: room.devices.map(d => expected[d.id] ? { ...d, ...expected[d.id] } : d),

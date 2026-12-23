@@ -1,6 +1,7 @@
 .top { display: flex; gap: 4px; }
 
 .item {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -20,6 +21,21 @@
 .item:hover { color: var(--text-primary); }
 .item:focus-visible { outline: 2px solid var(--ha-blue); outline-offset: -2px; }
 .top .item[aria-current] { background: var(--bg-hover); color: var(--text-primary); }
+
+.badge {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--ha-orange);
+  color: #16181d;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+  text-align: center;
+}
+
+.bottom .badge { position: absolute; top: 5px; left: calc(50% + 6px); }
 
 .bottom {
   display: flex;

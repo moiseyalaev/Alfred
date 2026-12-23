@@ -205,8 +205,8 @@ async def get_history(entity_ids: list[str], hours: int) -> list[list[dict]]:
     return r.json()
 
 
-async def get_traces(kind: str, entry_id: str) -> list[dict]:
-    """HA's stored execution traces for one automation or script."""
+async def get_traces(kind: str, entry_id: str = "") -> list[dict]:
+    """HA's stored execution traces for one automation or script, or a short line for each run of all of them."""
     r = await get_client().get(
         f"{settings.bridge_url}/traces", params={"domain": kind, "id": entry_id}, timeout=30
     )

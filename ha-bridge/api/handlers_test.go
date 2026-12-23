@@ -181,7 +181,7 @@ func TestListScripts_usesRegistryUniqueID(t *testing.T) {
 
 func TestTraces_rejectsOtherDomains(t *testing.T) {
 	h := newTestHandler(nil)
-	for _, q := range []string{"", "?domain=light&id=1", "?domain=automation"} {
+	for _, q := range []string{"", "?domain=light&id=1"} {
 		rec := httptest.NewRecorder()
 		h.Traces(rec, httptest.NewRequest("GET", "/traces"+q, nil))
 		if rec.Code != http.StatusBadRequest {

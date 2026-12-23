@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Clapperboard, LightbulbOff, X } from 'lucide-react'
+import { ChevronRight, Clapperboard, LightbulbOff, TriangleAlert, X } from 'lucide-react'
 import { isActive, nameIn } from '../hooks/deviceControls'
 import ActionConfirm from './ActionConfirm'
 import Activity from './Activity'
@@ -15,7 +15,7 @@ function startingRoom(rooms) {
 }
 
 /** The home screen: the house, the selected room's devices and what happened lately. */
-export default function HomeView({ home, isPhone, isAdmin, talk, onCloseTalk, onOpenChat, input }) {
+export default function HomeView({ home, isPhone, isAdmin, talk, onCloseTalk, onOpenChat, problems, onOpenWorkshop, input }) {
   const { rooms, scenes, asking, answer, press } = home
 
   const [picked, setPicked] = useState(() => localStorage.getItem(ROOM_KEY))
@@ -86,6 +86,13 @@ export default function HomeView({ home, isPhone, isAdmin, talk, onCloseTalk, on
               <DeviceRow key={device.id} device={device} name={nameIn(room.name, device.name)} onPress={press} />
             ))}
           </section>
+        )}
+        {problems > 0 && (
+          <button type="button" className={styles.attention} onClick={onOpenWorkshop}>
+            <TriangleAlert size={18} aria-hidden="true" />
+            <span>{problems === 1 ? '1 automation needs a look' : `${problems} automations need a look`}</span>
+            <ChevronRight size={18} aria-hidden="true" />
+          </button>
         )}
         {isAdmin && rooms && <Activity changes={home.changes} />}
       </aside>
