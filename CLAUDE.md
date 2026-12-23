@@ -33,7 +33,12 @@ just sandbox  # the app on that virtual home, to try by hand
 just evals    # evals/ with the real model — costs money, so only when asked
 ```
 A change to a tool, the system prompt or device control needs a case in `evals/`.
-Never run the live evals on every PR. Suggest them only when a change could affect how Claude behaves, limited to the affected cases, and get Moisey's yes before a full run.
+Never run the live evals on every PR. Suggest them only when a change could affect how Claude behaves, limited to the affected cases. Every live run needs its own yes from Moisey, given in chat after hearing the branch, the cases and the estimated cost; a yes covers one run. Then start it on GitHub, where the key is (`only` is required, `all` runs everything):
+```bash
+gh api -X POST repos/{owner}/{repo}/dispatches -f event_type=live-evals \
+  -f 'client_payload[branch]=<branch>' -f 'client_payload[only]=test_control'   # optional: client_payload[model]
+```
+It appears as a new run of `evals.yml` within a minute; if not, look at the run of `start-live-evals.yml`.
 
 Running services individually:
 ```bash
