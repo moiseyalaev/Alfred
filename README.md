@@ -31,8 +31,9 @@ Home Assistant                      :8123
 A request goes like this:
 
 1. You type (or say) what you want.
-2. The backend builds a system prompt from the bridge's cached entities, grouped by area, and streams the reply of an inexpensive model. That model controls devices, answers questions and works out which device or automation you mean. For building or debugging it hands off to a stronger one.
-3. The models can call these tools:
+2. Home Assistant's own voice assistant reads the message first, without carrying anything out. If it is certain about a plain command, such as "turn off the desk lamp", the backend carries it out with the same checks as any other, and no AI is involved.
+3. For everything else, the backend builds a system prompt from the bridge's cached entities, grouped by area, and streams the reply of an inexpensive model. That model controls devices, answers questions and works out which device or automation you mean. For building or debugging it hands off to a stronger one.
+4. The models can call these tools:
 
    | Tool | Purpose |
    |---|---|
@@ -57,8 +58,8 @@ A request goes like this:
 
    The read tools never change anything.
 
-4. The draft appears in a split pane next to the chat. You can edit the YAML directly; your edits are sent back with every message, so the agent always works from what you see.
-5. No automation, script or scene is written until you press Confirm.
+5. The draft appears in a split pane next to the chat. You can edit the YAML directly; your edits are sent back with every message, so the agent always works from what you see.
+6. No automation, script or scene is written until you press Confirm.
 
 ## The confirm gate
 
@@ -358,7 +359,9 @@ The entity domains included in context (lights, switches, climate, covers, media
 
 ## What it costs
 
-Two things keep the Claude API bill low. Only building and debugging reach the expensive model: the inexpensive one has no tools for them, so it has to hand off. And the instructions, tools and device list stay identical between messages, so Claude caches them and charges a fraction for reading them again within an hour (five minutes for the expensive model). Reading from the cache is also faster.
+Plain commands cost nothing: Home Assistant understands them by itself, in a few milliseconds. That works for devices shared with Assist, under **Settings → Voice assistants → Expose** in Home Assistant. If a command could mean something else, or would reach only some of the lights in a room because the others aren't shared, Claude answers it instead.
+
+Two more things keep the Claude API bill low. Only building and debugging reach the expensive model: the inexpensive one has no tools for them, so it has to hand off. And the instructions, tools and device list stay identical between messages, so Claude caches them and charges a fraction for reading them again within an hour (five minutes for the expensive model). Reading from the cache is also faster.
 
 If replies feel slow, look for the `timing:` lines the backend prints: how long each Claude request and each tool took.
 
