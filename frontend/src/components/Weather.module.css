@@ -1,0 +1,53 @@
+.label {
+  position: absolute;
+  top: 6px;
+  left: 12px;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--text-primary);
+  text-shadow: 0 1px 2px #000;
+  pointer-events: none;
+}
+
+.label b { font-size: 18px; font-weight: 600; }
+
+.clouds { fill: #8894a0; opacity: 0.75; animation: drift 24s ease-in-out infinite alternate; }
+.dark { fill: #3d4754; opacity: 0.9; }
+.fast { animation-duration: 6s; }
+
+.drop { stroke: #8db4cf; stroke-width: 1.4; stroke-linecap: round; opacity: 0.7; }
+.rain { animation: fall 0.75s linear infinite; }
+.flake { fill: #dfe7ee; opacity: 0.85; }
+.snow { animation: fall 6s linear infinite; }
+
+.fog { opacity: 0.55; animation: drift 14s ease-in-out infinite alternate; }
+
+.wind {
+  fill: none;
+  stroke: #a9bccb;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  opacity: 0.6;
+  animation: blow 5.2s linear infinite;
+}
+
+.bolt { fill: #e8cf7a; animation: strike 9s infinite; }
+.flash { fill: #cfe0f2; opacity: 0; animation: light-up 9s infinite; }
+
+@keyframes fall { to { transform: translateY(120px); } }
+@keyframes drift { from { transform: translateX(-10px); } to { transform: translateX(14px); } }
+@keyframes blow { from { transform: translateX(-90px); } to { transform: translateX(var(--far)); } }
+/* One soft flash every nine seconds, far below what can trigger a seizure */
+@keyframes strike { 0%, 90%, 100% { opacity: 0.35; } 93% { opacity: 1; } }
+@keyframes light-up { 0%, 90%, 100% { opacity: 0; } 93% { opacity: 0.18; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .clouds, .rain, .snow, .fog, .wind, .bolt, .flash { animation: none; }
+}
+
+@media (max-width: 640px) {
+  .label { top: 12px; left: 60px; } /* beside Alfred */
+}

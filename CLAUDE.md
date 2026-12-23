@@ -174,7 +174,10 @@ Risky `control_device` calls (locks, alarms, garage doors, valves, sirens, and s
 
 ### Home screen
 
-`App.jsx` has three views: Home (`HomeView.jsx`, shown first), Workshop (admins) and Chat. `useHome.js` asks `GET /api/home` every 3 seconds while Home is visible; `housePlan.js` places the rooms (Home Assistant's floors, else a guess from the names), `House.jsx` and `RoomScene.jsx` draw them, `DeviceRow.jsx` controls a device.
+`App.jsx` has three views: Home (`HomeView.jsx`, or `PhoneHome.jsx` at phone width; shown first), Workshop (admins) and Chat. `AlfredMenu.jsx` is the menu everywhere; a phone has no header, so what is at the top left there leaves space for it. `useHome.js` asks `GET /api/home` every 3 seconds while Home is visible. `DeviceRow.jsx` and `DeviceTile.jsx` control a device.
+
+- `housePlan.js` places the rooms for the size that `House.jsx` measures: Home Assistant's floors, else a guess from the names, never more than three stories. A new kind of room needs words in `KINDS`, a place in `DOWNWARDS` and furniture in `RoomScene.jsx`.
+- `RoomScene.jsx` draws only what is true: something looks switched on only if a device says so (`runs`, `lightColors.js`). `Weather.jsx` draws `weather` from `GET /api/home`.
 
 - `POST /api/devices` → `devices.press` runs the same `_check` as `control_device`, so a rule added there covers both. It takes only the services in `home.CONTROLS`, so a new control goes there too. What needs a yes waits in `questions.py` for `POST /api/confirm`.
 - `home.describe` leaves out what members may not know about; `may_use` only hides controls, `devices.press` decides.

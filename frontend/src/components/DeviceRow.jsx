@@ -9,7 +9,7 @@ const ICONS = {
   light: Lightbulb, switch: Plug, fan: Fan, climate: Thermometer, media_player: Speaker, valve: Droplets, humidifier: Droplets,
 }
 
-function DeviceIcon({ device, className }) {
+export function DeviceIcon({ device, className }) {
   let Icon = ICONS[device.kind] ?? Plug
   if (device.kind === 'lock') Icon = isActive(device) ? LockOpen : Lock
   if (device.kind === 'cover') Icon = isEntry(device) ? Warehouse : Blinds
