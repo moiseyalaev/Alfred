@@ -3,8 +3,11 @@ from __future__ import annotations
 
 import os
 
-# Ensure ANTHROPIC_API_KEY is set before backend modules import config.py.
-os.environ.setdefault("ANTHROPIC_API_KEY", "test-key-not-used")
+# Must come before the backend imports, which read these. They win over .env, so that the tests
+# can't reach a real home or a paid API on a computer where Alfred is set up or running.
+os.environ["ANTHROPIC_API_KEY"] = "test-key-not-used"
+os.environ["HA_TOKEN"] = "test-token-not-used"
+os.environ["BRIDGE_URL"] = "http://127.0.0.1:1"  # nothing listens here, so it fails at once
 
 import pytest
 from fastapi.testclient import TestClient
