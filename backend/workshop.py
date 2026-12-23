@@ -13,6 +13,7 @@ import httpx
 
 from . import bridge_client as bridge
 from . import plain_words, versions
+from .checks import scenes_made_here
 from .diagnose import find_references
 from .plain_words import Describer
 from .redact import redact
@@ -43,14 +44,6 @@ def _run(trace: dict) -> dict:
             "error": redact(str(trace["error"]))[:200] if trace.get("error") else None}
 
 
-def _scenes_made_here(config: Any) -> set[str]:
-    """Scenes that scene.create makes while the automation runs don't exist before."""
-    if isinstance(config, dict):
-        found = {f"scene.{config['scene_id']}"} if isinstance(config.get("scene_id"), str) else set()
-        return found.union(*map(_scenes_made_here, config.values()))
-    return set().union(*map(_scenes_made_here, config)) if isinstance(config, list) else set()
-
-
 def _listed(names: list[str]) -> str:
     shown = names[:MAX_NAMED]
     more = [f"{len(names) - MAX_NAMED} more"] if len(names) > MAX_NAMED else []
@@ -64,7 +57,7 @@ def _problem(config: dict, state: str, home: dict[str, dict], gone: set[str], ru
         return {"part": None, "text": "Home Assistant can't load it, usually because of a mistake in its YAML."}
 
     parts = {"when": plain_words.triggers(config), "only_if": plain_words.conditions(config), "then": plain_words.actions(config)}
-    made_here = _scenes_made_here(config)
+    made_here = scenes_made_here(config)
 
     def missing(part: Any) -> list[str]:
         entities, devices = find_references(part, home.keys())

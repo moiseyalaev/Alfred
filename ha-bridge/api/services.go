@@ -16,7 +16,12 @@ type callServiceRequest struct {
 // {"domain": "light", "service": "turn_on", "entity_ids": [...], "data": {...}}.
 // It answers with the entities' states after the call. The backend decides which
 // calls are allowed and which need the user's confirmation first.
+// GET /services lists what there is to call.
 func (h *Handler) CallService(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodGet {
+		h.listServices(w)
+		return
+	}
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
