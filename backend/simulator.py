@@ -77,7 +77,7 @@ async def run(
             job_file, result_file = Path(tmp, "job.json"), Path(tmp, "results.jsonl")
             job_file.write_text(json.dumps(job, default=str))
             user = {}
-            if (uid := settings.simulator_uid) is not None:
+            if (uid := settings.helper_uid) is not None:
                 os.chown(tmp, uid, uid)
                 user = {"user": uid, "group": uid, "extra_groups": []}
             process = await asyncio.create_subprocess_exec(

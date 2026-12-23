@@ -6,13 +6,15 @@
 .venv
 .venv-sim
 .venv-speech
+.venv*.installed
+.venv*.partial
 speech/model
 speech/.download-*
 **/node_modules
 **/__pycache__
 frontend-dist
 frontend/dist
-ha-bridge
+ha-bridge/bin
 
 # Saved chats and version history
 data

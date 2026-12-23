@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.0
+
+- Local speech recognition, as an option. It knows your room and device names.
+- Simulated test runs are downloaded again only when an update needs a newer engine, not after every update. The first start of this version downloads them once more.
+- Your profile shows which version of Alfred this is. A computer that runs Alfred now gets the same releases.
+
 ## 1.2.0
 
 - Editing an automation, script or scene shows what changes, line by line, next to the editor.

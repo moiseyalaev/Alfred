@@ -13,7 +13,7 @@ cleanup() {
 trap cleanup EXIT
 
 mkdir "$work/data" "$work/config"
-echo '{"anthropic_api_key": "secret-key", "expert_model": "claude-opus-5-6", "simulated_tests": false}' \
+echo '{"anthropic_api_key": "secret-key", "expert_model": "claude-opus-5-6", "simulated_tests": false, "local_speech": false}' \
     > "$work/data/options.json"
 docker network create --subnet 172.30.32.0/23 "$net" >/dev/null
 docker run -d --name app-test --network "$net" --ip 172.30.33.10 -e SUPERVISOR_TOKEN=secret-token \

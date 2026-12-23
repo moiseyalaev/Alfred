@@ -1,7 +1,5 @@
 set dotenv-load
 
-bridge_bin := "ha-bridge/bin/ha-bridge"
-
 # List available recipes
 default:
     @just --list
@@ -16,41 +14,34 @@ setup:
 # Install all dependencies
 install:
     @echo "→ Go dependencies"
-    cd ha-bridge && go mod tidy
+    cd ha-bridge && go mod download
     @echo "→ Python virtual environment"
     python3 -m venv .venv
     @echo "→ Python packages"
     .venv/bin/pip install -q -r backend/requirements.txt
     @echo "→ Frontend dependencies"
-    cd frontend && npm install
+    cd frontend && npm ci
     @echo "✓ Done — run 'just run' to start"
 
-# Install Home Assistant's engine for simulated test runs (about 700 MB, needs Python 3.14)
+# Install Home Assistant's engine for simulated test runs (about 700 MB, needs uv or Python 3.14)
 install-simulator:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    if command -v uv >/dev/null; then
-        uv venv --python 3.14 .venv-sim
-        uv pip install --python .venv-sim/bin/python -r simulator/requirements.txt
-    else
-        python3.14 -m venv .venv-sim
-        .venv-sim/bin/pip install -q -r simulator/requirements.txt
-    fi
-    echo "✓ Done — simulated test runs are ready"
+    .venv/bin/python extras.py simulator
 
 # Install speech recognition that runs on this computer (about 1 GB), as a choice next to the browser's
 install-speech:
+    .venv/bin/python extras.py speech
+
+# Move to the newest release, the same one Home Assistant gets. Keeps .env, chats and history
+update:
     #!/usr/bin/env bash
     set -euo pipefail
-    if command -v uv >/dev/null; then
-        uv venv --allow-existing .venv-speech
-        uv pip install --python .venv-speech/bin/python -r speech/requirements.txt
-    else
-        python3 -m venv .venv-speech
-        .venv-speech/bin/pip install -q -r speech/requirements.txt
-    fi
-    .venv-speech/bin/python speech/download_model.py
-    echo "✓ Done — restart the app and pick Local under the message box"
+    git fetch --quiet --tags origin
+    release=$(git tag --list 'v*' --sort=-v:refname | head -n 1)
+    [ -n "$release" ] || { echo "No release has been tagged yet"; exit 1; }
+    git checkout --quiet --detach "$release"
+    just install
+    .venv/bin/python extras.py update
+    echo "✓ Alfred ${release#v} is ready — restart it with 'just run'"
 
 # Build the Go bridge binary + frontend
 build:
@@ -58,60 +49,17 @@ build:
     cd ha-bridge && go build -o bin/ha-bridge .
     cd frontend && npm run build
 
-# Start all services + Vite dev server — Ctrl+C shuts everything down
+# Start everything with a hot-reload frontend at http://localhost:5173 — Ctrl+C stops it
 dev: build
-    #!/usr/bin/env bash
-    set -euo pipefail
-
-    echo "▶  Starting HA bridge   → http://localhost:8080"
-    HA_URL="$HA_URL" HA_TOKEN="$HA_TOKEN" ./{{bridge_bin}} &
-    BRIDGE_PID=$!
-
-    echo "▶  Starting backend     → http://localhost:8000"
-    ANTHROPIC_API_KEY="$ANTHROPIC_API_KEY" BRIDGE_URL="http://localhost:8080" \
-        .venv/bin/uvicorn backend.main:app --host "${APP_HOST:-127.0.0.1}" --port 8000 &
-    BACKEND_PID=$!
-
-    echo "▶  Starting Vite dev    → http://localhost:5173"
-    cd frontend && npm run dev &
-    VITE_PID=$!
-
-    cleanup() {
-        echo ""
-        echo "■  Stopping services..."
-        kill "$VITE_PID" "$BACKEND_PID" "$BRIDGE_PID" 2>/dev/null || true
-        wait "$VITE_PID" "$BACKEND_PID" "$BRIDGE_PID" 2>/dev/null || true
-        echo "■  Stopped."
-    }
-    trap cleanup INT TERM EXIT
-
-    wait
+    @.venv/bin/python launch.py --dev
 
 # Set a new password for someone who forgot theirs
 reset-password username:
     @.venv/bin/python -m backend.users reset-password {{username}}
 
-# Start both services (production) — Ctrl+C shuts both down cleanly
+# Start the app at http://localhost:8000 — Ctrl+C stops it
 run: build
-    #!/usr/bin/env bash
-    set -euo pipefail
-
-    echo "▶  Starting HA bridge   → http://localhost:8080"
-    HA_URL="$HA_URL" HA_TOKEN="$HA_TOKEN" ./{{bridge_bin}} &
-    BRIDGE_PID=$!
-
-    cleanup() {
-        echo ""
-        echo "■  Stopping services..."
-        kill "$BRIDGE_PID" 2>/dev/null || true
-        wait "$BRIDGE_PID" 2>/dev/null || true
-        echo "■  Stopped."
-    }
-    trap cleanup INT TERM EXIT
-
-    echo "▶  Starting backend     → http://localhost:8000"
-    ANTHROPIC_API_KEY="$ANTHROPIC_API_KEY" BRIDGE_URL="http://localhost:8080" \
-        .venv/bin/uvicorn backend.main:app --host "${APP_HOST:-127.0.0.1}" --port 8000
+    @.venv/bin/python launch.py
 
 # Run every test, including the whole app on a virtual home. Free: Claude's replies are scripted
 test:

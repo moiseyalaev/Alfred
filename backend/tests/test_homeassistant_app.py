@@ -1,15 +1,16 @@
 """homeassistant-app/: what Home Assistant is told about the app, and how the app starts there."""
+import hashlib
 import importlib.util
-import os
 import sqlite3
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import pytest
 import yaml
 
+import extras
 from backend import session, usage, users, versions
-from backend.config import settings
+from backend.config import Settings, settings
 
 FOLDER = Path(__file__).resolve().parents[2] / "homeassistant-app"
 
@@ -22,7 +23,6 @@ def start(tmp_path, monkeypatch):
     for name in ("DATA", "INBOX"):
         monkeypatch.setattr(module, name, tmp_path / name)
         (tmp_path / name).mkdir()
-    monkeypatch.setenv("APP_VERSION", "2.0.0")
     return module
 
 
@@ -151,25 +151,58 @@ def test_import_refuses_links(start):
     assert _query(start.DATA / "versions.db", NAMES) == [("old",)]
 
 
-@pytest.mark.skipif(os.geteuid() != 0, reason="only root can switch users")
-def test_the_simulator_is_installed_by_a_user_that_cannot_read_the_token(start, monkeypatch):
-    users = []
-    monkeypatch.setattr(start.subprocess, "run", lambda *_, **options: users.append((options["user"], options["env"])))
-    start.install_simulator(start.DATA / "simulator-2.0.0")
-    assert [user for user, _ in users] == [65534, 65534]
-    assert all("SUPERVISOR_TOKEN" not in env for _, env in users)
+OPTIONS = {"anthropic_api_key": "", "expert_model": "m", "simulated_tests": True, "local_speech": True}
+
+# Settings that Home Assistant's version leaves at their default, and why that loses no feature
+NOT_SET_HERE = {
+    "app_allowed_hosts": "only the sidebar gets in, whatever the address",
+    "bridge_url": "launch.py sets it everywhere",
+    "chat_model": "nothing cheaper to choose",
+    "version_sync_seconds": "for tests",
+}
 
 
-def test_simulators_of_other_versions_are_removed(start, monkeypatch):
-    installed = []
-    monkeypatch.setattr(start, "install_simulator", installed.append)
-    old, current = start.DATA / "simulator-1.0.0", start.DATA / "simulator-2.0.0"
+def test_every_setting_works_here_too(start):
+    """A new setting has to reach Home Assistant's version, or a reason why not goes in the list above."""
+    passed_on = {name.lower() for name in start.environment(OPTIONS, "token")}
+    assert set(Settings.model_fields) - passed_on == NOT_SET_HERE.keys()
+
+
+def test_every_optional_part_can_be_turned_on_here(start):
+    config = yaml.safe_load((FOLDER / "config.yaml").read_text())
+    assert start.EXTRAS.keys() == extras.FOLDERS.keys()
+    assert config["options"].keys() == OPTIONS.keys()
+
+
+@pytest.fixture
+def installed(start, monkeypatch):
+    """What gets installed, without downloading or a second thread."""
+    calls = []
+
+    def install(name, folder, model, user):
+        calls.append((name, user))
+        folder.mkdir(parents=True)
+        extras._receipt(folder).write_text(hashlib.sha256(extras._requirements(name).read_bytes()).hexdigest())
+
+    monkeypatch.setattr(start.extras, "install", install)
+    monkeypatch.setattr(start.os, "chown", lambda *_: None)
+    monkeypatch.setattr(start.threading, "Thread", lambda target, args, daemon: Mock(start=lambda: target(*args)))
+    return calls
+
+
+def test_optional_parts_are_installed_once_and_removed_when_turned_off(start, installed):
+    old = start.DATA / "simulator-1.2.0"
     old.mkdir()
-    assert start.prepare_simulator(True) == current
-    assert installed == [current] and not old.exists()
+    start.prepare_extras(OPTIONS)
+    start.prepare_extras(OPTIONS)
+    assert sorted(installed) == [("simulator", 65534), ("speech", 65534)]
+    assert not old.exists()
 
-    current.mkdir()
-    start.prepare_simulator(True)
-    assert installed == [current]  # already there
-    start.prepare_simulator(False)
-    assert not current.exists()
+    start.prepare_extras({**OPTIONS, "simulated_tests": False, "local_speech": False})
+    assert not list((start.DATA / "extras").iterdir())
+
+
+def test_a_failed_install_does_not_stop_the_app(start, installed, monkeypatch, capsys):
+    monkeypatch.setattr(start.extras, "install", Mock(side_effect=OSError("no space")))
+    start.prepare_extras(OPTIONS)
+    assert "Could not install simulator" in capsys.readouterr().out
