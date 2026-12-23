@@ -161,3 +161,68 @@ def test_history_still_shows_when_home_assistant_is_down(client, ha):
     assert body["status"] == "unknown"
     assert len(body["versions"]) == 1
     assert client.get(f"/api/version/{body['versions'][0]['id']}").json()["restore_diff"] is None
+
+
+CURRENT = {
+    "actions": [{"action": "light.turn_on", "data": {"brightness_pct": 60}, "target": {"entity_id": "light.hall"}}],
+    "alias": "Hall light", "conditions": [], "mode": "single",
+    "triggers": [{"at": "07:00:00", "trigger": "time"}],
+}
+
+
+def changes(client, draft, entry_id="1"):
+    resp = client.post("/api/diff", json={"kind": "automation", "id": entry_id, "yaml": draft})
+    assert resp.status_code == 200, resp.text
+    return [(row["type"], row["text"].strip()) for row in resp.json()["rows"] if row["type"] != "same"]
+
+
+def test_diff_shows_only_what_changes_in_meaning(client, ha):
+    """Claude writes keys in another order and quotes differently; neither is a change."""
+    ha.stored["automation"]["1"] = CURRENT
+    draft = """
+        id: "1"
+        alias: "Hall light"   # a comment
+        triggers:
+          - trigger: time
+            at: "{at}"
+        conditions: []
+        actions:
+          - action: light.turn_on
+            target: {{entity_id: light.hall}}
+            data:
+              brightness_pct: 60
+        mode: single
+    """
+    assert changes(client, draft.format(at="07:00:00")) == []
+    assert changes(client, draft.format(at="06:30:00")) == [
+        ("removed", "at: 07:00:00"), ("added", "at: 06:30:00")]
+
+
+def test_diff_numbers_the_lines_of_both_sides():
+    rows = versions.compare({"alias": "A", "mode": "single"}, {"alias": "A", "max": 2, "mode": "queued"})
+    assert [(r["type"], r["old"], r["new"]) for r in rows] == [
+        ("same", 1, 1), ("removed", 2, None), ("added", None, 2), ("added", None, 3)]
+
+
+def test_diff_of_a_long_automation_stays_small():
+    steps = [{"action": "light.turn_on", "target": {"entity_id": f"light.l{n}"}} for n in range(150)]
+    rows = versions.compare({"actions": steps}, {"actions": steps[:75] + [{"delay": 5}] + steps[75:]})
+    assert [r["text"] for r in rows if r["type"] != "same"] == ["- delay: 5"]
+
+
+def test_diff_keeps_a_long_template_on_one_line(client, ha):
+    ha.stored["automation"]["1"] = {"alias": "word " * 40 + "end"}
+    assert len(changes(client, f"alias: {'word ' * 41}end")) == 2
+
+
+def test_diff_of_an_entry_deleted_meanwhile_is_all_new(client, ha):
+    assert changes(client, "alias: Back again") == [("added", "alias: Back again")]
+
+
+def test_diff_explains_what_it_cannot_compare(client, ha):
+    ha.stored["automation"]["1"] = CURRENT
+    body = {"kind": "automation", "id": "1"}
+    assert "syntax error" in client.post("/api/diff", json={**body, "yaml": "a: [1"}).json()["error"]
+    assert client.post("/api/diff", json={**body, "yaml": "- 1"}).status_code == 422
+    ha.broken = True
+    assert client.post("/api/diff", json={**body, "yaml": "alias: X"}).status_code == 502

@@ -76,6 +76,7 @@ Home Assistant keeps the last 5 runs of each automation by default, so report a 
 - Streaming chat with an agentic tool-use loop
 - Live device context: entity states plus area and device names
 - Side-by-side YAML panel, editable while the conversation continues
+- Edits shown as a diff, like on GitHub: what changes compared with Home Assistant, with an Edit view next to it. Only changes in meaning count, not key order, quotes or comments
 - Edit existing automations, scripts and scenes: type `/` to pick one, or just ask about it in chat
 - Scenes: describe one, or set the room how you like it and ask to save it
 - Sensor history analysis, e.g. how often a presence sensor drops out while you're still there

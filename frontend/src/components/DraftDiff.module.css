@@ -1,0 +1,95 @@
+.diff,
+.note {
+  flex: 1;
+  min-height: 120px;
+  overflow-y: auto;
+  background: var(--bg-primary);
+}
+
+.diff {
+  padding: 6px 0;
+  font-family: 'SF Mono', 'Fira Code', 'Cascadia Code', 'Consolas', monospace;
+  font-size: 12px;
+  line-height: 1.65;
+}
+
+.note {
+  padding: 12px 14px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.error {
+  color: var(--ha-red);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.line {
+  display: grid;
+  grid-template-columns: 34px 34px 20px 1fr;
+}
+
+.number,
+.sign {
+  color: var(--text-muted);
+  user-select: none;
+}
+
+.number {
+  padding-right: 8px;
+  text-align: right;
+}
+
+.sign {
+  text-align: center;
+}
+
+.text {
+  min-width: 0;
+  padding-right: 12px;
+  color: var(--text-primary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.same .text { color: var(--text-secondary); }
+
+.added { background: rgba(76, 175, 80, 0.14); }
+.added .number { background: rgba(76, 175, 80, 0.14); }
+.added .sign { color: var(--ha-green); }
+
+.removed { background: rgba(244, 67, 54, 0.14); }
+.removed .number { background: rgba(244, 67, 54, 0.14); }
+.removed .sign { color: var(--ha-red); }
+
+.text mark {
+  color: inherit;
+  border-radius: 3px;
+}
+
+.added mark { background: rgba(76, 175, 80, 0.45); }
+.removed mark { background: rgba(244, 67, 54, 0.45); }
+
+.fold {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  margin: 4px 0;
+  padding: 4px 12px;
+  font: inherit;
+  font-size: 11px;
+  color: var(--ha-blue);
+  background: var(--accent-glow);
+  border: none;
+  cursor: pointer;
+}
+
+.fold:hover { background: rgba(24, 188, 242, 0.25); }
+
+@media (max-width: 640px) {
+  .line { grid-template-columns: 0 30px 18px 1fr; }
+  .number:first-child { visibility: hidden; padding: 0; }
+  .fold { min-height: 40px; }
+}

@@ -79,7 +79,8 @@ _KEY_ORDER = ("alias", "name", "description", "triggers", "trigger", "conditions
 
 def to_yaml(config: dict) -> str:
     ordered = {k: config[k] for k in _KEY_ORDER if k in config}
-    return yaml.safe_dump({**ordered, **config}, sort_keys=False, allow_unicode=True)
+    # No line wrapping: changing one word of a long template would move all the breaks after it
+    return yaml.safe_dump({**ordered, **config}, sort_keys=False, allow_unicode=True, width=float("inf"))
 
 
 def diff(old: Optional[dict], new: Optional[dict]) -> list[str]:
@@ -87,6 +88,52 @@ def diff(old: Optional[dict], new: Optional[dict]) -> list[str]:
     before, after = (to_yaml(c).splitlines() if c is not None else [] for c in (old, new))
     lines = difflib.unified_diff(before, after, n=3, lineterm="")
     return [line for line in lines if not line.startswith(("---", "+++"))] if before != after else []
+
+
+def compare(old: dict, new: dict) -> list[dict]:
+    """Every line of both configs, each marked as the same, added or removed.
+
+    Only what the configs mean counts: the order of keys, quotes and comments don't.
+    Keys are listed in the order `new` first uses them, so it reads like the draft it came from.
+    """
+    order: dict = {}
+
+    def walk(node) -> None:
+        for key in node if isinstance(node, dict) else ():
+            order.setdefault(key, len(order))
+        for child in node.values() if isinstance(node, dict) else node if isinstance(node, list) else ():
+            walk(child)
+
+    def tidy(node):
+        if isinstance(node, dict):
+            keys = sorted(node, key=lambda k: (order.get(k, len(order)), str(k)))
+            return {k: tidy(node[k]) for k in keys}
+        return [tidy(item) for item in node] if isinstance(node, list) else node
+
+    walk(new)
+    before, after = (to_yaml(tidy(c)).splitlines() if c else [] for c in (old, new))
+    rows = []
+    # autojunk would treat lines that repeat a lot in a long automation as unmatchable
+    matcher = difflib.SequenceMatcher(None, before, after, autojunk=False)
+    for op, i1, i2, j1, j2 in matcher.get_opcodes():
+        if op == "equal":
+            rows += [{"type": "same", "old": i + 1, "new": j + 1, "text": before[i]}
+                     for i, j in zip(range(i1, i2), range(j1, j2), strict=True)]
+        else:
+            rows += [{"type": "removed", "old": i + 1, "new": None, "text": before[i]} for i in range(i1, i2)]
+            rows += [{"type": "added", "old": None, "new": j + 1, "text": after[j]} for j in range(j1, j2)]
+    return rows
+
+
+async def compare_draft(kind: str, entry_id: str, yaml_content: str) -> list[dict]:
+    """What deploying this draft would change in Home Assistant. Raises ValueError if it can't be read."""
+    try:
+        draft = yaml.safe_load(yaml_content)
+    except yaml.YAMLError as exc:
+        raise ValueError(f"The YAML has a syntax error: {exc}") from exc
+    if not isinstance(draft, dict):
+        raise ValueError("The YAML must be a mapping.")
+    return compare(await fetch_current(kind, entry_id) or {}, _without_id(draft))
 
 
 def _latest(kind: str, entry_id: str) -> Optional[dict]:
