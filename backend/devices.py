@@ -231,14 +231,17 @@ async def _check_member(domain: str, ids: list[str], data: dict) -> None:
         raise _admins_only()
     try:
         entities, registry_available = await bridge.get_entities()
+    except httpx.HTTPError:
+        raise _admins_only()  # can't tell
+    if not set(ids) <= {e["entity_id"] for e in admin_only.visible(entities, registry_available)}:
+        reason = "That doesn't exist, or only an admin of this app may see it."
+        raise NotAllowed(reason, f"Nothing was changed: {reason} Tell the user so.", admins_only=True)
+    try:
         steps = [
             (await bridge.get_script_config(i.split(".", 1)[1]))["sequence"] for i in ids
         ] if domain == "script" else None
     except (KeyError, httpx.HTTPError):
         raise _admins_only()  # can't tell
-    if not set(ids) <= {e["entity_id"] for e in admin_only.visible(entities, registry_available)}:
-        reason = "That doesn't exist, or only an admin of this app may see it."
-        raise NotAllowed(reason, f"Nothing was changed: {reason} Tell the user so.", admins_only=True)
     if admin_only.is_refused(ids, data, {e["entity_id"]: e for e in entities}, registry_available, steps):
         raise _admins_only()
 
