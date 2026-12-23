@@ -24,8 +24,8 @@ type Connections struct {
 func (c *Client) FetchConnections() (Connections, error) {
 	var found Connections
 	answers, err := c.commands(
-		"config_entries/get", "config_entries/flow/progress", "repairs/list_issues",
-		"config/device_registry/list", "config/entity_registry/list",
+		command("config_entries/get"), command("config_entries/flow/progress"), command("repairs/list_issues"),
+		command("config/device_registry/list"), command("config/entity_registry/list"),
 	)
 	if err != nil {
 		return found, err
@@ -40,7 +40,7 @@ func (c *Client) FetchConnections() (Connections, error) {
 // FetchErrors returns the warnings and errors HA has logged since it started. HA groups
 // repeated ones and keeps the last 50.
 func (c *Client) FetchErrors() (json.RawMessage, error) {
-	answers, err := c.commands("system_log/list")
+	answers, err := c.commands(command("system_log/list"))
 	if err != nil {
 		return nil, err
 	}
@@ -50,9 +50,14 @@ func (c *Client) FetchErrors() (json.RawMessage, error) {
 	return answers[0], nil
 }
 
-// commands runs WebSocket commands without parameters on one connection and returns their
+// command is a WebSocket command without parameters.
+func command(typ string) map[string]any {
+	return map[string]any{"type": typ}
+}
+
+// commands runs WebSocket commands on one connection and returns their
 // results in the same order, nil for each that HA refused or doesn't know.
-func (c *Client) commands(types ...string) ([]json.RawMessage, error) {
+func (c *Client) commands(requests ...map[string]any) ([]json.RawMessage, error) {
 	conn, err := dialHA(c.baseURL, c.token)
 	if err != nil {
 		return nil, err
@@ -60,14 +65,16 @@ func (c *Client) commands(types ...string) ([]json.RawMessage, error) {
 	defer conn.Close()
 	conn.SetReadDeadline(time.Now().Add(commandsTimeout))
 
-	results := make([]json.RawMessage, len(types))
-	for i, typ := range types {
-		if err := conn.WriteJSON(map[string]any{"id": i + 1, "type": typ}); err != nil {
-			return nil, fmt.Errorf("%s: %w", typ, err)
+	results := make([]json.RawMessage, len(requests))
+	for i, request := range requests {
+		typ := request["type"]
+		request["id"] = i + 1
+		if err := conn.WriteJSON(request); err != nil {
+			return nil, fmt.Errorf("%v: %w", typ, err)
 		}
 		var msg wsMessage
 		if err := conn.ReadJSON(&msg); err != nil {
-			return nil, fmt.Errorf("%s: %w", typ, err)
+			return nil, fmt.Errorf("%v: %w", typ, err)
 		}
 		if msg.Success {
 			results[i] = msg.Result

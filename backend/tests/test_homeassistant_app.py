@@ -35,6 +35,8 @@ def test_asks_for_nothing_that_would_open_a_way_in():
         "ingress": True,
         "panel_admin": True,
         "homeassistant_api": True,
+        "hassio_api": True,
+        "hassio_role": "manager",
         "map": [{"type": "app_config", "read_only": False}],
     }
     assert config["schema"]["anthropic_api_key"] == "password"

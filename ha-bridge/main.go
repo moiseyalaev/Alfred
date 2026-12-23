@@ -31,6 +31,7 @@ func main() {
 
 	cache := ha.NewCache()
 	client := ha.NewClient(haURL, haToken, cache)
+	client.UseSupervisor(os.Getenv("SUPERVISOR_URL")) // only set when running on Home Assistant itself
 
 	go client.Run() // persistent WS connection + cache refresh
 
@@ -49,6 +50,8 @@ func main() {
 	mux.HandleFunc("/traces", h.Traces)
 	mux.HandleFunc("/connections", h.Connections)
 	mux.HandleFunc("/errors", h.Errors)
+	mux.HandleFunc("/logs", h.Log)
+	mux.HandleFunc("/apps", h.Apps)
 	mux.HandleFunc("/automations", h.WriteAutomation)
 	mux.HandleFunc("/automations/list", h.ListAutomations)
 	mux.HandleFunc("/automations/", h.AutomationByID)

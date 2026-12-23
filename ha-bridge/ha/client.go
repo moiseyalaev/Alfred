@@ -20,6 +20,8 @@ type Client struct {
 	cache   *Cache
 	http    *http.Client
 
+	supervisorURL string // empty: reach it through Home Assistant
+
 	pollInterval    time.Duration // REST refresh while the event stream is down
 	refreshInterval time.Duration // REST refresh while the event stream is up
 	stream          streamTiming
@@ -36,6 +38,12 @@ func NewClient(baseURL, token string, cache *Cache) *Client {
 		refreshInterval: 5 * time.Minute,
 		stream:          defaultStreamTiming,
 	}
+}
+
+// UseSupervisor makes the client read logs and apps from the Supervisor directly. An app on
+// Home Assistant OS has to, because the Supervisor doesn't let it go through Home Assistant.
+func (c *Client) UseSupervisor(url string) {
+	c.supervisorURL = strings.TrimRight(url, "/")
 }
 
 func (c *Client) newRequest(method, path string, body io.Reader) (*http.Request, error) {

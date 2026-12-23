@@ -53,7 +53,9 @@ Databases that were here before are kept in the app's storage with `.before-impo
 | The part that talks to Home Assistant without asking you to confirm | Only the app itself | It listens inside the app's own container and needs a key. |
 | The app's folder in `app_configs` | Apps you gave access to every app's folder, such as Studio Code Server | It is only used to bring in databases. The app doesn't keep anything there. |
 
-The app can read and control everything in Home Assistant, because that is its job. It uses a token that Home Assistant gives it, so there is no long-lived token to create or leak. It has no access to the Supervisor, the host, Home Assistant's files or its secrets.
+The app can read and control everything in Home Assistant, because that is its job. It uses a token that Home Assistant gives it, so there is no long-lived token to create or leak. It has no access to Home Assistant's files or its secrets.
+
+To find out why something is offline, the app can read the logs of Home Assistant, its apps, the Supervisor and the host. Home Assistant only allows that to apps with the **manager** role, which also covers installing apps and managing backups. Alfred contains no code for those: the one part that talks to the Supervisor can only read logs and list the installed apps. Still, if someone took over Alfred itself, the role would let them do more than before. Passwords, keys and addresses that can be recognized are removed from logs before they go to Anthropic.
 
 Simulated test runs and local speech recognition, if you turn them on, install software from the Python package index, and the speech model from GitHub. It runs as a separate user that can't read the token, your API key or your chats.
 

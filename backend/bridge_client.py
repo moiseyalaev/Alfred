@@ -237,3 +237,19 @@ async def get_errors() -> list[dict]:
     r = await get_client().get(f"{settings.bridge_url}/errors", timeout=30)
     r.raise_for_status()
     return r.json()
+
+
+async def get_log(name: str) -> str:
+    """The last lines of a log: core, supervisor, host, or app:<slug>."""
+    r = await get_client().get(f"{settings.bridge_url}/logs", params={"name": name}, timeout=30)
+    r.raise_for_status()
+    return r.json()
+
+
+async def get_apps() -> list[dict] | None:
+    """The apps installed next to HA: {slug, name, state, version, update_available}. None without a Supervisor."""
+    r = await get_client().get(f"{settings.bridge_url}/apps", timeout=30)
+    if r.status_code == 404:
+        return None
+    r.raise_for_status()
+    return r.json() or []

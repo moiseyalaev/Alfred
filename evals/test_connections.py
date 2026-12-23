@@ -40,6 +40,12 @@ def test_sees_new_devices(home, chat):
     assert '"discovered_but_not_set_up": [{"integration": "virtual_hub"' in chat.tool_results()
 
 
+@scripted([("read_logs", {"source": "host"})], ["This Home Assistant doesn't have that log."])
+def test_says_when_there_is_no_supervisor(home, chat):
+    chat.say("Read the host log for USB problems")
+    assert "no Supervisor" in chat.tool_results()
+
+
 @scripted(
     [("read_logs", {"source": "home_assistant"})],
     [("control_device", {"entity_ids": ["switch.coffee_machine"], "service": "turn_on"})],
