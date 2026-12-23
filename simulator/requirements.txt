@@ -1,3 +1,4 @@
 # Home Assistant itself plus its test harness (simulated clock, no network).
 # Kept out of backend/requirements.txt: it is large and needs its own Python version.
-pytest-homeassistant-custom-component
+# Pinned, so every copy of Alfred simulates with the same version. Raise it when a newer one is out.
+pytest-homeassistant-custom-component==0.13.375

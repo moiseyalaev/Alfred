@@ -22,8 +22,7 @@ jobs:
       - uses: ./.github/actions/sandbox-setup
       # Without it the model can't test its own drafts
       - run: |
-          uv venv --python 3.14 .venv-sim
-          uv pip install -q --python .venv-sim/bin/python -r simulator/requirements.txt
+          python extras.py simulator
       - name: Run with the real model
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
