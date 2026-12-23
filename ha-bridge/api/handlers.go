@@ -338,16 +338,13 @@ func (h *Handler) History(w http.ResponseWriter, r *http.Request) {
 	w.Write(body)
 }
 
-// lookback turns the request's ?hours= into a start time, 24 hours ago by default.
+// lookback turns the request's ?hours=, which can be a fraction, into a start time, 24 hours ago by default.
 func lookback(r *http.Request) time.Time {
-	hours, err := strconv.Atoi(r.URL.Query().Get("hours"))
-	if err != nil || hours <= 0 {
+	hours, err := strconv.ParseFloat(r.URL.Query().Get("hours"), 64)
+	if err != nil || !(hours > 0) { // also NaN
 		hours = 24
 	}
-	if hours > maxHistoryHours {
-		hours = maxHistoryHours
-	}
-	return time.Now().Add(-time.Duration(hours) * time.Hour)
+	return time.Now().Add(-time.Duration(min(hours, maxHistoryHours) * float64(time.Hour)))
 }
 
 // Logbook proxies HA's logbook, which says what caused each state change:

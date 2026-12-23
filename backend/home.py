@@ -11,7 +11,6 @@ from typing import Any, Optional
 
 from . import admin_only, devices
 
-ACTIVITY_HOURS = 24
 MAX_CHANGES = 30
 
 _ON_OFF = {"turn_on", "turn_off"}
@@ -188,10 +187,15 @@ def _who(entry: dict, people: dict[str, str]) -> dict:
     return {"by": "unknown", "who": None}
 
 
+def newest(entries: list[dict]) -> list[dict]:
+    """The logbook entries to show, out of `entries` in any order."""
+    changes = [e for e in entries if e.get("entity_id") and e.get("state") not in _NO_STATE]
+    return sorted(changes, key=lambda e: e["when"], reverse=True)[:MAX_CHANGES]
+
+
 def recent_changes(entries: list[dict], people: dict[str, str]) -> list[dict]:
     """`entries` is Home Assistant's logbook, in any order. `people`: names by Home Assistant user id."""
-    changes = [
+    return [
         {"at": e["when"], "id": e["entity_id"], "name": e.get("name") or e["entity_id"], "state": e["state"], **_who(e, people)}
-        for e in entries if e.get("entity_id") and e.get("state") not in _NO_STATE
+        for e in newest(entries)
     ]
-    return sorted(changes, key=lambda c: c["at"], reverse=True)[:MAX_CHANGES]

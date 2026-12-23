@@ -50,11 +50,12 @@ def member(client):
 @pytest.fixture(autouse=True)
 def reset_sessions(tmp_path, monkeypatch):
     """Give each test an empty session store and its own database file."""
-    from backend import session, versions
+    from backend import activity, session, versions
     monkeypatch.setattr(session.settings, "session_db_path", str(tmp_path / "db" / "sessions.db"))
     monkeypatch.setattr(session.settings, "version_db_path", str(tmp_path / "db" / "versions.db"))
     monkeypatch.setattr(session.settings, "version_sync_seconds", 0)
     monkeypatch.setitem(users._SCRYPT, "n", 2)  # or every test that signs in would take a while
+    monkeypatch.setattr(activity, "_known", activity._Known())
     monkeypatch.setattr(versions, "_read", {})
     monkeypatch.setattr(versions, "_synced", {})
     monkeypatch.setattr(auth, "_failures", {})

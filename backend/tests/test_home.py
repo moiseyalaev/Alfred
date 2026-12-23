@@ -183,6 +183,6 @@ def test_refuses_what_no_control_does(client, bridge, entity_id, service, data):
 
 def test_activity_works_without_the_names_of_people(client):
     entry = {"when": "2026-01-01T10:00:00+00:00", "entity_id": "light.desk", "state": "on", "context_user_id": "u1"}
-    with patch.multiple(main, get_entities=AsyncMock(return_value=(HOME, True)),
-                        get_logbook=AsyncMock(return_value=[entry]), get_ha_users=AsyncMock(side_effect=OSError)):
+    with patch.multiple(main, get_entities=AsyncMock(return_value=(HOME, True)), get_ha_users=AsyncMock(side_effect=OSError)), \
+            patch("backend.activity.newest", AsyncMock(return_value=[entry])):
         assert client.get("/api/activity").json()["changes"][0]["by"] == "person"
