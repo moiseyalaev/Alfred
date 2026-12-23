@@ -142,7 +142,8 @@ def test_yaml_check_knows_sensors(home, chat):
         "hallway_motion_light",
         best=edited("hallway_motion_light", triggers=[
             {"trigger": "state", "entity_id": "binary_sensor.hallway_motion", "to": "on"}]),
-        other=edited("hallway_motion_light"),
+        other=edited("hallway_motion_light", mode="restart", triggers=[
+            {"trigger": "state", "entity_id": "binary_sensor.hallway_motion", "to": "on"}]),
     )],
     ["I recommend the first."], create_draft, ["Done."],
 )

@@ -7,6 +7,7 @@ import sqlite3
 
 import httpx
 import pytest
+import yaml
 
 from evals.fake_claude import FakeClaude
 from evals.live_claude import LiveClaude
@@ -66,6 +67,21 @@ class Home:
         self.hubs = sandbox.hubs
         self._automations_before = sandbox.automations()
 
+    def add_automation(self, automation_id: str, config: dict) -> str:
+        entity_id = self._sandbox.add_automation(automation_id, config)
+        self._automations_before = self.automations()
+        return entity_id
+
+    def save_automation(self, automation_id: str, text: str) -> None:
+        """Save it straight to Home Assistant, without the app, and wait until it is in use."""
+        config = yaml.safe_load(text)
+        self._sandbox.ha.post(f"/api/config/automation/config/{automation_id}", json=config).raise_for_status()
+
+        def loaded():
+            return any(e["attributes"].get("id") == automation_id and e["state"] == "on" for e in self.all("automation"))
+
+        wait_until(loaded, 10, f"{automation_id} to load")
+
     def changed(self) -> dict[str, str]:
         """Devices that are no longer in the state every test starts from."""
         states = self._sandbox.states()
@@ -122,6 +138,10 @@ class Chat:
                 finished = finished or event.get("done", False)
         assert finished, "the app stopped before the end of its reply"
         return reply
+
+    def workshop(self) -> list[dict]:
+        """The automations in the workshop, with what is wrong with each."""
+        return self._app.get("/api/workshop", timeout=30).raise_for_status().json()["automations"]
 
     def validate(self, config: dict, kind: str = "automation") -> dict:
         """What the YAML panel shows for this config."""

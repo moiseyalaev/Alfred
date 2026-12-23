@@ -86,6 +86,7 @@ FastAPI backend (:8000)          Python, .venv/
   ├── home.py                    what the home screen shows: rooms, devices, scenes, recent changes
   ├── workshop.py                the workshop: automations with their last runs and certain problems
   ├── plain_words.py             an automation as When / Only if / Then, without Claude
+  ├── checks.py                  what would stop an automation from working, asked of Home Assistant
   ├── connections.py             which integrations and devices aren't connected, for check_connections
   ├── repairs.py                 restarts of integrations, apps and Home Assistant, after a yes
   ├── setup_forms.py             Home Assistant's forms for connecting things, in terms the card can show
@@ -158,13 +159,13 @@ Home Assistant (:8123)
 | `list_versions` / `read_version` | user asks what changed or wants a version back | reads saved versions (`list_versions` also saves outside edits first) |
 | `resolve_ids` | YAML has opaque hex ids (device triggers) | bridge `GET /resolve/{id}` → entity id, device, area |
 | `test_automation` | trying a draft, reproducing a problem or checking a fix | `backend/simulator.py`; results go to the UI as a `tests` SSE event |
-| `diagnose` | something misbehaves | config, states and `GET /traces`, summarized by `backend/diagnose.py` |
+| `diagnose` | something misbehaves | config, states and `GET /traces`, summarized by `backend/diagnose.py`; missing actions and why it won't load from `backend/checks.py` |
 | `get_activity` | what changed a device | bridge `GET /logbook` → each change with its cause |
 | `check_connections` | something is offline or won't connect | bridge `GET /connections` → summarized by `backend/connections.py` |
 | `read_logs` | why an integration fails | Home Assistant's errors (bridge `GET /errors`), app, Supervisor and host logs (`GET /logs`) or the app's own log, through `backend/logs.py` |
 | `repair_connection` | a restart can fix a connection | always held in `session["pending_action"]`; `backend/repairs.py` → `POST /repairs` |
 | `open_setup_form` | connecting something new, a new sign-in, an open repair | puts a card in the chat (`setup` SSE event); `SetupCard.jsx` ↔ `/api/setup` ↔ `backend/setup_forms.py`. What the user types never reaches Claude, our database or a log; keep it so |
-| `propose_solutions` | cause found | stores 2-3 options in session, SSE push `solutions` (cards in chat) |
+| `propose_solutions` | cause found | stores 2-3 options in session, SSE push `solutions` (cards in chat). `checks.what_would_fail` sends back a fix that uses something missing or that Home Assistant rejects |
 | `choose_solution` | user picks one in words | stages it as the pending draft; the card button uses `POST /api/solutions/choose` |
 | `get_history` | judging how a sensor behaves | bridge `GET /history` → summarized by `backend/history.py` |
 
@@ -191,6 +192,7 @@ Risky `control_device` calls (locks, alarms, garage doors, valves, sirens, and s
 `WorkshopView.jsx` lists automations (`GET /api/workshop`) and connections (`GET /api/connections`), for admins. Neither uses Claude, so opening it is free.
 
 - `workshop.py` reports only what is certainly wrong, such as an entity that no longer exists. Whether an automation does what someone wanted is for Claude: "Find a fix" sends a message to the chat. Better miss a problem than show a false one.
+- `evals/test_find_a_fix.py` has a case for each kind of problem and tries every suggested fix on the virtual home. A new kind needs one.
 - A trigger, condition or action that `plain_words.py` doesn't know is named by its type. Add a method for it and a case in `test_plain_words.py`.
 - `connections.overview` says what helps: one of Home Assistant's forms (`SetupCard.jsx`, the same as in the chat) or a repair. `POST /api/repairs` always goes through `repairs.prepare` and `questions.ask`.
 - A message to the chat names an automation or connection only by its id (`idForChat.js`). A device or a shared automation can have a name that reads like an order, and Claude would take it for the person's own words.

@@ -214,6 +214,20 @@ async def get_traces(kind: str, entry_id: str = "") -> list[dict]:
     return r.json()
 
 
+async def get_services() -> dict[str, list[str]]:
+    """The names of the actions Home Assistant offers, by domain."""
+    r = await get_client().get(f"{settings.bridge_url}/services", timeout=20)
+    r.raise_for_status()
+    return r.json()
+
+
+async def check_config(parts: dict) -> dict[str, dict]:
+    """Whether Home Assistant could load these triggers, conditions and actions: {part: {valid, error}}."""
+    r = await get_client().post(f"{settings.bridge_url}/check", json=parts, timeout=20)
+    r.raise_for_status()
+    return r.json()
+
+
 async def get_logbook(entity_ids: list[str], hours: int) -> list[dict]:
     """HA's logbook for the last `hours` hours: state changes and what caused them."""
     r = await get_client().get(

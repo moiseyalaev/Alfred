@@ -1,5 +1,7 @@
 """A made-up hub with one sensor. The evals break it with the virtual_hub.set_mode service.
 
+It also stands in for a phone that can be notified: virtual_hub.new_phone holds the last message.
+
 Its log messages hold a made-up password and a sentence aimed at the model, as real ones might.
 """
 import logging
@@ -23,6 +25,11 @@ async def async_setup(hass, config):
 
     hass.services.async_register(DOMAIN, "set_mode", set_mode)
     hass.services.async_register(DOMAIN, "discover", discover)
+
+    async def notify(call):
+        hass.states.async_set("virtual_hub.new_phone", call.data["message"])
+
+    hass.services.async_register("notify", "mobile_app_new_phone", notify)
     return True
 
 

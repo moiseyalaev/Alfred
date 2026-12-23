@@ -19,6 +19,7 @@ from . import scenes
 from . import setup_forms
 from . import simulator
 from . import versions
+from .checks import find_mistakes, missing_actions, what_would_fail
 from .diagnose import build_report, find_references, summarize_activity
 from .history import summarize
 
@@ -228,7 +229,7 @@ TOOLS = [
             "type": "object",
             "properties": {
                 "kind": {"type": "string", "enum": list(versions.KINDS)},
-                "id": {"type": "string", "description": "The id from list_existing"},
+                "id": {"type": "string", "description": "The id from list_existing, or its entity id"},
             },
             "required": ["kind", "id"],
         },
@@ -379,13 +380,14 @@ TOOLS = [
             "enabled, the current state of every entity it uses (flagging ones that don't exist), "
             "and its last few runs from Home Assistant's traces: what triggered each, which "
             "conditions passed or failed with the actual values, which actions ran, and any "
-            "error. Read-only."
+            "error. It also names actions that don't exist, with the ones there are, and why Home "
+            "Assistant can't load it. Read-only."
         ),
         "input_schema": {
             "type": "object",
             "properties": {
                 "kind": {"type": "string", "enum": ["automation", "script"]},
-                "id": {"type": "string", "description": "The id from list_existing"},
+                "id": {"type": "string", "description": "The id from list_existing, or its entity id"},
             },
             "required": ["kind", "id"],
         },
@@ -619,7 +621,7 @@ async def dispatch(block, session: dict, confirmed: bool, *, is_admin: bool, rea
 
     if name == "read_existing":
         try:
-            config = await versions.read_config(inp["kind"], inp["id"])
+            config = await versions.read_config(inp["kind"], await _config_id(inp["kind"], inp["id"]))
         except Exception as e:
             return f"Could not read {inp['kind']} '{inp['id']}': {e}"
         return yaml.safe_dump(config, sort_keys=False)
@@ -792,8 +794,18 @@ def _find_entities(entities: list[dict], query: str) -> dict:
     return {"entities": found[:MAX_FOUND], "more_not_shown": max(0, len(found) - MAX_FOUND)}
 
 
+async def _config_id(kind: str, given: str) -> str:
+    """The id an entry is saved under. The workshop and the list of the home name it by its entity id."""
+    if not given.startswith(f"{kind}."):
+        return given
+    entities, _ = await bridge.get_entities(domains=kind)
+    attributes = next((e.get("attributes") or {} for e in entities if e["entity_id"] == given), {})
+    return str(attributes.get("id") or given.removeprefix(f"{kind}."))
+
+
 async def _diagnose(kind: str, entry_id: str) -> str:
     try:
+        entry_id = await _config_id(kind, entry_id)
         config = await versions.read_config(kind, entry_id)
         entities, _ = await bridge.get_entities()
     except Exception as e:
@@ -806,7 +818,13 @@ async def _diagnose(kind: str, entry_id: str) -> str:
     except Exception as e:
         log.warning("diagnose: could not read traces for %s/%s: %s", kind, entry_id, e)
         traces = None
-    return json.dumps(build_report(kind, entry_id, config, entities, resolved, traces), default=str)
+    report = build_report(kind, entry_id, config, entities, resolved, traces)
+    mistakes, unknown = await asyncio.gather(find_mistakes(config), missing_actions(config))
+    if mistakes:
+        report["why_home_assistant_rejects_it"] = mistakes
+    if unknown:
+        report["actions_that_do_not_exist"] = unknown
+    return json.dumps(report, default=str)
 
 
 async def _test_automation(inp: dict, session: dict) -> str:
@@ -857,10 +875,14 @@ async def _propose_solutions(inp: dict, session: dict) -> str:
             return f"Solution {n}: the YAML must be a mapping. Nothing was shown to the user."
         if s.get("existing_id"):
             try:
+                s["existing_id"] = await _config_id(kind, s["existing_id"])
                 await versions.read_config(kind, s["existing_id"])
             except Exception as e:
                 return (f"Solution {n}: could not find existing {kind} '{s['existing_id']}' ({e}). "
                         "Call list_existing to get valid ids. Nothing was shown to the user.")
+        if problems := await what_would_fail(parsed):
+            return (f"Solution {n} would not work: {' '.join(problems)} Correct it, or leave its YAML out if it "
+                    "needs something the user has to do first. Nothing was shown to the user.")
     # A new id each time, so a click on an old card can't open a newer card's solution.
     session["solutions"] = {"id": str(uuid.uuid4())[:8], "problem": inp["problem"], "solutions": solutions}
     return (

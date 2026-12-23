@@ -21,6 +21,7 @@ import time
 from pathlib import Path
 
 import httpx
+import yaml
 from websockets.sync.client import connect
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -260,6 +261,18 @@ class Sandbox:
     def automations(self) -> dict[str, dict]:
         """Every automation's full config, by id."""
         return self._configs("automation")
+
+    def add_automation(self, automation_id: str, config: dict) -> str:
+        """Add one behind the app's back, even one that doesn't load, and return its entity id."""
+        file = self.dir / "ha" / "automations.yaml"
+        file.write_text(json.dumps([*yaml.safe_load(file.read_text()), {"id": automation_id, **config}]))
+        self.call("automation.reload")
+
+        def known():
+            return next((e["entity_id"] for e in self.bridge.get("/entities").json()["entities"]
+                         if e["entity_id"].startswith("automation.") and e["attributes"].get("id") == automation_id), None)
+
+        return wait_until(known, 25, f"{automation_id} to reach the bridge")
 
     def scenes(self) -> dict[str, dict]:
         """Every scene's full config, by id."""
