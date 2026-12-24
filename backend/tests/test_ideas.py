@@ -141,6 +141,18 @@ def test_a_blind_that_stops_halfway_was_closed():
     assert [s for _, s, _ in habits.Log(rows, PLACE).timeline["cover.a"]] == ["open", "closed", "open", "closed"]
 
 
+@pytest.mark.parametrize("is_reversed", [False, True])
+def test_a_cover_that_finishes_its_move_was_not_undone(is_reversed):
+    rows = []
+    for start, _ in days(8):
+        t = start + 20 * HOUR
+        rows += [row(t, "cover.a", "closing", "automation"), row(t + 20, "cover.a", "open" if is_reversed else "closed")]
+        if is_reversed:  # someone stops it halfway and sends it back up
+            rows.append(row(t + 40, "cover.a", "opening"))
+        rows += [row(t + 5 * HOUR, "cover.a", "opening", "automation"), row(t + 5 * HOUR + 20, "cover.a", "open")]
+    assert [f["id"] for f in habits.undone(rows, PLACE)] == (["cover.a"] if is_reversed else [])
+
+
 @pytest.mark.parametrize("earliest, latest, is_steady", [(1.2, 1.9, True), (300, 301, True), (5, 40, False)])
 def test_what_follows_after_the_same_time_each_time_is_a_machine(earliest, latest, is_steady):
     r, rows = random.Random(2), []
