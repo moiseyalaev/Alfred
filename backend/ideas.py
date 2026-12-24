@@ -41,19 +41,24 @@ def is_watching() -> bool:
 
 
 def set_watching(on: bool) -> None:
+    global _running
     with changes.open_db() as conn:
         conn.execute("INSERT OR REPLACE INTO facts VALUES ('off', ?)", (0 if on else 1,))
         if not on:
             conn.execute("DELETE FROM facts WHERE name = 'look'")  # stops the one under way
+    if not on:
+        _running = None  # so that the next look doesn't join it
 
 
 def forget() -> None:
     """Delete everything that was kept, and stop. A look that is under way can't write any more, see may_write."""
+    global _running
     with changes.open_db() as conn:
         _create_table(conn)
         for table in ("changes", "ideas", "facts", "left_out"):
             conn.execute(f"DELETE FROM {table}")
         conn.execute("INSERT INTO facts VALUES ('off', 1)")
+    _running = None  # so that the next look doesn't join it
 
 
 def judge(idea_id: str, verdict: Optional[str]) -> bool:

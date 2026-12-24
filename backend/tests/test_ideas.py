@@ -304,6 +304,17 @@ def test_never_suggests_a_group_with_a_lock_in_it(client, bridge):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("stop", [ideas.forget, lambda: ideas.set_watching(False)])
+async def test_a_new_look_does_not_join_one_that_was_stopped(bridge, stop):
+    old = ideas.start_look()
+    await asyncio.sleep(0)
+    stop()
+    ideas.set_watching(True)
+    await ideas.start_look()
+    assert old.done() and changes.get_fact("looked_at") and changes.since()
+
+
+@pytest.mark.asyncio
 async def test_does_not_look_when_turned_off(bridge):
     ideas.forget()
     await ideas.look()
