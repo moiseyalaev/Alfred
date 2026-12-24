@@ -1,6 +1,6 @@
 name: Alfred
 # Releases the app: on main, CI publishes the image under this number and Home Assistant offers the update
-version: "1.8.0"
+version: "1.8.1"
 slug: automation_assistant # the old name; a new slug would be a different app, without the data of this one
 description: Control devices, and build and fix automations, by chatting with Claude
 url: https://github.com/moiseyalaev/Alfred
