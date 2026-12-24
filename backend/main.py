@@ -139,16 +139,25 @@ async def speech_status():
 
 
 @app.post("/api/speech")
-async def transcribe_speech(request: Request, engine: Literal["local", "home_assistant"] = "local"):
+async def transcribe_speech(
+    request: Request,
+    engine: Literal["local", "home_assistant"] = "local",
+    user: dict = Depends(current_user),
+):
     """Transcribe raw 16 kHz, mono, 16-bit audio. Only returns text; it never acts on it."""
     audio = bytearray()
     async for chunk in request.stream():
         audio += chunk
         if len(audio) > speech.MAX_BYTES:
             break  # transcribe() refuses it; no need to read the rest
-    transcribe = speech.transcribe_with_home_assistant if engine == "home_assistant" else speech.transcribe
     try:
-        return JSONResponse({"text": await transcribe(bytes(audio))})
+        if engine == "home_assistant":
+            text = await speech.transcribe_with_home_assistant(bytes(audio), user["id"])
+        else:
+            text = await speech.transcribe(bytes(audio))
+        return JSONResponse({"text": text})
+    except speech.TooBusy as exc:
+        return JSONResponse({"error": str(exc)}, status_code=429)
     except speech.SpeechError as exc:
         return JSONResponse({"error": str(exc)}, status_code=503)
 

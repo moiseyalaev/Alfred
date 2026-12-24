@@ -22,7 +22,7 @@ For an icon of its own on an Android phone, open the Home Assistant app and go t
 
 ### Voice
 
-The microphone button uses the browser's own speech recognition, or the local one if you turn it on below. Where the browser has none, as in the Home Assistant phone app, Alfred uses the speech-to-text engine of your voice assistant (**Settings → Voice assistants**). Home Assistant Cloud, called Home Assistant Link in newer versions, includes one. It gets your recording once you stop talking, or in parts if you talk for longer.
+The microphone button uses the browser's own speech recognition, or the local one if you turn it on below. Where the browser has none, as in the Home Assistant phone app, Alfred uses the speech-to-text engine of your voice assistant (**Settings → Voice assistants**). Home Assistant Cloud, called Home Assistant Link in newer versions, includes one. It gets your recording once you stop talking, or in parts if you talk for longer. **Your recording leaves your home if that engine is a cloud service**, such as Home Assistant Cloud's. To keep it at home, choose an engine there that runs on your own device, or turn on local speech recognition below.
 
 The microphone needs HTTPS, which Home Assistant Cloud gives you. At home, the Android app may use a local `http://` address instead. To change that:
 

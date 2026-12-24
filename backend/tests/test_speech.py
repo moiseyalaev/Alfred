@@ -1,10 +1,12 @@
 """Speech recognition with a stand-in for the model, so nothing needs downloading."""
+import asyncio
 import sys
 import textwrap
 
 import pytest
 
 from backend import speech
+from backend.tests.conftest import OWNER
 
 HOME = [
     {"entity_id": "light.a", "area_name": "Living Room", "attributes": {"friendly_name": "Ceiling Light"}},
@@ -160,3 +162,40 @@ def test_says_so_when_home_assistant_fails(client, monkeypatch):
 
 def test_refuses_an_unknown_engine(client):
     assert client.post("/api/speech?engine=other", content=b"hi").status_code == 422
+
+
+def test_home_assistant_gets_one_recording_per_person_and_a_few_in_all(monkeypatch):
+    async def scenario():
+        finish = asyncio.Event()
+        running = []
+
+        async def transcribe(audio):
+            running.append(audio)
+            await finish.wait()
+            if audio == b"bad!":
+                raise OSError("down")
+            return "words"
+
+        monkeypatch.setattr(speech.bridge, "transcribe", transcribe)
+        send = speech.transcribe_with_home_assistant
+        first = [asyncio.create_task(send(b"bad!" if n == 0 else b"ok", f"person{n}"))
+                 for n in range(speech.MAX_AT_ONCE)]
+        await asyncio.sleep(0)
+        for person in ("person0", "someone else"):
+            with pytest.raises(speech.TooBusy):
+                await send(b"ok", person)
+        assert len(running) == speech.MAX_AT_ONCE
+
+        finish.set()
+        await asyncio.gather(*first, return_exceptions=True)
+        assert await send(b"ok", "person0") == "words"  # also after a failure
+        assert not speech._speaking
+
+    asyncio.run(scenario())
+
+
+def test_the_page_hears_that_home_assistant_is_busy(client, monkeypatch):
+    monkeypatch.setattr(speech, "_speaking", {OWNER})
+    response = client.post("/api/speech?engine=home_assistant", content=b"hi")
+    assert response.status_code == 429
+    assert "another recording" in response.json()["error"]

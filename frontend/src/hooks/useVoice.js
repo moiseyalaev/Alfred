@@ -23,6 +23,12 @@ const INSECURE_MESSAGE = IS_HOME_ASSISTANT_APP
 const NO_ENGINE_MESSAGE =
   'Nothing here can turn speech into text yet. In Home Assistant, open Settings, then Voice assistants, and choose a speech-to-text engine for your assistant. Until then, use the microphone key on your keyboard.'
 
+// Someone may have picked it so that their voice stays at home, so don't switch without saying so
+const LOCAL_GONE_MESSAGES = {
+  home_assistant: "Local speech recognition is no longer installed. Tap the microphone again to use Home Assistant's instead, which may send your recording to a cloud service.",
+  browser: "Local speech recognition is no longer installed. Tap the microphone again to use your browser's instead, which may send your voice to a cloud service.",
+}
+
 const ERROR_MESSAGES = {
   'not-allowed': IS_HOME_ASSISTANT_APP
     ? "Microphone access is blocked. Allow it for the Home Assistant app in your phone's settings."
@@ -131,6 +137,11 @@ export default function useVoice() {
       setVoiceError(NO_ENGINE_MESSAGE)
       return
     }
+    if (chosenEngine === 'local' && found.local === false) {
+      setVoiceError(LOCAL_GONE_MESSAGES[speechEngine])
+      setSpeechEngine(speechEngine)
+      return
+    }
     setVoiceError(null)
 
     synthRef.current?.cancel() // or the microphone picks up the reply being read aloud
@@ -184,7 +195,7 @@ export default function useVoice() {
     recognition.start()
     setTranscript('')
     setIsListening(true)
-  }, [speechEngine, listenByRecording])
+  }, [speechEngine, chosenEngine, found.local, setSpeechEngine, listenByRecording])
 
   const clearVoiceError = useCallback(() => setVoiceError(null), [])
 
