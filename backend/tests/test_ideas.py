@@ -1,5 +1,6 @@
 """Finding habits in what happened at home, and judging the ideas on later days."""
 import asyncio
+import json
 import random
 import time
 from datetime import datetime, timezone
@@ -121,6 +122,32 @@ def test_notices_someone_at_home_while_every_phone_is_away():
             rows += pressed(start + 12 * HOUR, "binary_sensor.motion", 5)
     found = habits.away_but_active(rows, PLACE, ["person.a", "person.b"], {"binary_sensor.motion"})
     assert found == {"times": 4, "active": 1}
+
+
+def test_blinds_that_one_button_moves_are_not_habits():
+    r, rows = random.Random(1), []
+    for n in range(12):
+        for hour, moving, end in ((7, "opening", "open"), (20, "closing", "closed")):
+            pressed_at = MIDNIGHT + n * DAY + (hour + r.uniform(-3, 3)) * HOUR
+            for i in range(4):
+                t = pressed_at + r.uniform(0, 25)
+                rows += [row(t, f"cover.{i}", moving), row(t + r.uniform(8, 30), f"cover.{i}", end)]
+    assert habits.find(rows, PLACE) == []
+
+
+def test_a_blind_that_stops_halfway_was_closed():
+    rows = [row(MIDNIGHT, "cover.a", "open"), row(MIDNIGHT + HOUR, "cover.a", "closing"), row(MIDNIGHT + HOUR + 9, "cover.a", "open"),
+            row(MIDNIGHT + 2 * HOUR, "cover.a", "open"), row(MIDNIGHT + 3 * HOUR, "cover.a", "closed")]
+    assert [s for _, s, _ in habits.Log(rows, PLACE).timeline["cover.a"]] == ["open", "closed", "open", "closed"]
+
+
+@pytest.mark.parametrize("earliest, latest, is_steady", [(1.2, 1.9, True), (300, 301, True), (5, 40, False)])
+def test_what_follows_after_the_same_time_each_time_is_a_machine(earliest, latest, is_steady):
+    r, rows = random.Random(2), []
+    for n in range(12):
+        t = MIDNIGHT + n * DAY + r.uniform(8, 22) * HOUR
+        rows += pressed(t, "binary_sensor.door", 5) + pressed(t + r.uniform(earliest, latest), "light.a", 1200)
+    assert [f["steady"] for f in habits.find(rows, PLACE) if f["state"] == "on"] == [is_steady]
 
 
 # What is kept
@@ -282,6 +309,55 @@ def test_notes_judges_and_forgets(client, bridge):
     assert client.post("/api/ideas/look").status_code == 409
     client.put("/api/ideas/watching", json={"on": True})
     assert client.get("/api/ideas").json()["is_watching"]
+
+
+def noted(*found, verdict=None):
+    """Put ideas in the database as an earlier look would have."""
+    with changes.open_db() as conn:
+        ideas._create_table(conn)
+        for idea in found:
+            conn.execute("INSERT INTO ideas (id, idea, noted_at, ran, right, verdict) VALUES (?, ?, ?, 0, 0, ?)",
+                         (ideas._id(idea), json.dumps(idea), time.time(), verdict))
+
+
+def after(trigger, action, right=9, state="on", **more):
+    return {"kind": "after", "trigger": trigger, "to": "on", "only": "", "ids": [action], "state": state, "ran": 10,
+            "right": right, "delay": 20, "steady": False, "span": 10, **more}
+
+
+def test_the_page_shows_the_best_first_and_sets_the_rest_aside(client, bridge):
+    noted(*[after(f"binary_sensor.{n}", f"light.{n}", right=n) for n in range(6, 11)], after("binary_sensor.5", "light.5", right=5),
+          after("light.a", "light.b", steady=True, delay=1),
+          *[{"kind": "blind", "id": f"binary_sensor.{r}", "room": r, "presses": 20, "missed": 9} for r in ("Hall", "Attic")])
+    shown = client.get("/api/ideas").json()["ideas"]
+    assert [(i["section"], i["name"].split(",")[0]) for i in shown] == [
+        *[("best", f"When binary_sensor.{n} turns on") for n in (10, 9, 8, 7, 6)],
+        ("noticed", "Don't rely on these 2 sensors alone"), ("more", "When binary_sensor.5 turns on"),
+        ("automated", "When light.a turns on")]
+    assert "probably does it already" in shown[-1]["why"] and len(shown[5]["lines"]) == 2
+
+
+def test_ideas_with_the_same_trigger_are_one_with_one_verdict(client, bridge):
+    noted(after("binary_sensor.door", "light.hallway"), after("binary_sensor.door", "cover.blind", state="closed", right=8),
+          after("binary_sensor.motion", "light.b"))
+    first, other = client.get("/api/ideas").json()["ideas"]
+    assert first["name"] == "When Door turns on, turn on Hallway and close cover.blind"
+    assert first["lines"] == ["Turn on Hallway: 9 of 10 times, usually after 20 seconds", "Close cover.blind: 8 of 10 times, usually after 20 seconds"]
+    client.put(f"/api/ideas/{first['id']}", json={"verdict": "good"}).raise_for_status()
+    assert [(i["verdict"], i["section"]) for i in client.get("/api/ideas").json()["ideas"]] == [(None, "best"), ("good", "judged")]
+    client.put(f"/api/ideas/{first['id']}", json={"verdict": None}).raise_for_status()
+    assert {i["verdict"] for i in client.get("/api/ideas").json()["ideas"]} == {None}
+
+
+def test_ideas_from_older_rules_go_unless_someone_judged_them(client, bridge):
+    noted(after("cover.a", "cover.b", state="opening"))
+    noted(after("cover.a", "cover.c", state="opening"), verdict="bad")
+    client.post("/api/ideas/look").raise_for_status()
+    names = [i["name"] for i in client.get("/api/ideas").json()["ideas"]]
+    assert not any("cover.b" in n for n in names) and any("cover.c" in n for n in names) and any("Hallway" in n for n in names)
+    noted(after("cover.a", "cover.d"))
+    client.post("/api/ideas/look").raise_for_status()  # the same rules now, so nothing goes
+    assert any("cover.d" in i["name"] for i in client.get("/api/ideas").json()["ideas"])
 
 
 def test_never_suggests_a_lock_or_a_garage_door(client, bridge):

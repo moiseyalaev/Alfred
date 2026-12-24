@@ -227,6 +227,9 @@ The Ideas tab of the workshop is in shadow mode: `ideas.look` notes what an auto
 - `changes.read_new` reads a day at a time and keeps each day at once, because ten days of a real home don't fit in one answer. What changes most often is left out (`_too_many`).
 - "Forget everything" can come in the middle of a look: whatever a look writes needs `changes.may_write` first, in the same transaction.
 - An idea is judged only on changes after it was noted (`habits.check`). Never judge it on the days it was found in.
+- An action that follows after nearly the same time each time is a machine's, often the lamps' own app: `steady` in `habits.py`, set aside on the page. Such things reach Home Assistant without a cause, just like a wall switch.
+- Covers report late and one after another, so `Log` counts them from the moment they start to move, and those that move within a minute are one press.
+- Raise `_RULES` in `ideas.py` when `habits.py` finds different things: ideas nobody has judged are then found again. Ideas in one `_group` are one row with one verdict.
 - `habits.find` compares with the same time on other days. After changing it, try homes without habits as well as homes with them.
 
 ### Frontend split-pane design
