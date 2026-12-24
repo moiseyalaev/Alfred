@@ -56,6 +56,7 @@ func main() {
 	mux.HandleFunc("/errors", h.Errors)
 	mux.HandleFunc("/logs", h.Log)
 	mux.HandleFunc("/repairs", h.Repair)
+	mux.HandleFunc("/registry", h.Registry)
 	mux.HandleFunc("/notify", h.Notify)
 	mux.HandleFunc("/speech", h.Speech)
 	mux.HandleFunc("/setup", h.StartSetup)

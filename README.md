@@ -40,11 +40,12 @@ A request goes like this:
    | `hand_off` | Bring in the stronger model, which finishes the reply |
    | `get_help` | Bring in the strongest model for a problem that the stronger one couldn't solve |
    | `get_entity_details` | Look up the state and attributes of one device |
-   | `find_entities` | Search all entities, including sensors, by name, id or area |
+   | `find_entities` | Search all entities, including sensors, by name, id, area, device, maker or model |
    | `list_existing` / `read_existing` | List your automations, scripts and scenes, and read one's full YAML |
    | `resolve_ids` | Turn the hex ids in device triggers into real entity, device and area names |
    | `get_history` | Summarize a sensor's recorded history, including brief false-vacancy dropouts |
    | `control_device` | Change devices right now, e.g. lights, climate, media, scenes |
+   | `organize_home` | Move devices to another room, rename, hide or show them, and change rooms and floors |
    | `list_versions` / `read_version` | List the saved versions of an automation, script or scene, and read one |
    | `test_automation` | Play made-up scenarios against an automation or script in a simulated home |
    | `diagnose` | Explain why an automation did or didn't run, from Home Assistant's traces |
@@ -67,6 +68,8 @@ A request goes like this:
 The model is told not to deploy without confirmation, but the system does not rely on that. `create_automation`, `create_script` and `create_scene` are rejected in `backend/tools.py` unless the request carries `confirmed: true` from the UI, and the ID must match the pending draft. Confirm covers only the draft that was open when you pressed it: if the model replaces the draft during that reply, you have to confirm again. Editing an existing entry also requires the model to name it explicitly and the entry to exist, so a new draft can never overwrite one by accident. A model that tries to skip ahead gets an error back, and your house is unchanged. Confirmation is never saved: a draft restored after a restart still needs you to press Confirm.
 
 Direct control ("turn off the desk lamp") acts at once, except where a mistake could open up the house or do harm: locks, alarms, garage doors and gates, valves, sirens, and any scene, group or script that reaches them or does something the app can't follow, such as starting an automation. Those are held in `backend/devices.py` until you press Confirm or answer with a plain "yes". Then exactly the held action runs, without the model in between. Any other message drops it, and it expires after two minutes. A garage opener that shows up as a plain switch is recognized only by words such as "garage" or "door" in its name.
+
+Moving, renaming and hiding devices happens at once too, because it switches nothing and is easy to take back; entity ids stay the same, so automations keep working. Two things wait for your yes: removing a room, and a new name that would hide what a device is, such as calling the garage opener "Relay".
 
 Saving a scene never turns it on. If a scene draft includes one of those devices, the draft says so, because the question above only comes from this app: a dashboard button, voice assistant or automation that uses the scene runs it without asking.
 

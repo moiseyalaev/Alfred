@@ -89,6 +89,7 @@ FastAPI backend (:8000)          Python, .venv/
   ├── tools.py                   read tools + propose_*/create_* for automations, scripts and scenes
   ├── scenes.py                  scene checks, and the warning when one reaches a lock or similar
   ├── devices.py                 control_device: allowed services, confirmation gate, execution
+  ├── organize.py                organize_home: rooms, floors, names and hiding, and what of it needs a yes
   ├── speech.py                  speech to text, by Home Assistant's engine or the local model
   ├── simple_commands.py         plain commands that Home Assistant's Assist understands, without a model
   ├── questions.py               what a press on the home screen, or a spoken request, still needs a yes for
@@ -115,6 +116,7 @@ Go bridge (:8080)                ha-bridge/
   ├── ha/state_stream.go         WebSocket state_changed subscription; full resync on (re)connect
   ├── ha/client.go               HA REST calls; refreshes /api/states every 5 min, every 10s while the stream is down
   ├── ha/websocket.go            area/device/entity registries over WebSocket
+  ├── ha/registry.go             reads and changes those registries, only the fields it lists
   ├── ha/cache.go                RWMutex entity cache; merges snapshots with events that arrive meanwhile
   └── api/handlers.go            entities, resolve, history, automations/scripts/scenes read+write, health
   ▼
@@ -176,6 +178,7 @@ Home Assistant (:8123)
 | `get_help` | expert only: tried and still stuck | switches the reply to the strongest model |
 | `get_entity_details` | needs device info | `GET /entities/{id}` |
 | `control_device` | user wants something changed now | `POST /services`, or held in `session["pending_action"]` if risky |
+| `organize_home` | a device is in the wrong room or has the wrong name; rooms, floors, hiding | `backend/organize.py` → `POST /registry`. Admins only. Held in `session["pending_action"]` if a rule that goes by the name would stop applying, for removing a room, and after a log was read |
 | `find_entities` | needs a sensor; they are left out of the prompt to save tokens | bridge `GET /entities`, filtered by words, max 40 |
 | `propose_automation` | ready to show YAML | stores in session, SSE push to frontend |
 | `create_automation` | only when `confirmed=true` in request | writes YAML to HA via bridge |
