@@ -11,6 +11,7 @@ import time
 from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime
+from math import comb
 from statistics import median, pstdev
 from typing import Any, Optional
 from zoneinfo import ZoneInfo
@@ -23,6 +24,8 @@ _MAX_TIPS = 2  # so that there is room for what is usual
 _DAYS = 28     # habits change, so older ones don't count
 _AROUND = 3600  # seconds before and after now that count as this time of day
 _MIN_SHARE = 0.5  # of the days
+_AWAKE = 16 * 3600  # seconds of a day in which people press things
+_MAX_LUCK = 0.05
 _NIGHT = (22, 5)  # when a door should be locked
 _OPEN_FOR = 15 * 60  # before that, someone is probably still at the door
 _LONG = 2 * 3600  # shorter than this is never too long for a light
@@ -207,6 +210,28 @@ def _is_shown(entity: dict) -> bool:
     return not entity.get("hidden") and not entity.get("category")
 
 
+def _is_robots(entity: dict, robots: set[str]) -> bool:
+    """Whether a robot vacuum switches this itself, such as the washing and drying in its dock.
+
+    The dock can be a device of its own, named after the robot: "Rosie" and "Rosie Dock"."""
+    name = (entity.get("device_name") or "").casefold()
+    return name in robots or entity["entity_id"].startswith("switch.") and any(name.startswith(f"{r} ") for r in robots)
+
+
+def _by_luck(offs: dict[Any, list[float]], days: int, hits: int) -> float:
+    """How likely it is to find presses around now on this many days, if now were like the rest of the day.
+
+    `offs` has how much later than now each press was, per day. Presses in a row count about once."""
+    covered = 0.0  # seconds that have a press around them, other than now
+    for of_day in offs.values():
+        until = float("-inf")
+        for off in sorted(of_day):
+            start, until = max(until, off - _AROUND), off + _AROUND
+            covered += until - start - max(0, min(until, _AROUND) - max(start, -_AROUND))
+    chance = min(1.0, covered / (days * (_AWAKE - 2 * _AROUND)))
+    return sum(comb(days, n) * chance ** n * (1 - chance) ** (days - n) for n in range(hits, days + 1))
+
+
 def _usual(known: dict[str, dict], learned: _Learned, log: habits.Log, now: float) -> list[dict]:
     """What people did by hand around this time on most days, unless it is done already.
 
@@ -220,8 +245,7 @@ def _usual(known: dict[str, dict], learned: _Learned, log: habits.Log, now: floa
         days, kind_of_day = past, "days"
     if len(days) < habits.MIN_DAYS:
         return []
-    # A robot's dock switches its own washing and drying
-    robots = {e.get("device_name") for i, e in known.items() if i.startswith("vacuum.")} - {None, ""}
+    robots = {name.casefold() for i, e in known.items() if i.startswith("vacuum.") and (name := e.get("device_name"))}
     found = []
     for (ids, state), presses in learned.presses.items():
         here = [known[i] for i in ids if i in known and _is_shown(known[i])]
@@ -230,21 +254,22 @@ def _usual(known: dict[str, dict], learned: _Learned, log: habits.Log, now: floa
         if to_do:
             [(kind, _)] = Counter(e["entity_id"].split(".", 1)[0] for e in to_do).most_common(1)
             to_do = [e for e in to_do if e["entity_id"].startswith(f"{kind}.")]
-        if len(here) < len(ids) or not here or any(e.get("device_name") in robots for e in here):
+        if len(here) < len(ids) or not here or any(_is_robots(e, robots) for e in here):
             continue
         if state not in _SAFER and any(map(devices.is_risky_itself, (r for e in here for r in admin_only.reach(e, known)))):
             continue
-        # Once a day: the press closest to now
-        around: dict[Any, float] = {}
+        offs: dict[Any, list[float]] = {}
         for t, at in presses:
             off = (at - clock + 43200) % 86400 - 43200  # how much later than now, also across the start of a day
             day = log.day(t - off)
-            if day in days and abs(off) <= _AROUND and (day not in around or abs(off) < abs(around[day])):
-                around[day] = off
+            if day in days:
+                offs.setdefault(day, []).append(off)
+        # Once a day: the press closest to now
+        around = {day: off for day, of_day in offs.items() if abs(off := min(of_day, key=abs)) <= _AROUND}
         share = len(around) / len(days)
         # What is switched all day long isn't about this time
-        by_luck = min(0.9, sum(log.day(t) in days for t, _ in presses) / len(days) * 2 * _AROUND / (16 * 3600))
-        if len(around) < habits.MIN_DAYS or share < _MIN_SHARE or share < 1.5 * by_luck or pstdev(around.values()) < habits.EXACT:
+        if (len(around) < habits.MIN_DAYS or share < _MIN_SHARE or _by_luck(offs, len(days), len(around)) > _MAX_LUCK
+                or pstdev(around.values()) < habits.EXACT):
             continue
         why = f"{len(around)} of {len(days)} {kind_of_day}, about {_clock(clock + median(around.values()))}"
         found.append((-share, ids, to_do and _row(to_do, state, why, is_tip=False)))

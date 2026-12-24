@@ -158,6 +158,11 @@ async def test_leaves_out_what_a_robots_dock_does(monkeypatch):
     for e in home:
         e["device_name"] = "Robot"
     assert await show(monkeypatch, home, rows) == []
+    # The dock can be a device of its own, but not everything that starts alike is one
+    home[0]["device_name"] = "Robot Dock"
+    assert await show(monkeypatch, home, rows) == []
+    home[0]["device_name"] = "Robotics corner"
+    assert len(await show(monkeypatch, home, rows)) == 1
 
 
 async def test_lamps_in_several_rooms_say_where(monkeypatch):
@@ -173,6 +178,28 @@ async def test_what_is_switched_all_day_is_not_about_now(monkeypatch):
     r = random.Random(3)
     rows = [row(MIDNIGHT - n * DAY + r.uniform(6, 23) * HOUR, "light.lamp", state) for n in range(1, 15) for _ in range(12) for state in ("on", "off")]
     assert await show(monkeypatch, [entity("light.lamp")], rows) == []
+
+
+@pytest.mark.parametrize("others", [3, 5])
+async def test_a_habit_of_a_lamp_that_is_also_used_at_other_times(monkeypatch, others):
+    r = random.Random(3)
+    rows = evenings("light.lamp", spread=1800)
+    for n in range(1, 15):
+        for k in range(others):  # on for a quarter of an hour, now and then between 9 and 8
+            t = MIDNIGHT - n * DAY + (9 + (k + 0.7 * r.random()) * 11 / others) * HOUR
+            rows += [row(t, "light.lamp", "on"), row(t + 900, "light.lamp", "off")]
+        rows.append(row(MIDNIGHT - n * DAY + 20.5 * HOUR, "light.lamp", "on"))
+    [found] = await show(monkeypatch, [entity("light.lamp")], rows)
+    assert found["state"] == "off" and found["why"].startswith("10 of 10 weekdays")
+
+
+def test_a_lamp_without_a_habit_is_rarely_taken_for_one():
+    r, wrong = random.Random(1), 0
+    for _ in range(1000):
+        offs = {day: [r.uniform(-8, 8) * HOUR for _ in range(6)] for day in range(10)}
+        hits = sum(min(map(abs, of_day)) <= HOUR for of_day in offs.values())
+        wrong += hits >= 5 and for_now._by_luck(offs, 10, hits) <= for_now._MAX_LUCK
+    assert wrong < 60
 
 
 async def test_lamps_switched_together_are_one_row(monkeypatch):
