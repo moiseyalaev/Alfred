@@ -41,13 +41,14 @@ function concat(a, b) {
   return joined
 }
 
-// Turns a growing recording into text. The part still being spoken is transcribed again and
+// Turns a growing recording into text. While isLive, the part still being spoken is transcribed again and
 // again, so early guesses get corrected; finished segments are transcribed once more and kept.
 // transcribe(samples) returns a promise of text. onText gets everything heard so far.
 export default class SegmentedTranscriber {
-  constructor(transcribe, onText) {
+  constructor(transcribe, onText, { isLive = true } = {}) {
     this.transcribe = transcribe
     this.onText = onText
+    this.isLive = isLive
     this.current = new Float32Array(0) // still being spoken
     this.queue = [] // finished, waiting for their final text
     this.done = [] // final texts
@@ -101,7 +102,7 @@ export default class SegmentedTranscriber {
       this.onText(this.text)
     }
     const { current } = this
-    if (this.stopped || current.length - this.guessedLength < MIN_NEW_SECONDS * SAMPLE_RATE) return
+    if (this.stopped || !this.isLive || current.length - this.guessedLength < MIN_NEW_SECONDS * SAMPLE_RATE) return
     this.guessedLength = current.length
     this.guess = await this.transcribe(current)
     this.onText(this.text)

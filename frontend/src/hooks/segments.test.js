@@ -38,6 +38,22 @@ test('long speech is cut at a pause and every sample is transcribed once more', 
   assert.ok(Math.max(...text) <= 20)
 })
 
+test('without live text every sample is sent once', async () => {
+  const sent = []
+  const t = new SegmentedTranscriber(async (samples) => {
+    sent.push(samples.length / SAMPLE_RATE)
+    return `part ${sent.length}`
+  }, () => {}, { isLive: false })
+  for (let i = 0; i < 5; i++) {
+    t.add(seconds(1))
+    await settle()
+  }
+  assert.deepEqual(sent, [])
+  for (let i = 0; i < 10; i++) t.add(seconds(1))
+  assert.equal(await t.stop(), 'part 1 part 2')
+  assert.equal(sent[0] + sent[1], 15)
+})
+
 test('one request at a time', async () => {
   let open = 0
   let most = 0
