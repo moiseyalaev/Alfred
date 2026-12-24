@@ -24,7 +24,7 @@ _RETRY = 600
 # The first time, the last days are left out of the search, so that there is something to judge ideas by at once
 _JUDGED_DAYS = 3
 _PRESENCE = {"motion", "occupancy", "presence"}
-_RULES = 2  # raise it when `habits` finds other things, so that ideas from the old rules go
+_RULES = 3  # raise it when `habits` finds other things, so that ideas from the old rules go
 _BEST = 5
 _SEARCHED_DAYS = 45  # more finds hardly anything new and takes longer
 _look_lock = asyncio.Lock()
@@ -66,7 +66,7 @@ def forget() -> None:
 def _group(idea_id: str, idea: dict, verdict: Optional[str]) -> tuple:
     """Ideas with the same group are one row on the page, with one verdict: one automation could do them all."""
     if idea["kind"] == "after":
-        return verdict, "after", idea["trigger"], idea["to"], idea["only"], bool(idea.get("steady"))
+        return verdict, "after", idea["trigger"], idea["to"], idea["only"], bool(idea.get("steady")), bool(idea.get("is_unsure"))
     return verdict, "blind" if idea["kind"] == "blind" else idea_id
 
 
@@ -117,6 +117,11 @@ def _think(entities: list[dict], place: habits.Home, automations: list[set[str]]
                 inside["devices"].append(i)
     sensors = {i for inside in rooms.values() for i in inside["sensors"]}
 
+    def find(rows: list[dict]) -> list[dict]:
+        sure = habits.find(rows, place, **options)
+        known_ids = {_id(i) for i in sure}
+        return sure + [{**i, "is_unsure": True} for i in habits.find(rows, place, **options, limits=habits.UNSURE) if _id(i) not in known_ids]
+
     noted: list[tuple[dict, float]] = []
     with changes.open_db() as conn:
         _create_table(conn)
@@ -125,8 +130,8 @@ def _think(entities: list[dict], place: habits.Home, automations: list[set[str]]
             "SELECT id, idea, noted_at FROM ideas WHERE verdict IS NOT NULL OR NOT ?", (has_new_rules,))}
     if not earlier or has_new_rules:
         until = now - _JUDGED_DAYS * 86400
-        noted += [(i, until) for i in habits.find([r for r in rows if r["t"] < until], place, **options)]
-    noted += [(i, now) for i in habits.find([r for r in rows if r["t"] > now - _SEARCHED_DAYS * 86400], place, **options)]
+        noted += [(i, until) for i in find([r for r in rows if r["t"] < until])]
+    noted += [(i, now) for i in find([r for r in rows if r["t"] > now - _SEARCHED_DAYS * 86400])]
 
     recent = [r for r in rows if r["t"] > now - 14 * 86400]
     facts = [{"kind": "undone", **f} for f in habits.undone(recent, place)]
@@ -140,8 +145,12 @@ def _think(entities: list[dict], place: habits.Home, automations: list[set[str]]
         was, _ = earlier.setdefault(_id(idea), (idea, at))
         if was.get("trigger") == idea.get("trigger") and "steady" in idea:
             was["steady"] = idea["steady"]  # clearer with every day
+        if not idea.get("is_unsure"):
+            was.pop("is_unsure", None)
     judged = [(*habits.check(idea, rows, place, at), i) for i, (idea, at) in earlier.items() if "ids" in idea]
-    stopped = [(i,) for i, (idea, _) in earlier.items() if "ids" not in idea and i not in {_id(f) for f in facts}]
+    # What isn't seen any more goes, unless it once was a clear habit
+    seen = {_id(i) for i in facts + [i for i, _ in noted]}
+    stopped = [(i,) for i, (idea, _) in earlier.items() if ("ids" not in idea or idea.get("is_unsure")) and i not in seen]
     with changes.open_db() as conn:
         if not changes.may_write(conn, look):
             return
@@ -150,7 +159,7 @@ def _think(entities: list[dict], place: habits.Home, automations: list[set[str]]
         conn.executemany("INSERT OR IGNORE INTO ideas (id, idea, noted_at) VALUES (?, ?, ?)",
                          [(_id(i), json.dumps(i), at) for i, at in noted])
         conn.executemany("UPDATE ideas SET idea = ? WHERE id = ?",
-                         [(json.dumps(idea), i) for i, (idea, _) in earlier.items() if "steady" in idea])
+                         [(json.dumps(idea), i) for i, (idea, _) in earlier.items() if "ids" in idea])
         conn.executemany("INSERT INTO ideas (id, idea, noted_at) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET idea = excluded.idea",
                          [(_id(f), json.dumps(f), now) for f in facts])
         conn.executemany("UPDATE ideas SET ran = ?, right = ? WHERE id = ?", judged)
@@ -194,6 +203,8 @@ async def look_forever() -> None:
         try:
             if is_watching():
                 due = (changes.get_fact("looked_at") or 0) + _EVERY - time.time()
+                if changes.get_fact("rules") != _RULES:
+                    due = 0  # after an update, or the page would show ideas from the old rules for a day
                 if due <= 0:
                     await start_look()
                     due = _EVERY
@@ -293,16 +304,16 @@ async def overview() -> dict[str, Any]:
         if can_do:
             group.sort(key=lambda r: (-_worth(r, now), r["id"]))
         name, why, lines = _describe_all([r["idea"] for r in group], lambda i: names.get(i, i))
-        is_steady = group[0]["idea"].get("steady")
-        section = "judged" if verdict else "noticed" if not can_do else "automated" if is_steady else "best"
+        is_unsure = bool(group[0]["idea"].get("is_unsure"))
+        section = "judged" if verdict else "noticed" if not can_do else "automated" if group[0]["idea"].get("steady") else "more" if is_unsure else "best"
         sections[section].append((-sum(_worth(r, now) for r in group) if can_do else 0, name, {
-            "id": min(r["id"] for r in group), "name": name, "why": why, "lines": lines, "verdict": verdict,
+            "id": min(r["id"] for r in group), "name": name, "why": why, "lines": lines, "verdict": verdict, "is_unsure": is_unsure,
             "noted_at": max(r["noted_at"] for r in group),
             "since": {k: sum(r[k] or 0 for r in group) for k in ("ran", "right")} if can_do else None,
         }))
     for found in sections.values():
         found.sort(key=lambda i: i[:2])
-    sections["more"] = sections["best"][_BEST:]
+    sections["more"][:0] = sections["best"][_BEST:]  # the less certain ones come last
     del sections["best"][_BEST:]
     return {
         "ideas": [{**idea, "section": section} for section, found in sections.items() for *_, idea in found],

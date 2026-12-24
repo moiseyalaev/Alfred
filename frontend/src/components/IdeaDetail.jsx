@@ -7,12 +7,13 @@ const at = seconds => when(new Date(seconds * 1000).toISOString())
 
 /** One idea for an automation: why, and how it did on the days after it was noted. */
 export default function IdeaDetail({ item, onJudge }) {
-  const { name, why, lines, since, noted_at: notedAt, verdict } = item
+  const { name, why, lines, since, is_unsure: isUnsure, noted_at: notedAt, verdict } = item
   const buttons = [['good', 'Good idea', ThumbsUp], ['bad', 'Not useful', ThumbsDown]]
   return (
     <>
       <div className={styles.titleRow}><h2>{name}</h2></div>
       <p className={styles.description}>{why}</p>
+      {isUnsure && <p className={styles.note}>Alfred has seen this too little to be sure that it is a habit.</p>}
       {lines.length > 0 && <ul className={styles.details}>{lines.map(line => <li key={line}>{line}</li>)}</ul>}
       {since && (
         <p>
