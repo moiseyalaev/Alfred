@@ -22,6 +22,8 @@ virtual_hub:
 recorder:
   commit_interval: 0
 sun:
+stt:
+  - platform: virtual_speech
 
 automation: !include automations.yaml
 script: !include scripts.yaml

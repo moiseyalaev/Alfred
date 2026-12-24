@@ -222,7 +222,7 @@ export default function App({ user, onUserChange, onSignOut }) {
       onStartListening={voice.startListening}
       onStopListening={voice.stopListening}
       hasRecognition={voice.hasRecognition}
-      canChooseEngine={voice.canChooseEngine}
+      speechEngines={voice.speechEngines}
       speechEngine={voice.speechEngine}
       onChooseEngine={voice.setSpeechEngine}
       voiceError={voice.voiceError}
@@ -271,7 +271,7 @@ export default function App({ user, onUserChange, onSignOut }) {
       isFloating={isPhone}
       userName={user.name}
       isAdmin={isAdmin}
-      hasVoice={voice.hasRecognition}
+      hasVoice={voice.canReadAloud}
       isVoiceOn={voice.voiceEnabled}
       onToggleVoice={() => voice.setVoiceEnabled(v => !v)}
       onReset={view === 'chat' ? chat.reset : null}

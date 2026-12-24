@@ -89,6 +89,7 @@ FastAPI backend (:8000)          Python, .venv/
   ├── tools.py                   read tools + propose_*/create_* for automations, scripts and scenes
   ├── scenes.py                  scene checks, and the warning when one reaches a lock or similar
   ├── devices.py                 control_device: allowed services, confirmation gate, execution
+  ├── speech.py                  speech to text, by Home Assistant's engine or the local model
   ├── simple_commands.py         plain commands that Home Assistant's Assist understands, without a model
   ├── questions.py               what a press on the home screen, or a spoken request, still needs a yes for
   ├── assist.py                  answers what people say through Home Assistant's voice assistant
@@ -154,7 +155,9 @@ Home Assistant (:8123)
 
 **Simulated test runs:** `backend/simulator.py::run(config, scenarios, ...)` starts `simulator/run_scenarios.py` in `.venv-sim` as a separate process and returns one result per scenario. It needs no bridge or HA, so tests and scripts can call it directly. The runner is a pytest file because HA's test harness is a pytest plugin. `run_with_live_home` adds the real home's states and location, read-only. Its tests skip when the simulator isn't installed.
 
-**Local speech:** `useVoice.js` listens with the browser or, when installed and chosen, `localSpeech.js`, which records 16 kHz audio and posts the part being spoken to `POST /api/speech` over and over (`segments.js` cuts long speech to fit the model). `backend/speech.py` keeps `speech/worker.py` running in `.venv-speech`, passes room and device names as hints, and retries without them when the model reads the hints back. Tests use a stand-in worker, so they need no download.
+**Speech:** `useVoice.js` listens with the browser, or through `recordedSpeech.js`, which records 16 kHz audio for `POST /api/speech`: `engine=local` when installed and chosen, or `engine=home_assistant` where the browser has no recognition. Web views, such as Home Assistant's phone app, count as having none (`webView.js`), and have no `speechSynthesis` either. The local engine gets the part being spoken over and over (`segments.js` cuts long speech to fit the model). Home Assistant's gets every part once, because it can be a cloud service: the bridge's `/speech` picks the preferred voice assistant's engine.
+
+**Local speech:** `backend/speech.py` keeps `speech/worker.py` running in `.venv-speech`, passes room and device names as hints, and retries without them when the model reads the hints back. Tests use a stand-in worker, so they need no download.
 
 **Version history:** `backend/versions.py`. Never call `bridge_client.write_*` directly; use `versions.deploy`, which refuses to write if the version being replaced can't be saved. `versions.sync_forever` runs from the lifespan handler to pick up edits made in HA. `GET /api/history`, `GET /api/history/{kind}/{id}` and `GET /api/version/{id}` read; `POST /api/version/restore` writes, after the user confirms in `HistoryPanel.jsx`.
 

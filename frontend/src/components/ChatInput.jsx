@@ -7,6 +7,7 @@ import useMediaQuery, { TOUCH_QUERY } from '../hooks/useMediaQuery'
 import styles from './ChatInput.module.css'
 
 const SPEECH_ENGINES = [
+  { id: 'home_assistant', label: 'Home Assistant', title: "The speech-to-text of Home Assistant's voice assistant" },
   { id: 'browser', label: 'Browser', title: "Your browser's speech recognition" },
   { id: 'local', label: 'Local', title: 'Runs on the computer that hosts this app and knows your device names' },
 ]
@@ -26,7 +27,7 @@ export default function ChatInput({
   onStartListening,
   onStopListening,
   hasRecognition,
-  canChooseEngine,
+  speechEngines, // the ones that work here
   speechEngine,
   onChooseEngine,
   voiceError,
@@ -191,10 +192,10 @@ export default function ChatInput({
             : isTouch ? 'Type / to edit an existing automation, script or scene'
             : 'Press Enter to send · Shift+Enter for new line · / to edit existing'}
         </p>}
-        {canChooseEngine && !isCompact && (
+        {speechEngines.length > 1 && !isCompact && (
           <div className={styles.engines} role="radiogroup" aria-label="Speech recognition">
             <span>Speech:</span>
-            {SPEECH_ENGINES.map(({ id, label, title }) => (
+            {SPEECH_ENGINES.filter(({ id }) => speechEngines.includes(id)).map(({ id, label, title }) => (
               <button
                 key={id}
                 type="button"

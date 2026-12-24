@@ -1,10 +1,12 @@
 """Speech recognition with a stand-in for the model, so nothing needs downloading."""
+import asyncio
 import sys
 import textwrap
 
 import pytest
 
 from backend import speech
+from backend.tests.conftest import OWNER
 
 HOME = [
     {"entity_id": "light.a", "area_name": "Living Room", "attributes": {"friendly_name": "Ceiling Light"}},
@@ -63,9 +65,9 @@ def test_repeats_hints():
 
 
 def test_reports_whether_it_is_installed(client, installed, monkeypatch):
-    assert client.get("/api/speech").json() == {"available": True}
+    assert client.get("/api/speech").json()["local"] is True
     monkeypatch.setattr(speech.settings, "speech_python", "/nowhere/python")
-    assert client.get("/api/speech").json() == {"available": False}
+    assert client.get("/api/speech").json()["local"] is False
     response = client.post("/api/speech", content=b"hi")
     assert response.status_code == 503
     assert "just install-speech" in response.json()["error"]
@@ -114,3 +116,86 @@ def test_stops_when_idle(client, installed, monkeypatch):
     client.get("/api/speech")  # lets the timer run
     assert speech._worker._process is None
     assert client.post("/api/speech", content=b"two!").json() == {"text": "two!"}
+
+
+@pytest.mark.parametrize("answer", [True, False])
+def test_reports_whether_home_assistant_has_speech_to_text(client, monkeypatch, answer):
+    async def has_ha_speech():
+        return answer
+
+    monkeypatch.setattr(speech.bridge, "has_ha_speech", has_ha_speech)
+    assert client.get("/api/speech").json()["home_assistant"] is answer
+
+
+def test_an_unreachable_bridge_only_hides_home_assistants_engine(client, installed, monkeypatch):
+    async def down():
+        raise OSError("down")
+
+    monkeypatch.setattr(speech.bridge, "has_ha_speech", down)
+    assert client.get("/api/speech").json() == {"local": True, "home_assistant": False}
+
+
+def test_home_assistant_gets_the_audio(client, monkeypatch):
+    sent = []
+
+    async def transcribe(audio):
+        sent.append(audio)
+        return "Turn on the lamp."
+
+    monkeypatch.setattr(speech.bridge, "transcribe", transcribe)
+    url = "/api/speech?engine=home_assistant"
+    assert client.post(url, content=b"").json() == {"text": ""}
+    assert client.post(url, content=b"audio").json() == {"text": "Turn on the lamp."}
+    assert client.post(url, content=b"\0" * (speech.MAX_BYTES + 2)).status_code == 503
+    assert sent == [b"audi"]  # whole samples only
+
+
+def test_says_so_when_home_assistant_fails(client, monkeypatch):
+    async def transcribe(audio):
+        raise OSError("secret detail")
+
+    monkeypatch.setattr(speech.bridge, "transcribe", transcribe)
+    response = client.post("/api/speech?engine=home_assistant", content=b"hi")
+    assert response.status_code == 503
+    assert response.json() == {"error": "Home Assistant's speech-to-text did not answer. Please try again."}
+
+
+def test_refuses_an_unknown_engine(client):
+    assert client.post("/api/speech?engine=other", content=b"hi").status_code == 422
+
+
+def test_home_assistant_gets_one_recording_per_person_and_a_few_in_all(monkeypatch):
+    async def scenario():
+        finish = asyncio.Event()
+        running = []
+
+        async def transcribe(audio):
+            running.append(audio)
+            await finish.wait()
+            if audio == b"bad!":
+                raise OSError("down")
+            return "words"
+
+        monkeypatch.setattr(speech.bridge, "transcribe", transcribe)
+        send = speech.transcribe_with_home_assistant
+        first = [asyncio.create_task(send(b"bad!" if n == 0 else b"ok", f"person{n}"))
+                 for n in range(speech.MAX_AT_ONCE)]
+        await asyncio.sleep(0)
+        for person in ("person0", "someone else"):
+            with pytest.raises(speech.TooBusy):
+                await send(b"ok", person)
+        assert len(running) == speech.MAX_AT_ONCE
+
+        finish.set()
+        await asyncio.gather(*first, return_exceptions=True)
+        assert await send(b"ok", "person0") == "words"  # also after a failure
+        assert not speech._speaking
+
+    asyncio.run(scenario())
+
+
+def test_the_page_hears_that_home_assistant_is_busy(client, monkeypatch):
+    monkeypatch.setattr(speech, "_speaking", {OWNER})
+    response = client.post("/api/speech?engine=home_assistant", content=b"hi")
+    assert response.status_code == 429
+    assert "another recording" in response.json()["error"]

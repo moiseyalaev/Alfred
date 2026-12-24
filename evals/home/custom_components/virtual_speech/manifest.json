@@ -1,0 +1,8 @@
+{
+  "domain": "virtual_speech",
+  "name": "Virtual Speech",
+  "codeowners": [],
+  "documentation": "https://example.com",
+  "iot_class": "calculated",
+  "version": "1.0.0"
+}

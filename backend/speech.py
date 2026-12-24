@@ -1,8 +1,10 @@
-"""Speech recognition on this computer, as an optional alternative to the browser's own.
+"""Speech recognition for browsers without their own, and as an alternative to it.
 
-The model lives in speech/ with its own virtual environment. It runs in a separate process
+Home Assistant's speech-to-text needs nothing from us: the bridge passes the audio on.
+
+The local model is optional. It lives in speech/ with its own virtual environment. It runs in a separate process
 that starts on first use and stops after a quiet spell, because it holds about 1.7 GB.
-Audio never leaves this machine.
+With it, audio never leaves this machine.
 """
 from __future__ import annotations
 
@@ -29,10 +31,15 @@ MAX_BYTES = 20 * BYTES_PER_SECOND
 MAX_HINT_CHARS = 450
 TIMEOUT_SECONDS = 60
 IDLE_SECONDS = 600
+MAX_AT_ONCE = 3  # recordings in Home Assistant, whose engine can be a paid service or a small device
 
 
 class SpeechError(Exception):
     """The audio could not be transcribed. The message is fit to show the user."""
+
+
+class TooBusy(SpeechError):
+    """Too many recordings at once."""
 
 
 def _python() -> Path:
@@ -167,6 +174,38 @@ async def transcribe(audio: bytes) -> str:
         raise SpeechError("That recording is too long to transcribe in one piece.")
     audio = audio[: len(audio) // 2 * 2]
     return await _worker.transcribe(audio, await _home_hints() if audio else [])
+
+
+async def home_assistant_available() -> bool:
+    try:
+        return await bridge.has_ha_speech()
+    except Exception as exc:
+        log.warning("speech: could not ask Home Assistant for its speech-to-text: %s", exc)
+        return False
+
+
+_speaking: set[str] = set()  # the people whose recording is in Home Assistant now
+
+
+async def transcribe_with_home_assistant(audio: bytes, user_id: str) -> str:
+    """Like transcribe, with the engine of Home Assistant's voice assistant.
+
+    Takes one recording at a time from each person, as the page sends them.
+    """
+    if len(audio) > MAX_BYTES:
+        raise SpeechError("That recording is too long to transcribe in one piece.")
+    if not (audio := audio[: len(audio) // 2 * 2]):
+        return ""
+    if user_id in _speaking or len(_speaking) >= MAX_AT_ONCE:
+        raise TooBusy("Home Assistant is still working on another recording. Please try again in a moment.")
+    _speaking.add(user_id)
+    try:
+        return await bridge.transcribe(audio)
+    except Exception as exc:
+        log.warning("speech: Home Assistant's speech-to-text failed: %s", exc)
+        raise SpeechError("Home Assistant's speech-to-text did not answer. Please try again.") from exc
+    finally:
+        _speaking.discard(user_id)
 
 
 def stop() -> None:
