@@ -280,6 +280,10 @@ async def run(call: dict) -> str:
     return "" if ok else message
 
 
+# Assist also opens on a locked phone, so anyone could say yes there; see assist.py
+CONFIRM_ON_HOME = "That needs your OK. Open Alfred's home screen and press Confirm within two minutes."
+
+
 def _hold(call: dict, session: dict) -> str:
     """Keep a call until the user's next message, and ask them about it."""
     # One card covers every held call of this turn. The new id retires the older card.
@@ -293,6 +297,9 @@ def _hold(call: dict, session: dict) -> str:
         "id": session["pending_action"]["id"],
         "actions": [c["text"] for c in session["pending_action"]["calls"]],
     }})
+    if session.get("spoken"):
+        return (f"NOT done yet, waiting for the user: {call['text']}. A spoken yes doesn't count here. "
+                f"Tell them: {CONFIRM_ON_HOME}")
     return (f"NOT done yet, waiting for the user: {call['text']}. They see a Confirm button and "
             "can also just say yes. Ask them in one short sentence whether to go ahead.")
 

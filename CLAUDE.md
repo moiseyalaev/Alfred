@@ -89,7 +89,8 @@ FastAPI backend (:8000)          Python, .venv/
   ├── scenes.py                  scene checks, and the warning when one reaches a lock or similar
   ├── devices.py                 control_device: allowed services, confirmation gate, execution
   ├── simple_commands.py         plain commands that Home Assistant's Assist understands, without a model
-  ├── questions.py               what a press on the home screen still needs a yes for
+  ├── questions.py               what a press on the home screen, or a spoken request, still needs a yes for
+  ├── assist.py                  answers what people say through Home Assistant's voice assistant
   ├── home.py                    what the home screen shows: rooms, devices, scenes, recent changes
   ├── activity.py                the logbook for the home screen, read only from where it left off
   ├── workshop.py                the workshop: automations with their last runs and certain problems
@@ -121,6 +122,8 @@ Home Assistant (:8123)
 **Stop:** the browser sends a `request_id` with each chat request, and `POST /api/chat/stop` presses `stopping.Stop` for it. `stream_chat` then cancels the request to Claude or the running tool, answers the calls that didn't run with `NOT_RUN`, and ends with what had already run. A tool that changes the home belongs in `CHANGES_HOME` in `tools.py`: it is finished once begun, never cancelled. The browser keeps reading until the reply ends, because closing the connection could cut a write in half.
 
 **Commands without a model:** `simple_commands.answer` runs before the models. The bridge's `POST /understand` asks Assist what the sentence means, with a command that carries nothing out; never let Assist execute it, because it unlocks doors without asking. What it understood runs through `devices.control` and joins the history as a normal tool call. Return None, so that the chat model answers, whenever it isn't certain which devices are meant. In `evals/`, no device is shared with Assist unless a test does it, or the cases for the model would never reach it.
+
+**Assist (the phone's power button):** Home Assistant's voice assistant asks Alfred through the integration in `custom_components/alfred`, the only code of ours that runs inside Home Assistant. Alfred connects to it, never the other way round: the bridge's `GET /assist/questions` holds a WebSocket with `alfred/listen`, `assist.listen_forever` reads it, and `POST /assist/answers` replies. Home Assistant's `user_id` says who is speaking (`auth.speaking`); no user, no answer. Such a session has `spoken` set: short replies, no `hand_off`, never saved. A spoken yes must never confirm anything, because Assist opens on a locked phone; what is held goes to `questions.py`, and `GET /api/home` shows it as `asking`. The integration is installed apart from the app, so both must keep working with an older copy of the other; raise `version` in its `manifest.json` when it changes. Setup for people is in `docs/assist.md`.
 
 **Model routing:** `claude_client.py::stream_chat` starts every message with the `CHAT` role (cheap). Calling `hand_off` switches the rest of that reply to the `EXPERT` role; the next message starts with `CHAT` again. The split is enforced by tools, not the prompt: `_CHAT_TOOL_NAMES` in `tools.py` lists what the chat model gets, so a new tool is expert-only until it is added there. People who aren't admins get a third list, `_MEMBER_TOOL_NAMES`. The expert (`EXPERT_MODEL`) can call `get_help` to bring in the `HARD` role (`HARD_MODEL`), and so can the user by naming the model (`asks_for_hard_model`); hand-offs in that chat then go to `HARD` for half an hour.
 

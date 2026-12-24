@@ -1,0 +1,10 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Alfred in Assist",
+        "description": "Adds Alfred as a conversation agent that you can pick for a voice assistant. The Alfred app has to be installed and running; it connects by itself."
+      }
+    }
+  }
+}

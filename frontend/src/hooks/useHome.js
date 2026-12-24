@@ -61,6 +61,10 @@ export default function useHome({ isShown, withActivity }) {
   }, [states, withActivity, isShown])
 
   const { asking, answer, send, error: pressError } = useAsking(refresh)
+  // Something they asked for aloud, through Home Assistant's voice assistant
+  const askedAloud = asking ? null : home?.asking
+  const answerAloud = useCallback(
+    approve => send('api/confirm', { id: askedAloud.id, approve }), [askedAloud, send])
   const press = useCallback(async (ids, service, data = {}) => {
     const guess = expectedState(service, data)
     const isStateful = !ids[0].startsWith('scene.')
@@ -75,6 +79,7 @@ export default function useHome({ isShown, withActivity }) {
 
   return {
     rooms, scenes: home?.scenes ?? [], isNight: home?.is_night ?? true, weather: home?.weather ?? null,
-    readError, pressError, changes, asking, answer, press, refresh,
+    readError, pressError, changes, press, refresh,
+    asking: asking ?? askedAloud, answer: askedAloud ? answerAloud : answer,
   }
 }

@@ -300,6 +300,10 @@ The app's microphone button does not work at `http://<address>:8000`. Browsers a
 
 Spoken replies don't use the microphone and are not affected by this limit.
 
+### On the power button
+
+Hold the phone's power button and talk to Alfred, through Home Assistant's own voice assistant. See [docs/assist.md](docs/assist.md) for the setup.
+
 ### Local speech recognition
 
 The browser's speech recognition doesn't know your device names, and Chrome sends the audio to Google. You can install a model that runs on the computer hosting the app instead, which is given your room and device names. It is a download of about 1 GB, and uses about 1.7 GB of memory while in use:
@@ -381,6 +385,7 @@ backend/      FastAPI app: chat endpoint, agent loop, tools, validation, session
 ha-bridge/    Go service: Home Assistant REST and WebSocket clients, caches, HTTP API
 frontend/     React app: chat, split-pane YAML editor, voice, status and deploy banners
 speech/       optional local speech recognition, with its own Python environment
+custom_components/  small integration for Home Assistant, which lets its voice assistant ask Alfred
 homeassistant-app/  what only Home Assistant OS needs: its settings, docs and start script
 launch.py     starts the bridge and the backend, however the app is run
 extras.py     installs the simulator and local speech, wherever the app runs

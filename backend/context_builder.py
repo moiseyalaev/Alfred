@@ -103,13 +103,21 @@ Write that sentence in the `reply` of `control_device` instead of as text: it sa
 
 
 def build_turn_context(
-    entities: list[dict], pending_automation: Optional[dict] = None, user: Optional[dict] = None
+    entities: list[dict], pending_automation: Optional[dict] = None, user: Optional[dict] = None, spoken: bool = False
 ) -> str:
     """The part of the context that changes between messages."""
     return (
         "<current_state>\n== Live States ==\n"
-        f"{_render_states(entities)}\n{_user_section(user)}{_pending_section(pending_automation)}</current_state>"
+        f"{_render_states(entities)}\n{_user_section(user)}{_SPOKEN if spoken else ''}{_pending_section(pending_automation)}</current_state>"
     )
+
+
+_SPOKEN = """
+== Spoken Conversation ==
+The user is talking to a voice assistant, and your whole reply is read aloud. Answer in one or two short \
+plain sentences, without markdown, lists, entity ids or links. There is no hand-off here: for building, \
+changing or debugging anything, and for reading logs, tell them to ask in the Alfred app.
+"""
 
 
 def _user_section(user: Optional[dict]) -> str:

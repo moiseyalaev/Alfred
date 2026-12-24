@@ -17,7 +17,7 @@ from .access import AccessMiddleware
 from .auth import AuthMiddleware, Refused, current_user, invalid_response, refused_response
 from .auth import router as auth_router
 from . import (
-    activity, admin_only, connections, home, logs, page, questions, repairs, scenes, setup_forms, simple_commands,
+    activity, admin_only, assist, connections, home, logs, page, questions, repairs, scenes, setup_forms, simple_commands,
     speech, stopping, tools, usage, users, versions, workshop,
 )
 from .bridge_client import (
@@ -88,7 +88,9 @@ async def lifespan(app: FastAPI):
     sync_task = None
     if settings.version_sync_seconds > 0:
         sync_task = asyncio.create_task(versions.sync_forever(settings.version_sync_seconds))
+    assist_task = asyncio.create_task(assist.listen_forever(_reply_aloud))
     yield
+    assist_task.cancel()
     if sync_task:
         sync_task.cancel()
     speech.stop()
@@ -197,11 +199,23 @@ async def _stream_model(
     prompts = {
         "chat": build_chat_prompt(entities, registry_available), "expert": expert, "hard": expert,
     } if is_admin else {"member": build_member_prompt(entities, registry_available)}
-    turn_context = build_turn_context(entities, session.get("pending_automation"), await _describe(user))
+    turn_context = build_turn_context(entities, session.get("pending_automation"), await _describe(user),
+                                      spoken=session.get("spoken", False))
     return _explain_key_problems(stream_chat(
         session, prompts, turn_context, confirmed=confirmed, save=lambda: save_session(session_id),
         role=CHAT if is_admin else MEMBER, stop=stop,
     ))
+
+
+async def _reply_aloud(session: dict, message: str, user: dict, stop: stopping.Stop) -> str:
+    """The whole reply to something said through Assist; see assist.py. The chat is not saved."""
+    done = await simple_commands.answer(session, message, is_admin=user["role"] == users.ADMIN, stop=stop)
+    devices.drain_events(session)  # there is no page to show them
+    if done is not None:
+        return done
+    session["history"].append({"role": "user", "content": message})
+    stream = await _stream_model("", session, user, stop)
+    return "".join([json.loads(event.removeprefix("data: ")).get("text", "") async for event in stream])
 
 
 @app.post("/api/chat")
@@ -510,7 +524,8 @@ async def home_now(user: dict = Depends(current_user)):
     except Exception as exc:
         log.warning("home: could not read the devices: %s", exc)
         return JSONResponse({"error": _CANT_READ_HOME}, status_code=502)
-    return home.describe(entities, registry_available, is_admin=user["role"] == users.ADMIN)
+    described = home.describe(entities, registry_available, is_admin=user["role"] == users.ADMIN)
+    return {**described, "asking": questions.for_home(user["id"])}
 
 
 @app.post("/api/devices")
@@ -528,11 +543,14 @@ async def press_device(req: DeviceRequest, user: dict = Depends(current_user)):
 
 @app.post("/api/confirm")
 async def confirm(req: ConfirmRequest, user: dict = Depends(current_user)):
-    """The person said yes to what a control asked."""
-    call = questions.confirmed(user["id"], req.id)
-    if call is None:
+    """The person said yes or no to what a control, or Assist, asked."""
+    calls = questions.settled(user["id"], req.id)
+    if not req.approve:
+        return {"problem": None}
+    if calls is None:
         return JSONResponse({"error": "That took too long, so nothing was changed. Try again."}, status_code=409)
-    return {"problem": await devices.run(call) or None}
+    problems = [await devices.run(call) for call in calls]
+    return {"problem": " ".join(filter(None, problems)) or None}
 
 
 @app.get("/api/activity")

@@ -24,6 +24,10 @@ For an icon of its own on an Android phone, open the Home Assistant app and go t
 
 The microphone button uses the browser's own speech recognition, or the local one if you turn it on below. It needs HTTPS, which Home Assistant Cloud gives you, and a browser that has it, such as Chrome. It may not work inside the Home Assistant phone app. There, use the microphone key on the phone's keyboard.
 
+### On the power button
+
+Hold the phone's power button and talk to Alfred, through Home Assistant's own voice assistant. This needs a small integration; see [the instructions](https://github.com/moiseyalaev/Alfred/blob/main/docs/assist.md).
+
 ## Move from another computer
 
 This brings over version history and spending. Accounts, profiles and chats stay behind: here, Home Assistant decides who gets in, and everyone starts with a new profile.
@@ -51,6 +55,7 @@ Plain commands such as "turn off the desk lamp" are free and instant, because Ho
 | Way in | Who can use it | What stops everyone else |
 |---|---|---|
 | Sidebar | Home Assistant administrators | Home Assistant's login. The app gets the request only from the Supervisor's own address and refuses every other one, whatever its headers say. |
+| Home Assistant's voice assistant, if you add the Alfred integration | Home Assistant administrators | The app connects out to Home Assistant, which says who is speaking. A spoken yes confirms nothing: locks and the like wait for Confirm in the sidebar. A locked phone can still switch ordinary devices. |
 | The app's own accounts | Nobody | Passwords are off here. The app takes your identity from the Supervisor and asks Home Assistant whether you are an administrator. |
 | Home network, internet | Nobody | The app opens no port. |
 | Other apps on the device | Nobody | They share an internal network with this app, but have a different address, so they are refused. |

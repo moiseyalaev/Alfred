@@ -103,6 +103,7 @@ class DeviceRequest(BaseModel):
 
 class ConfirmRequest(BaseModel):
     id: str = Field(max_length=100)
+    approve: bool = True
 
 
 class RepairRequest(BaseModel):

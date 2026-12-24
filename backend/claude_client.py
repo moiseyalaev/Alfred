@@ -203,7 +203,8 @@ async def stream_chat(
     stop = stop or Stop()
     messages = _build_messages(session["history"], turn_context)
     is_admin = role is not MEMBER
-    if is_admin and asks_for_hard_model(_newest_words(session["history"])):
+    spoken = session.get("spoken", False)  # through Assist, which can't wait for the slower models
+    if is_admin and not spoken and asks_for_hard_model(_newest_words(session["history"])):
         session["hard_until"] = time.time() + HARD_FOR_SECONDS
         role = HARD
     said_something = False
@@ -270,6 +271,8 @@ async def stream_chat(
             elif block.name not in role.tool_names:
                 # It can see the other model's calls in the history and try the same
                 result_str = f"You don't have {block.name}." + (" Call hand_off if it is needed." if is_admin else "")
+            elif block.name == "hand_off" and spoken:
+                result_str = "Not possible here. Tell the user in one sentence to ask this in the Alfred app."
             elif block.name == "hand_off":
                 next_role = HARD if session.get("hard_until", 0) > time.time() else EXPERT
                 result_str = "Handed off to the specialist, who continues from here."

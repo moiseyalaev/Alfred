@@ -108,22 +108,45 @@ _ha_users: tuple[float, dict[str, dict]] = (0, {})
 
 
 async def _sidebar_user(headers: Headers) -> dict:
-    global _ha_users
     ids = headers.getlist("x-remote-user-id")
     if len(ids) != 1 or not ids[0]:
         raise Refused(403, "Home Assistant didn't say who you are. Update Home Assistant, then open the app again.")
+    return await _ha_admin(ids[0])
+
+
+async def _ha_admin(ha_user_id: str) -> dict:
+    """The profile of a Home Assistant administrator. Raises Refused for everyone else."""
+    global _ha_users
     read_at, known = _ha_users
-    if ids[0] not in known or time.monotonic() - read_at > _HA_USERS_SECONDS:
+    if ha_user_id not in known or time.monotonic() - read_at > _HA_USERS_SECONDS:
         try:
             known = {u["id"]: u for u in await bridge.get_ha_users()}
         except Exception as exc:
             log.warning("auth: could not read Home Assistant's users: %s", exc)
             raise Refused(503, "Can't check who you are, because Home Assistant isn't answering. Try again soon.") from exc
         _ha_users = (time.monotonic(), known)
-    person = known.get(ids[0])
+    person = known.get(ha_user_id)
     if not person or not person["is_active"] or not person["is_admin"]:
         raise Refused(403, "Only Home Assistant administrators can use this app.")
     return {**users.for_home_assistant(person["id"], person["name"]), "role": users.ADMIN}
+
+
+# In Home Assistant's voice assistant
+
+
+async def speaking(ha_user_id: Optional[str]) -> dict:
+    """Who a question from Assist comes from. Home Assistant says so, on every way to run the app.
+
+    Raises Refused, with a message to be read aloud.
+    """
+    if not ha_user_id:
+        raise Refused(403, "I can't tell who is speaking here. Ask me from a phone or browser that is signed in to Home Assistant.")
+    if settings.trusted_peer:
+        return await _ha_admin(ha_user_id)
+    user = users.by_ha_user(ha_user_id)
+    if user is None:
+        raise Refused(403, "I don't know you yet. An admin can link your account to your Home Assistant user, under People in the Alfred app.")
+    return user
 
 
 def _passwords_only() -> None:
