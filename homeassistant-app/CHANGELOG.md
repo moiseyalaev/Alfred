@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.9.0
+
+- Home has a new list, "For now", in place of the lamp scenes. It shows at most three things with one button each: first what looks off, such as a light left on much longer than usual or a door still open at night, then what you usually do around this time. It never offers to open or unlock a door. It costs nothing, only administrators see it, and your usual actions need Ideas to be on. Scenes made in Home Assistant or with Alfred stay on Home; the Hue app's still work from the chat.
+- Ideas has a second list, "Improve existing": automations whose changes keep being undone or finished by hand, that turn lights off too soon, that rely on sensors that miss people or only on phones, or that haven't run for a month. "Suggest a change" asks Claude for a fix, which costs as much as asking in the chat.
+- "More ideas" opens and closes and has pages. Ideas that Alfred is less certain about come last.
+- Blinds that already follow a sunrise, sunset or clock schedule are no longer suggested, and blinds that report opening and closing at once are read correctly. Ideas you haven't judged yet are found again right after the update.
+
 ## 1.8.2
 
 - Ideas shows a much shorter list, with the best five first. What something else probably does already, such as the Hue app, is set aside, and blinds that move together count as one press. Ideas you haven't judged yet are found again.
