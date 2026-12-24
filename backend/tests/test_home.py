@@ -79,14 +79,14 @@ def test_a_printers_heat_is_not_the_rooms():
 
 
 @pytest.mark.parametrize("printer", [
-    [{"device_name": "P2S", "manufacturer": "Bambu Lab"}],
+    [{"device_name": "Filament box", "manufacturer": "Bambu Lab"}],  # a device of its own, next to the printer
     [{"device_name": "3D Printer"}],
-    [{"device_name": "P2S"}, {"device_name": "P2S", "friendly_name": "P2S Nozzle"}],  # known only by another reading of it
+    [{"device_name": "Maker"}, {"device_name": "Maker", "friendly_name": "Maker Nozzle"}],  # known only by another reading of it
 ])
 def test_no_reading_of_a_printer_is_the_rooms(printer):
     seen = home.describe([
         entity("sensor.guest", "67", "Guest", device_class="temperature", device_name="Room sensor"),
-        *(entity(f"sensor.p2s_{i}", "32", "Guest", device_class="temperature", **about) for i, about in enumerate(printer)),
+        *(entity(f"sensor.maker_{i}", "32", "Guest", device_class="temperature", **about) for i, about in enumerate(printer)),
     ], True, is_admin=True)
     assert rooms(seen)["Guest"]["temperature"] == 67
 
