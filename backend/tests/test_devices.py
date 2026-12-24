@@ -211,7 +211,9 @@ async def test_expired_action_does_not_run(bridge):
 async def test_code_is_never_shown(bridge):
     session = {}
     result = await control(session, "lock.front", "unlock", {"code": "4321"})
-    assert "4321" not in result + json.dumps(devices.drain_events(session))
+    [event] = devices.drain_events(session)
+    del event["pending_action"]["id"]  # random, so it can have the same digits
+    assert "4321" not in result + json.dumps(event)
 
 
 def test_confirm_button_runs_action_without_the_model(client, bridge):

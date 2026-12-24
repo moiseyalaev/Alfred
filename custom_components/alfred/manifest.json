@@ -1,0 +1,13 @@
+{
+  "domain": "alfred",
+  "name": "Alfred",
+  "codeowners": ["@moiseyalaev"],
+  "config_flow": true,
+  "dependencies": ["conversation", "websocket_api"],
+  "documentation": "https://github.com/moiseyalaev/Alfred/blob/main/docs/assist.md",
+  "integration_type": "service",
+  "iot_class": "local_push",
+  "issue_tracker": "https://github.com/moiseyalaev/Alfred/issues",
+  "single_config_entry": true,
+  "version": "1.0.0"
+}
