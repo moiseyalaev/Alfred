@@ -247,6 +247,14 @@ async def _check_member(domain: str, ids: list[str], data: dict) -> None:
         raise _admins_only()
 
 
+async def _is_refused_to_members(call: dict) -> bool:
+    try:
+        await _check(call["entity_ids"], call["service"], call["data"], is_admin=False)
+    except NotAllowed:
+        return True
+    return False
+
+
 async def control(inp: dict, session: dict, *, is_admin: bool, always_confirm: bool = False) -> str:
     """Handle a control_device tool call: run it, or hold it for the user's confirmation."""
     try:
@@ -254,6 +262,8 @@ async def control(inp: dict, session: dict, *, is_admin: bool, always_confirm: b
             inp.get("entity_ids"), inp.get("service"), inp.get("data") or {}, is_admin=is_admin)
         if always_confirm and not is_admin:
             raise _admins_only()
+        # Whoever holds the locked phone may be anyone, so they get what a member may do
+        needs_yes = needs_yes or session.get("spoken", False) and await _is_refused_to_members(call)
     except NotAllowed as e:
         return e.for_model
     if always_confirm or needs_yes:
@@ -280,6 +290,10 @@ async def run(call: dict) -> str:
     return "" if ok else message
 
 
+# Assist also opens on a locked phone, so anyone could say yes there; see assist.py
+CONFIRM_ON_HOME = "That needs your OK. Open Alfred's home screen and press Confirm within two minutes."
+
+
 def _hold(call: dict, session: dict) -> str:
     """Keep a call until the user's next message, and ask them about it."""
     # One card covers every held call of this turn. The new id retires the older card.
@@ -293,6 +307,9 @@ def _hold(call: dict, session: dict) -> str:
         "id": session["pending_action"]["id"],
         "actions": [c["text"] for c in session["pending_action"]["calls"]],
     }})
+    if session.get("spoken"):
+        return (f"NOT done yet, waiting for the user: {call['text']}. A spoken yes doesn't count here. "
+                f"Tell them: {CONFIRM_ON_HOME}")
     return (f"NOT done yet, waiting for the user: {call['text']}. They see a Confirm button and "
             "can also just say yes. Ask them in one short sentence whether to go ahead.")
 

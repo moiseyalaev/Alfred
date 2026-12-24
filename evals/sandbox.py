@@ -141,6 +141,7 @@ class Sandbox:
     def _start(self) -> None:
         config = self.dir / "ha"
         shutil.copytree(HOME, config)
+        shutil.copytree(ROOT / "custom_components/alfred", config / "custom_components/alfred")
         self._spawn(
             "home-assistant",
             ["uvx", "--python", "3.14", "--from", f"homeassistant=={HA_VERSION}", "hass", "-c", str(config)],
@@ -267,6 +268,12 @@ class Sandbox:
         self._websocket(self._token, [{
             "type": "homeassistant/expose_entity", "assistants": ["conversation"],
             "entity_ids": entity_ids, "should_expose": share}])
+
+    def add_alfred_to_assist(self) -> None:
+        """What Settings > Devices & services > Add integration > Alfred does."""
+        flow = self.ha.post("/api/config/config_entries/flow", json={"handler": "alfred"}).json()
+        if flow["type"] == "form":  # else it is there already
+            self.ha.post(f"/api/config/config_entries/flow/{flow['flow_id']}", json={}).raise_for_status()
 
     def automations(self) -> dict[str, dict]:
         """Every automation's full config, by id."""

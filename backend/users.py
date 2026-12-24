@@ -147,6 +147,11 @@ def by_username(username: str) -> Optional[dict]:
         return _find(conn, "username", clean_username(username))
 
 
+def by_ha_user(ha_user_id: str) -> Optional[dict]:
+    with _open_db() as conn:
+        return _find(conn, "ha_user_id", ha_user_id)
+
+
 def list_all() -> list[dict]:
     with _open_db() as conn:
         rows = conn.execute(f"SELECT {', '.join(_COLUMNS)} FROM users ORDER BY created_at").fetchall()

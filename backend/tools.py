@@ -599,7 +599,10 @@ async def dispatch(block, session: dict, confirmed: bool, *, is_admin: bool, rea
     name = block.name
     inp = block.input
 
-    if not is_admin and name in ("get_entity_details", "get_history", "get_activity"):
+    # Assist opens on a locked phone, so it tells an admin no more than it would tell a member
+    sees_all = is_admin and not session.get("spoken")
+
+    if not sees_all and name in ("get_entity_details", "get_history", "get_activity"):
         try:
             known = {e["entity_id"] for e in admin_only.visible(*await bridge.get_entities())}
         except Exception as e:
@@ -616,7 +619,7 @@ async def dispatch(block, session: dict, confirmed: bool, *, is_admin: bool, rea
 
     if name == "find_entities":
         try:
-            if is_admin:
+            if sees_all:
                 entities, _ = await bridge.get_entities(domains=inp.get("domain"))
             else:
                 entities = [e for e in admin_only.visible(*await bridge.get_entities())
@@ -697,7 +700,7 @@ async def dispatch(block, session: dict, confirmed: bool, *, is_admin: bool, rea
             entries = await bridge.get_logbook(inp["entity_ids"][:4], hours)
         except Exception as e:
             return f"Error fetching activity: {e}"
-        if not is_admin:  # what set it off could be someone coming home, or a camera
+        if not sees_all:  # what set it off could be someone coming home, or a camera
             entries = [{k: v for k, v in e.items() if not k.startswith("context_")} for e in entries]
         return json.dumps({"window_hours": hours, **summarize_activity(entries)})
 
