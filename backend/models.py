@@ -127,3 +127,11 @@ class StartSetupRequest(BaseModel):
 class SetupStepRequest(BaseModel):
     integration: str = Field(pattern=r"^[a-z0-9_]+$", max_length=100)
     values: dict = {}  # can hold a password, so it is never logged or saved
+
+
+class WatchingRequest(BaseModel):
+    on: bool
+
+
+class VerdictRequest(BaseModel):
+    verdict: Optional[Literal["good", "bad"]] = None

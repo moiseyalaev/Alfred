@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.8.0
+
+- The Workshop has a new tab, Ideas. Once a day, Alfred looks for what you keep doing by hand and notes which automations could do it, then counts how often each idea would have been right. It is an experiment: he doesn't build or change anything, and it costs nothing.
+- He also notes automations that people keep undoing, motion sensors that miss people, and times when every phone was away but someone was still home.
+- For this, Alfred keeps 90 days of what was switched, doors, motion, and when each person was home or away. Only administrators can see it, and it isn't sent anywhere. Under Ideas you can stop it and delete what was kept. See "Security" in the documentation.
+
 ## 1.7.0
 
 - Plain commands such as "turn off the desk lamp" no longer cost anything. Home Assistant understands them by itself, for devices shared with Assist. Locks and garage doors still ask you to confirm.

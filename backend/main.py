@@ -17,7 +17,7 @@ from .access import AccessMiddleware
 from .auth import AuthMiddleware, Refused, current_user, invalid_response, refused_response
 from .auth import router as auth_router
 from . import (
-    activity, admin_only, connections, home, logs, page, questions, repairs, scenes, setup_forms, simple_commands,
+    activity, admin_only, connections, home, ideas, logs, page, questions, repairs, scenes, setup_forms, simple_commands,
     speech, stopping, tools, usage, users, versions, workshop,
 )
 from .bridge_client import (
@@ -51,6 +51,8 @@ from .models import (
     StartSetupRequest,
     StopRequest,
     ValidateRequest,
+    VerdictRequest,
+    WatchingRequest,
 )
 from .session import clear as clear_session
 from .session import get as get_session
@@ -85,12 +87,13 @@ async def lifespan(app: FastAPI):
     version = await get_ha_version()
     app.state.ha_version = version
     log.info("Home Assistant version detected: %s", version)
-    sync_task = None
+    tasks = []
     if settings.version_sync_seconds > 0:
-        sync_task = asyncio.create_task(versions.sync_forever(settings.version_sync_seconds))
+        tasks = [asyncio.create_task(versions.sync_forever(settings.version_sync_seconds)),
+                 asyncio.create_task(ideas.look_forever())]
     yield
-    if sync_task:
-        sync_task.cancel()
+    for task in tasks:
+        task.cancel()
     speech.stop()
     await close_client()
 
@@ -571,6 +574,49 @@ async def workshop_connections():
         log.warning("connections: could not read them: %s", exc)
         return JSONResponse({"error": "Can't read the connections from Home Assistant right now."}, status_code=502)
     return {"connections": connections.overview(raw, entities)}
+
+
+@app.get("/api/ideas")
+async def workshop_ideas():
+    """Automations that the home's own history suggests. They are only noted, never built from here."""
+    try:
+        return await ideas.overview()
+    except Exception as exc:
+        log.warning("ideas: could not list them: %s", exc)
+        return JSONResponse({"error": _CANT_READ_HOME}, status_code=502)
+
+
+@app.post("/api/ideas/look")
+async def look_for_ideas():
+    """Look now instead of tonight."""
+    if not ideas.is_watching():
+        return JSONResponse({"error": "Looking for ideas is turned off."}, status_code=409)
+    try:
+        await ideas.look()
+    except Exception as exc:
+        log.warning("ideas: could not look: %s", exc)
+        return JSONResponse({"error": "Can't read the history from Home Assistant right now."}, status_code=502)
+    return {"ok": True}
+
+
+@app.put("/api/ideas/watching")
+async def turn_ideas(req: WatchingRequest):
+    ideas.set_watching(req.on)
+    return {"ok": True}
+
+
+@app.delete("/api/ideas")
+async def forget_ideas():
+    """Delete the ideas and everything that was kept to find them, and stop looking."""
+    await ideas.forget()
+    return {"ok": True}
+
+
+@app.put("/api/ideas/{idea_id}")
+async def judge_idea(idea_id: str, req: VerdictRequest):
+    if not ideas.judge(idea_id, req.verdict):
+        return JSONResponse({"error": "That idea is gone."}, status_code=404)
+    return {"ok": True}
 
 
 @app.post("/api/repairs")

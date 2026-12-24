@@ -95,6 +95,9 @@ FastAPI backend (:8000)          Python, .venv/
   ├── workshop.py                the workshop: automations with their last runs and certain problems
   ├── plain_words.py             an automation as When / Only if / Then, without Claude
   ├── checks.py                  what would stop an automation from working, asked of Home Assistant
+  ├── changes.py                 what changed at home and who did it, kept for 90 days; the only store of it
+  ├── habits.py                  finds habits in those changes by counting, without a model
+  ├── ideas.py                   shadow mode: notes habits as ideas, and judges them on later days
   ├── connections.py             which integrations and devices aren't connected, for check_connections
   ├── repairs.py                 restarts of integrations, apps and Home Assistant, after a yes
   ├── setup_forms.py             Home Assistant's forms for connecting things, in terms the card can show
@@ -210,6 +213,14 @@ Risky `control_device` calls (locks, alarms, garage doors, valves, sirens, and s
 - `connections.overview` says what helps: one of Home Assistant's forms (`SetupCard.jsx`, the same as in the chat) or a repair. `POST /api/repairs` always goes through `repairs.prepare` and `questions.ask`.
 - A message to the chat names an automation or connection only by its id (`idForChat.js`). A device or a shared automation can have a name that reads like an order, and Claude would take it for the person's own words.
 
+### Ideas
+
+The Ideas tab of the workshop is in shadow mode: `ideas.look` notes what an automation could do and changes nothing. It runs once a day from the lifespan handler, or with "Look now", and never calls Claude. Keep both true until Moisey ends the shadow mode.
+
+- `changes.py` is the only place that stores history of the home. It says when people are home and awake, so keep it small: who is home or away but never where, not who switched something, no device trackers, `KEEP_DAYS`, a file only the app can read, and admin-only routes. Anything new in it needs a reason, and "Forget everything" must delete it.
+- An idea is judged only on changes after it was noted (`habits.check`). Never judge it on the days it was found in.
+- `habits.find` compares with the same time on other days. After changing it, try homes without habits as well as homes with them.
+
 ### Frontend split-pane design
 
 When `pendingAutomation` state is non-null, `App.jsx` renders a draggable split pane (left/right or top/bottom). The automation YAML panel stays open during further chat — Claude always receives the current edited YAML via `edited_yaml` in every request body, which the backend syncs into `session["pending_automation"]` before building the live context.
@@ -244,7 +255,7 @@ Sessions are dicts in `backend/session.py`, cached in memory and written through
 | `SIMULATOR_PYTHON` | backend | Python of the simulator venv, default `.venv-sim/bin/python` |
 | `HELPER_UID` | backend | User id to run the simulator and speech as, so that they can't read the backend's secrets; needs root, set by the `Dockerfile` and `homeassistant-app/start.py` |
 | `SPEECH_PYTHON` / `SPEECH_MODEL` | backend | Local speech environment and model, default `.venv-speech/bin/python` and `speech/model` |
-| `VERSION_SYNC_SECONDS` | backend | Seconds between checks for outside edits, default `300`, `0` = off |
+| `VERSION_SYNC_SECONDS` | backend | Seconds between checks for outside edits, default `300`, `0` = off, and the daily look for ideas too |
 
 ### Models
 
