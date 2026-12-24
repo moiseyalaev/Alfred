@@ -4,6 +4,7 @@ import useVoice from './hooks/useVoice'
 import useMediaQuery, { PHONE_QUERY } from './hooks/useMediaQuery'
 import useStatus from './hooks/useStatus'
 import idForChat from './hooks/idForChat'
+import useFollowEnd from './hooks/useFollowEnd'
 import useHome from './hooks/useHome'
 import useWorkshop from './hooks/useWorkshop'
 import { summarize } from './hooks/deviceControls'
@@ -38,8 +39,7 @@ const WAITING_REPLY = { role: 'assistant', content: '', isStreaming: true }
 export default function App({ user, onUserChange, onSignOut }) {
   const isAdmin = user.role === 'admin'
   const chat = useChat(user.id)
-  const scrollRef = useRef(null)
-  const prevMessageCount = useRef(0)
+  const [scrollRef, jumpToEnd] = useFollowEnd(chat)
 
   const { version, registryAvailable, isOutdated } = useStatus()
 
@@ -91,29 +91,10 @@ export default function App({ user, onUserChange, onSignOut }) {
     setIsTalking(false)
   }, [])
 
-  // Scroll to bottom when a new message is added (non-streaming) or continuously
-  // during streaming via the interval. A single effect avoids redundant scrollTo
-  // calls that occurred when both fired simultaneously during streaming.
-  useEffect(() => {
-    if (chat.isStreaming) {
-      const id = setInterval(() => {
-        scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' })
-      }, 80)
-      return () => clearInterval(id)
-    }
-    // Not streaming — scroll once when message count grows (e.g. user message added)
-    if (chat.messages.length > prevMessageCount.current) {
-      scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' })
-    }
-    prevMessageCount.current = chat.messages.length
-  }, [chat.isStreaming, chat.messages])
-
   // A hidden pane can't scroll, so catch up when the chat tab is shown again
   useEffect(() => {
-    if (isPhone && phoneTab === 'chat') {
-      scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight })
-    }
-  }, [isPhone, phoneTab, view])
+    if (isPhone && phoneTab === 'chat') jumpToEnd()
+  }, [isPhone, phoneTab, view, jumpToEnd])
 
   // Speak the last assistant message once streaming completes
   useEffect(() => {
