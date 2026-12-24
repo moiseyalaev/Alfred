@@ -427,21 +427,6 @@ def check(habit: dict, rows: list[dict], home: Home, since: float) -> tuple[int,
     return len(days), len(right.intersection(days))
 
 
-def undone(rows, home, within=300, min_days=4, min_share=0.25):
-    """Automations that people keep undoing: they switched something, and someone switched it back soon after."""
-    log, out = Log(rows, home), []
-    for i, line in log.timeline.items():
-        runs, back = 0, set()
-        for (t, _, by), after in zip(line, line[1:] + [None]):
-            if by == "automation":
-                runs += 1
-                if after and after[2] not in NOT_BY_HAND and after[0] - t <= within:
-                    back.add(log.day(t))
-        if len(back) >= min_days and len(back) >= min_share * runs:
-            out.append({"id": i, "runs": runs, "undone": len(back)})
-    return out
-
-
 def blind_sensors(rows, home, rooms, around=120, min_presses=8, min_share=0.2):
     """Presence and motion sensors that saw nobody while someone pressed a switch in the same room.
 

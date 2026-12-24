@@ -1,19 +1,23 @@
 import { useState } from 'react'
-import { ChevronLeft, CircleCheck, CirclePlus, CirclePower, Lightbulb, TriangleAlert } from 'lucide-react'
+import { ChevronLeft, CircleCheck, CirclePlus, CirclePower, Lightbulb, Sparkles, TriangleAlert } from 'lucide-react'
 import ActionConfirm from './ActionConfirm'
 import AutomationDetail from './AutomationDetail'
 import ConnectionDetail from './ConnectionDetail'
+import ImprovementDetail from './ImprovementDetail'
 import IdeaDetail, { IdeaSettings } from './IdeaDetail'
 import PagedList from './PagedList'
 import when from '../hooks/when'
 import styles from './WorkshopView.module.css'
 
 const TABS = [['automations', 'Automations'], ['connections', 'Connections'], ['ideas', 'Ideas']]
+// Both are found in the same look, so they share a tab
+const IDEA_LISTS = [['ideas', 'New automations'], ['improvements', 'Improve existing']]
 const ICONS = {
   problem: <TriangleAlert size={18} className={styles.problem} aria-label="Problem" />,
   new: <CirclePlus size={18} className={styles.new} aria-label="New" />,
   ok: <CircleCheck size={18} className={styles.ok} aria-label="Works" />,
   idea: <Lightbulb size={18} className={styles.new} aria-label="Idea" />,
+  better: <Sparkles size={18} className={styles.new} aria-label="Improvement" />,
   off: <CirclePower size={18} className={styles.off} aria-label="Turned off" />,
 }
 
@@ -25,10 +29,13 @@ function rowOf({ id, name, problem, is_on: isOn, last_ran: lastRan, runs }) {
 }
 
 // Closed ones are for who wants to see everything
-const SECTIONS = [
-  ['best', 'Best ideas'], ['noticed', 'Also noticed'],
-  ['more', 'More ideas', true], ['automated', 'Probably automated already', true], ['judged', 'Judged by you', true],
-]
+const SECTIONS = {
+  ideas: [
+    ['best', 'Best ideas'], ['noticed', 'Also noticed'],
+    ['more', 'More ideas', true], ['automated', 'Probably automated already', true], ['judged', 'Judged by you', true],
+  ],
+  improvements: [['best', 'Best improvements'], ['more', 'More improvements', true], ['judged', 'Judged by you', true]],
+}
 
 function ideaRow({ id, name, verdict, since, is_unsure: isUnsure }) {
   if (verdict) return { id, name, level: verdict === 'good' ? 'ok' : 'off', status: verdict === 'good' ? 'Good idea' : 'Not useful' }
@@ -36,13 +43,16 @@ function ideaRow({ id, name, verdict, since, is_unsure: isUnsure }) {
   return { id, name, level: 'idea', status: isUnsure ? `Less certain. ${right}` : right }
 }
 
+const improvementRow = ({ id, name, why, verdict }) => (
+  { id, name, level: verdict ? 'off' : 'better', status: verdict ? 'Not useful' : why })
+
 /** Automations, connections and ideas: what each one does, whether it works, and the way to a fix. */
 export default function WorkshopView({ workshop, isPhone, tab, onTab, picked, onPick, onAsk, onEdit, input }) {
   const [onlyNeedy, setOnlyNeedy] = useState(false)
   const [shown, setShown] = useState({})
-  const isIdeas = tab === 'ideas'
+  const isIdeas = tab in SECTIONS  // either of the two lists
   const { list: items, error: listError } = workshop[tab]
-  const rows = items?.map({ automations: rowOf, connections: i => i, ideas: ideaRow }[tab]) ?? []
+  const rows = items?.map({ automations: rowOf, connections: i => i, ideas: ideaRow, improvements: improvementRow }[tab]) ?? []
   const needy = rows.filter(r => r.level === 'problem' || r.level === 'new')
   const item = items?.find(i => i.id === picked) ?? (isPhone ? null : items?.[0])
 
@@ -63,9 +73,16 @@ export default function WorkshopView({ workshop, isPhone, tab, onTab, picked, on
     <div className={styles.list}>
       <div className={styles.tabs}>
         {TABS.map(([id, label]) => (
-          <button key={id} type="button" aria-pressed={tab === id} className={styles.tab} onClick={() => onTab(id)}>{label}</button>
+          <button key={id} type="button" aria-pressed={tab === id || (id === 'ideas' && isIdeas)} className={styles.tab} onClick={() => onTab(id)}>{label}</button>
         ))}
       </div>
+      {isIdeas && (
+        <div className={styles.ideaLists}>
+          {IDEA_LISTS.map(([id, label]) => (
+            <button key={id} type="button" aria-pressed={tab === id} className={styles.tab} onClick={() => onTab(id)}>{label}</button>
+          ))}
+        </div>
+      )}
       {rows.length > 0 && !isIdeas && (
         <div className={styles.summary}>
           <span>{needy.length === 0 ? 'Nothing needs a look' : `${needy.length} ${needy.length === 1 ? 'needs' : 'need'} a look`}</span>
@@ -78,11 +95,11 @@ export default function WorkshopView({ workshop, isPhone, tab, onTab, picked, on
       )}
       {!items && <p className={styles.note}>{listError ?? 'Reading them from Home Assistant…'}</p>}
       {items?.length === 0 && (
-        <p className={styles.note}>There are none yet.{tab === 'automations' && ' Describe one to Alfred and he builds it.'}</p>
+        <p className={styles.note}>{tab === 'improvements' ? 'Alfred has nothing to improve right now.' : 'There are none yet.'}{tab === 'automations' && ' Describe one to Alfred and he builds it.'}</p>
       )}
       {!isIdeas && listOf(onlyNeedy ? needy : rows)}
-      {isIdeas && SECTIONS.map(([id, title, isClosed]) => {
-        const inside = items?.filter(i => i.section === id).map(ideaRow) ?? []
+      {isIdeas && SECTIONS[tab].map(([id, title, isClosed]) => {
+        const inside = rows.filter((_, n) => items[n].section === id)
         if (inside.length === 0) return null
         return isClosed
           ? <PagedList key={id} title={title} items={inside} shown={shown[id]} onShow={now => setShown(was => ({ ...was, [id]: now }))}>{listOf}</PagedList>
@@ -104,7 +121,11 @@ export default function WorkshopView({ workshop, isPhone, tab, onTab, picked, on
       {workshop.asking && <ActionConfirm key={workshop.asking.id} actions={[workshop.asking.text]} onAnswer={workshop.answer} />}
       {tab === 'automations' && <AutomationDetail key={item.id} item={item} onTurn={workshop.turn} onAsk={onAsk} onEdit={onEdit} />}
       {tab === 'connections' && <ConnectionDetail key={item.id} item={item} onRepair={workshop.repair} onAsk={onAsk} onDone={workshop.refresh} />}
-      {isIdeas && <IdeaDetail key={item.id} item={item} onJudge={verdict => workshop.changeIdeas('PUT', `/${item.id}`, { verdict })} />}
+      {tab === 'improvements' && (
+        <ImprovementDetail key={item.id} item={item} automation={workshop.automations.list?.find(a => a.entity_id === item.entity_id)}
+          onAsk={onAsk} onJudge={verdict => workshop.changeIdeas('PUT', `/${item.id}`, { verdict })} />
+      )}
+      {tab === 'ideas' && <IdeaDetail key={item.id} item={item} onJudge={verdict => workshop.changeIdeas('PUT', `/${item.id}`, { verdict })} />}
     </div>
   )
 

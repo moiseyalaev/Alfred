@@ -199,7 +199,8 @@ export default function App({ user, onUserChange, onSignOut }) {
   // What a message from the workshop is about
   const automation = workshop.automations.list?.find(a => a.id === workshopItem) ?? (isPhone ? null : workshop.automations.list?.[0])
   const connection = workshop.connections.list?.find(c => c.id === workshopItem) ?? (isPhone ? null : workshop.connections.list?.[0])
-  const about = { automations: automation, connections: connection }[workshopTab] // ideas are only noted, not talked about
+  const improvement = workshop.improvements.list?.find(i => i.id === workshopItem) ?? (isPhone ? null : workshop.improvements.list?.[0])
+  const about = { automations: automation, connections: connection, improvements: improvement }[workshopTab] // ideas are only noted, not talked about
   const input = (
     <ChatInput
       text={text}

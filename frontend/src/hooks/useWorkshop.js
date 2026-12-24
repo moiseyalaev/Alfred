@@ -61,8 +61,9 @@ export default function useWorkshop({ isShown, isAllowed }) {
     await refreshIdeas()
   }
 
+  const ideasNow = { ...ideas, error: ideasError ?? ideas.error }
   return {
-    automations, connections, ideas: { ...ideas, error: ideasError ?? ideas.error }, changeIdeas, asking, answer, error, refresh,
+    automations, connections, ideas: ideasNow, improvements: { ...ideasNow, list: ideas.data?.improvements ?? null }, changeIdeas, asking, answer, error, refresh,
     problems: automations.list?.filter(a => a.problem && a.is_on).length ?? 0,
     turn: (automation, isOn) => send('api/devices', { entity_ids: [automation.entity_id], service: isOn ? 'turn_on' : 'turn_off' }),
     repair: (repair) => send('api/repairs', repair),

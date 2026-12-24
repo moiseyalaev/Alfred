@@ -101,6 +101,7 @@ FastAPI backend (:8000)          Python, .venv/
   ├── changes.py                 what changed at home and who did it, kept for 90 days; the only store of it
   ├── habits.py                  finds habits in those changes by counting, without a model
   ├── ideas.py                   shadow mode: notes habits as ideas, and judges them on later days
+  ├── improvements.py            what could be better about the automations that are there, by counting
   ├── connections.py             which integrations and devices aren't connected, for check_connections
   ├── repairs.py                 restarts of integrations, apps and Home Assistant, after a yes
   ├── setup_forms.py             Home Assistant's forms for connecting things, in terms the card can show
@@ -235,6 +236,9 @@ The Ideas tab of the workshop is in shadow mode: `ideas.look` notes what an auto
 - Covers report late and one after another, so `Log` counts them from the moment they start to move, and those that move within a minute are one press. Some report opening and closing in turns while they move: `_moves` makes that one change, and where the cover came to rest says which.
 - Raise `_RULES` in `ideas.py` when `habits.py` finds different things: ideas nobody has judged are then found again, as soon as the app starts. Ideas in one `_group` are one row with one verdict.
 - `habits.UNSURE` finds more with looser limits, for the end of "More ideas". Such an idea (`is_unsure`) becomes a normal one when the `SURE` limits find it too, and goes when it isn't seen any more.
+- "Improve existing" is the second list of the tab. `improvements.py` finds them in the same look, `ideas.py` keeps them with the ideas under the kind `better`, and `GET /api/ideas` returns them as `improvements`, one row for each automation.
+- An improvement counts only what happened after the automation was last edited, and is hidden as soon as it is edited (`ideas._changed`). Better miss one than show a false one, such as a timer or a lamp that is linked to another.
+- "Suggest a change" sends `ask` to the chat, with ids instead of names. A new kind of improvement needs a case in `test_improvements.py`, and `evals/test_improvements.py` tries a suggested change on the virtual home.
 - `habits.find` compares with the same time on other days. After changing it, try homes without habits as well as homes with them.
 
 ### Frontend split-pane design
