@@ -34,7 +34,7 @@ export default function IdeaDetail({ item, onJudge }) {
 }
 
 /** What is kept to find ideas, and the way to stop it. */
-export function IdeaSettings({ is_watching: isWatching, looked_at: lookedAt, changes, first_change: first, keep_days: days, onChange }) {
+export function IdeaSettings({ is_watching: isWatching, is_looking: isLooking, has_failed: hasFailed, looked_at: lookedAt, read_at: readAt, left_out: leftOut, changes, first_change: first, keep_days: days, onChange }) {
   const [isBusy, setIsBusy] = useState(false)
   const [isSure, setIsSure] = useState(false)
   const run = async (...args) => {
@@ -46,13 +46,16 @@ export function IdeaSettings({ is_watching: isWatching, looked_at: lookedAt, cha
   return (
     <div className={styles.ideaSettings}>
       <p className={styles.note}>
+        {isLooking ? `Alfred is reading what happened at home${readAt ? `, up to ${at(readAt)} so far` : ''}. The first time takes a few minutes. ` : ''}
+        {!isLooking && hasFailed && 'Home Assistant didn’t answer the last time. Alfred tries again by himself. '}
         {isWatching ? 'Alfred looks for habits once a day, without Claude.' : 'Alfred isn’t looking for habits.'}
         {lookedAt && ` Last looked ${at(lookedAt)}.`}
         {changes > 0 && ` He keeps ${changes.toLocaleString()} changes since ${at(first)}, for up to ${days} days, only here.`}
+        {leftOut > 0 && ` ${leftOut} ${leftOut === 1 ? 'device changes' : 'devices change'} too often to be useful and ${leftOut === 1 ? 'is' : 'are'} left out.`}
       </p>
       {isSure && <p className={styles.note}>Backups you made earlier still hold a copy. If you start again, Alfred rereads the last 10 days from Home Assistant.</p>}
       <div className={styles.verdict}>
-        {isWatching && <button type="button" className={styles.button} disabled={isBusy} onClick={() => run('POST', '/look')}>{isBusy ? 'Looking…' : 'Look now'}</button>}
+        {isWatching && <button type="button" className={styles.button} disabled={isBusy || isLooking} onClick={() => run('POST', '/look')}>{isBusy || isLooking ? 'Looking…' : 'Look now'}</button>}
         <button type="button" className={styles.button} disabled={isBusy} onClick={() => run('PUT', '/watching', { on: !isWatching })}>{isWatching ? 'Stop looking' : 'Start looking'}</button>
         {(changes > 0 || lookedAt) && (
           <button type="button" className={styles.button} disabled={isBusy} onClick={() => isSure ? run('DELETE') : setIsSure(true)}>

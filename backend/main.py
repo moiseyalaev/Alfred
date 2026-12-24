@@ -616,11 +616,14 @@ async def look_for_ideas():
     if not ideas.is_watching():
         return JSONResponse({"error": "Looking for ideas is turned off."}, status_code=409)
     try:
-        await ideas.look()
+        # The first look can take minutes, longer than a browser waits. The page asks for its progress.
+        await asyncio.wait_for(asyncio.shield(ideas.start_look()), timeout=5)
+    except TimeoutError:
+        return {"ok": True, "is_done": False}
     except Exception as exc:
         log.warning("ideas: could not look: %s", exc)
         return JSONResponse({"error": "Can't read the history from Home Assistant right now."}, status_code=502)
-    return {"ok": True}
+    return {"ok": True, "is_done": True}
 
 
 @app.put("/api/ideas/watching")
@@ -632,7 +635,7 @@ async def turn_ideas(req: WatchingRequest):
 @app.delete("/api/ideas")
 async def forget_ideas():
     """Delete the ideas and everything that was kept to find them, and stop looking."""
-    await ideas.forget()
+    ideas.forget()
     return {"ok": True}
 
 

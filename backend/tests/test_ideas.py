@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import AsyncMock
 
+import httpx
 import pytest
 
 from backend import changes, habits, ideas
@@ -144,8 +145,10 @@ HOME = [
 @pytest.fixture
 def bridge(monkeypatch):
     """Home Assistant with ten days of the door and the light."""
-    def logbook(ids, hours):
-        return [entry(r["t"], r["id"], r["state"]) for r in door_then_light(10) if r["id"] in ids and r["t"] > time.time() - hours * HOUR]
+    def logbook(ids, hours, until):
+        now = time.time()
+        return [entry(r["t"], r["id"], r["state"]) for r in rows if r["id"] in ids and now - hours * HOUR < r["t"] < now - until * HOUR]
+    rows = door_then_light(10)
     mocks = {
         "get_logbook": AsyncMock(side_effect=logbook), "get_entities": AsyncMock(return_value=(HOME, True)),
         "get_home": AsyncMock(return_value={"time_zone": "UTC", "latitude": 52.37, "longitude": 4.89}),
@@ -154,6 +157,12 @@ def bridge(monkeypatch):
     for name, mock in mocks.items():
         monkeypatch.setattr(f"backend.bridge_client.{name}", mock)
     return mocks
+
+
+async def read_new() -> int:
+    with changes.open_db() as conn:
+        conn.execute("INSERT OR REPLACE INTO facts VALUES ('look', 1)")
+    return await changes.read_new(HOME, 1)
 
 
 @pytest.mark.asyncio
@@ -170,7 +179,7 @@ async def test_keeps_who_did_it_but_not_which_person_or_where(bridge):
         entry(now + 5, "person.anna", "Dr. Smith's office"),
         {"when": entry(now, "", "")["when"], "entity_id": "automation.x", "name": "X", "message": "triggered"},
     ]
-    await changes.read_new(HOME)
+    await read_new()
     kept = changes.since()
     assert [(r["id"], r["state"], r["by"], r["cause"]) for r in kept] == [
         ("scene.movie", "used", "person", None), ("light.hallway", "off", "scene", "scene.movie"),
@@ -187,18 +196,76 @@ async def test_keeps_who_did_it_but_not_which_person_or_where(bridge):
 
 @pytest.mark.asyncio
 async def test_reads_only_what_is_new_and_forgets_what_is_old(bridge):
-    await changes.read_new(HOME)
+    await read_new()
     with changes.open_db() as conn:
         conn.execute("INSERT INTO changes VALUES (?, 'light.hallway', 'on', 'unknown', NULL)", (time.time() - 91 * DAY,))
     assert len(changes.since(365)) == len(changes.since()) + 1
-    assert await changes.read_new(HOME) == 0
+    assert await read_new() == 0
     assert len(changes.since(365)) == len(changes.since())
-    first, second = (call.args[1] for call in bridge["get_logbook"].await_args_list)
-    assert first == 240 and second < 0.3
+    asked = [call.args[1:] for call in bridge["get_logbook"].await_args_list]
+    assert len(asked) == 11  # ten days, one at a time, and then only what is new
+    assert all(hours - until < 24.3 for hours, until in asked)
+    assert asked[0][0] == pytest.approx(240.25, abs=0.01) and asked[-1][0] < 0.3
+
+
+@pytest.mark.asyncio
+async def test_goes_on_after_a_failure_with_what_it_has(bridge):
+    logbook, calls = bridge["get_logbook"].side_effect, []
+
+    def busy(ids, hours, until):
+        calls.append(hours)
+        if len(ids) > 3 or 100 < until < 124 and len(calls) < 30:  # too much at once, and then a day that fails
+            raise httpx.HTTPError("too slow")
+        return logbook(ids, hours, until)
+    bridge["get_logbook"].side_effect = busy
+    with pytest.raises(httpx.HTTPError):
+        await read_new()
+    kept, done = len(changes.since()), len(calls)
+    assert kept > 0
+    calls.extend([0] * 30)
+    assert await read_new() > 0
+    assert max(calls[done + 30:]) < 150  # not from the start again
+    assert len(changes.since()) > kept
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("start_again", [False, True])
+@pytest.mark.parametrize("held_up", ["get_logbook", "list_automations"])  # while it reads, and just before it counts
+async def test_nothing_comes_back_after_forgetting(bridge, held_up, start_again):
+    gate, reached, answer = asyncio.Event(), asyncio.Event(), bridge[held_up].side_effect
+
+    async def slow(*args):
+        reached.set()
+        await gate.wait()
+        return answer(*args) if answer else []
+    bridge[held_up].side_effect = slow
+    look = ideas.start_look()
+    await reached.wait()
+    assert ideas.start_look() is look
+    ideas.forget()
+    if start_again:  # the old look still may not write
+        ideas.set_watching(True)
+    gate.set()
+    await look
+    assert changes.since() == [] and changes.get_fact("read_at") is None and changes.get_fact("looked_at") is None
+
+
+@pytest.mark.asyncio
+async def test_what_changes_most_makes_room_for_the_rest(bridge, monkeypatch):
+    monkeypatch.setattr(changes, "_MAX_ALL_PER_DAY", 100)
+    now = time.time()
+    counts = {"light.hallway": 20, "binary_sensor.motion": 70, "binary_sensor.door": 60}  # the door has no device class here
+    bridge["get_logbook"].side_effect = lambda ids, hours, until: [
+        entry(now - n * 60 - 5, i, "on" if n % 2 else "off") for i, count in counts.items() if i in ids and until < 1 for n in range(count)]
+    await read_new()
+    assert {r["id"] for r in changes.since()} == {"light.hallway", "binary_sensor.motion"}
+    bridge["get_logbook"].reset_mock()
+    await read_new()
+    assert all("binary_sensor.door" not in call.args[0] for call in bridge["get_logbook"].await_args_list)
 
 
 def test_notes_judges_and_forgets(client, bridge):
-    assert client.post("/api/ideas/look").json() == {"ok": True}
+    assert client.post("/api/ideas/look").json() == {"ok": True, "is_done": True}
     listed = client.get("/api/ideas").json()
     [idea] = [i for i in listed["ideas"] if i["name"] == "When Door turns on, turn on Hallway"]
     assert idea["since"]["ran"] >= 9 and idea["since"]["right"] >= 0.6 * idea["since"]["ran"]  # judged on the last days at once
@@ -221,7 +288,7 @@ def test_never_suggests_a_lock_or_a_garage_door(client, bridge):
     rows = door_then_light(10)
     garage = entity("cover.garage", attributes={"device_class": "garage"})
     bridge["get_entities"].return_value = ([*HOME, garage], True)
-    bridge["get_logbook"].side_effect = lambda ids, hours: [
+    bridge["get_logbook"].side_effect = lambda ids, hours, until: [
         entry(r["t"], "cover.garage" if r["id"] == "light.hallway" else r["id"], r["state"]) for r in rows
         if ("cover.garage" if r["id"] == "light.hallway" else r["id"]) in ids]
     client.post("/api/ideas/look").raise_for_status()
@@ -237,14 +304,21 @@ def test_never_suggests_a_group_with_a_lock_in_it(client, bridge):
 
 
 @pytest.mark.asyncio
-async def test_a_look_that_was_waiting_does_not_undo_forgetting(bridge):
-    await ideas.look()
-    await ideas._look_lock.acquire()
-    forgetting, looking = asyncio.create_task(ideas.forget()), asyncio.create_task(ideas.look())
+@pytest.mark.parametrize("stop", [ideas.forget, lambda: ideas.set_watching(False)])
+async def test_a_new_look_does_not_join_one_that_was_stopped(bridge, stop):
+    old = ideas.start_look()
     await asyncio.sleep(0)
-    ideas._look_lock.release()
-    await asyncio.gather(forgetting, looking)
-    assert changes.since() == [] and not ideas.is_watching()
+    stop()
+    ideas.set_watching(True)
+    await ideas.start_look()
+    assert old.done() and changes.get_fact("looked_at") and changes.since()
+
+
+@pytest.mark.asyncio
+async def test_does_not_look_when_turned_off(bridge):
+    ideas.forget()
+    await ideas.look()
+    assert changes.since() == [] and bridge["get_logbook"].await_count == 0
 
 
 @pytest.mark.asyncio
@@ -253,7 +327,7 @@ async def test_a_switch_that_flaps_is_left_out(bridge):
     bridge["get_logbook"].side_effect = None
     bridge["get_logbook"].return_value = [entry(now - 60, "binary_sensor.door", "on")] + [
         entry(now - n * 60, "light.hallway", "on" if n % 2 else "off") for n in range(10 * 1440)]
-    await changes.read_new(HOME)
+    await read_new()
     assert [r["id"] for r in changes.since()] == ["binary_sensor.door"]
 
 

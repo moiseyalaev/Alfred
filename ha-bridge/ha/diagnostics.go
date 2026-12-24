@@ -88,13 +88,13 @@ func (c *Client) FetchTraces(domain, id string) ([]json.RawMessage, error) {
 	return traces, nil
 }
 
-// FetchLogbook returns HA's logbook entries for the given entities since `since`.
+// FetchLogbook returns HA's logbook entries for the given entities between `since` and `until`.
 // Unlike history, each entry names what caused the change, when HA knows it.
-func (c *Client) FetchLogbook(entityIDs []string, since time.Time) (json.RawMessage, error) {
+func (c *Client) FetchLogbook(entityIDs []string, since, until time.Time) (json.RawMessage, error) {
 	q := url.Values{}
 	q.Set("entity", strings.Join(entityIDs, ","))
 	// Without end_time HA returns only the first day after `since`.
-	q.Set("end_time", time.Now().UTC().Format(time.RFC3339))
+	q.Set("end_time", until.UTC().Format(time.RFC3339))
 	req, err := c.newRequest("GET", "/api/logbook/"+since.UTC().Format(time.RFC3339)+"?"+q.Encode(), nil)
 	if err != nil {
 		return nil, err

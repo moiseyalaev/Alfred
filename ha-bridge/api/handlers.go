@@ -348,7 +348,7 @@ func lookback(r *http.Request) time.Time {
 }
 
 // Logbook proxies HA's logbook, which says what caused each state change:
-// GET /logbook?entity_id=a,b&hours=24
+// GET /logbook?entity_id=a,b&hours=24, and &until=12 to leave out the last 12 hours.
 func (h *Handler) Logbook(w http.ResponseWriter, r *http.Request) {
 	ids := strings.Split(r.URL.Query().Get("entity_id"), ",")
 	if ids[0] == "" {
@@ -359,7 +359,11 @@ func (h *Handler) Logbook(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "ha client unavailable", http.StatusBadGateway)
 		return
 	}
-	body, err := h.client.FetchLogbook(ids, lookback(r))
+	until := time.Now()
+	if hours, err := strconv.ParseFloat(r.URL.Query().Get("until"), 64); err == nil && hours > 0 {
+		until = until.Add(-time.Duration(min(hours, maxHistoryHours) * float64(time.Hour)))
+	}
+	body, err := h.client.FetchLogbook(ids, lookback(r), until)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return

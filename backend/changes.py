@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import math
 import sqlite3
 import time
 from bisect import bisect_left
@@ -20,6 +19,8 @@ from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 
+import httpx
+
 from . import bridge_client as bridge
 from . import home
 from .config import settings
@@ -28,9 +29,11 @@ log = logging.getLogger(__name__)
 
 KEEP_DAYS = 90
 MAX_ROWS = 300_000  # the newest ones
-_MAX_PER_DAY = 500  # more is a fault, such as a switch that flaps, and would hide everything else
-_FIRST_HOURS = 240  # what Home Assistant keeps, unless someone changed that
-_OVERLAP_HOURS = 0.25  # Home Assistant writes changes down in batches
+_MAX_PER_DAY = 500  # of one entity; more is a fault, such as a switch that flaps
+_MAX_ALL_PER_DAY = 4000  # what changes most often is left out until the rest fits
+_LEFT_OUT_DAYS = 30  # then it gets another chance
+_FIRST_DAYS = 10  # what Home Assistant keeps, unless someone changed that
+_OVERLAP = 900  # seconds; Home Assistant writes changes down in batches
 _IDS_AT_ONCE = 25  # so that one answer stays small enough for a Raspberry Pi
 
 _KINDS = {
@@ -42,6 +45,8 @@ _NOT_ABOUT_PEOPLE = {
     "battery", "battery_charging", "connectivity", "cold", "heat", "plug", "power", "problem", "running", "safety",
     "tamper", "update",
 }
+_ABOUT_PEOPLE = {"motion", "occupancy", "presence", "door", "garage_door", "opening", "window", "lock"}
+_SIDE_KINDS = {"media_player", "climate", "input_boolean"}
 _lock = asyncio.Lock()
 
 
@@ -59,6 +64,7 @@ def open_db() -> Iterator[sqlite3.Connection]:
                 "who TEXT NOT NULL, cause TEXT, PRIMARY KEY (at, entity_id)) WITHOUT ROWID"
             )
             conn.execute("CREATE TABLE IF NOT EXISTS facts (name TEXT PRIMARY KEY, value REAL)")
+            conn.execute("CREATE TABLE IF NOT EXISTS left_out (entity_id TEXT PRIMARY KEY, at REAL NOT NULL)")
             yield conn
     finally:
         conn.close()
@@ -68,11 +74,6 @@ def get_fact(name: str) -> float | None:
     with open_db() as conn:
         row = conn.execute("SELECT value FROM facts WHERE name = ?", (name,)).fetchone()
     return row[0] if row else None
-
-
-def set_fact(name: str, value: float) -> None:
-    with open_db() as conn:
-        conn.execute("INSERT OR REPLACE INTO facts VALUES (?, ?)", (name, value))
 
 
 def followed(entities: list[dict]) -> list[str]:
@@ -106,24 +107,76 @@ def _rows(entries: list[dict]) -> list[tuple]:
     return rows
 
 
-async def read_new(entities: list[dict]) -> int:
-    """Read what happened since the last time, and forget what is too old. Returns how much was new."""
+async def _read(ids: list[str], hours: float, until: float) -> list[tuple]:
+    try:
+        return _rows(await bridge.get_logbook(ids, hours, until))
+    except httpx.HTTPError:
+        if len(ids) == 1:
+            raise
+        # Usually too much for one answer. When Home Assistant is down, the first single one fails too.
+        half = len(ids) // 2
+        return await _read(ids[:half], hours, until) + await _read(ids[half:], hours, until)
+
+
+def _too_many(rows: list[tuple], days: float, entities: dict[str, dict]) -> list[str]:
+    """What changes so often that it would crowd out the rest, or make the search too slow for a Raspberry Pi."""
+    per_day = {i: n / days for i, n in Counter(r[1] for r in rows).items()}
+    out = [i for i, n in per_day.items() if n > _MAX_PER_DAY]
+    left = sum(n for i, n in per_day.items() if i not in out)
+
+    def matters(i: str) -> bool:  # what people do or are noticed by goes last
+        kind = i.split(".", 1)[0]
+        return kind not in _SIDE_KINDS and (
+            kind != "binary_sensor" or (entities[i].get("attributes") or {}).get("device_class") in _ABOUT_PEOPLE)
+    for i in sorted(per_day.keys() - set(out), key=lambda i: (matters(i), -per_day[i])):
+        if left <= _MAX_ALL_PER_DAY:
+            break
+        out.append(i)
+        left -= per_day[i]
+    return out
+
+
+def may_write(conn: sqlite3.Connection, look: float) -> bool:
+    """Whether this look may still keep something. "Forget everything" deletes the note it left.
+
+    An UPDATE, so that nobody can forget between this check and what the look writes next."""
+    return conn.execute("UPDATE facts SET value = value WHERE name = 'look' AND value = ?", (look,)).rowcount == 1
+
+
+async def read_new(entities: list[dict], look: float) -> int:
+    """Read what happened since the last time, and forget what is too old. Returns how much was new.
+
+    A day at a time, oldest first, and each day is kept as soon as it is read. Ten days of a busy home
+    are too much for one answer, and after a failure the next try goes on from there. `look`: see may_write."""
     async with _lock:
-        now = time.time()
-        read_at = get_fact("read_at")
-        hours = _FIRST_HOURS if read_at is None else min(_FIRST_HOURS, (now - read_at) / 3600 + _OVERLAP_HOURS)
-        ids, rows = followed(entities), []
-        for i in range(0, len(ids), _IDS_AT_ONCE):  # one after another, to leave Home Assistant room for others
-            rows += _rows(await bridge.get_logbook(ids[i:i + _IDS_AT_ONCE], hours))
-        often = {i for i, n in Counter(r[1] for r in rows).items() if n > _MAX_PER_DAY * math.ceil(hours / 24)}
-        rows = [r for r in rows if r[1] not in often]
+        known, new, now = {e["entity_id"]: e for e in entities}, 0, time.time()
         with open_db() as conn:
-            before = conn.total_changes
-            conn.executemany("INSERT OR IGNORE INTO changes VALUES (?, ?, ?, ?, ?)", rows)
-            new = conn.total_changes - before
-            conn.execute("DELETE FROM changes WHERE at < ?", (now - KEEP_DAYS * 86400,))
-            conn.execute("DELETE FROM changes WHERE at <= (SELECT at FROM changes ORDER BY at DESC LIMIT 1 OFFSET ?)", (MAX_ROWS,))
-            conn.execute("INSERT OR REPLACE INTO facts VALUES ('read_at', ?)", (now,))
+            conn.execute("DELETE FROM left_out WHERE at < ?", (now - _LEFT_OUT_DAYS * 86400,))
+        start = max(get_fact("read_at") or 0, now - _FIRST_DAYS * 86400)
+        while start < now:
+            end = min(start + 86400, now)
+            with open_db() as conn:
+                skip = {row[0] for row in conn.execute("SELECT entity_id FROM left_out")}
+            ids, rows = [i for i in followed(entities) if i not in skip], []
+            for i in range(0, len(ids), _IDS_AT_ONCE):  # one after another, to leave Home Assistant room for others
+                if get_fact("look") != look:
+                    return new
+                at = time.time()
+                rows += await _read(ids[i:i + _IDS_AT_ONCE], (at - start + _OVERLAP) / 3600, (at - end) / 3600)
+            often = _too_many(rows, max(1, (end - start) / 86400), known)
+            rows = [r for r in rows if r[1] not in often]
+            with open_db() as conn:
+                if not may_write(conn, look):
+                    return new
+                conn.executemany("DELETE FROM changes WHERE entity_id = ?", [(i,) for i in often])
+                conn.executemany("INSERT OR REPLACE INTO left_out VALUES (?, ?)", [(i, now) for i in often])
+                before = conn.total_changes
+                conn.executemany("INSERT OR IGNORE INTO changes VALUES (?, ?, ?, ?, ?)", rows)
+                new += conn.total_changes - before
+                conn.execute("DELETE FROM changes WHERE at < ?", (now - KEEP_DAYS * 86400,))
+                conn.execute("DELETE FROM changes WHERE at <= (SELECT at FROM changes ORDER BY at DESC LIMIT 1 OFFSET ?)", (MAX_ROWS,))
+                conn.execute("INSERT OR REPLACE INTO facts VALUES ('read_at', ?)", (end,))
+            start = end
         return new
 
 

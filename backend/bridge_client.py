@@ -240,11 +240,11 @@ async def understand(text: str) -> Optional[dict]:
     return r.json()
 
 
-async def get_logbook(entity_ids: list[str], hours: float) -> list[dict]:
-    """HA's logbook for the last `hours` hours: state changes and what caused them."""
+async def get_logbook(entity_ids: list[str], hours: float, until: float = 0) -> list[dict]:
+    """HA's logbook for the last `hours` hours: state changes and what caused them. `until`: without the last so many hours."""
     r = await get_client().get(
         f"{settings.bridge_url}/logbook",
-        params={"entity_id": ",".join(entity_ids), "hours": hours},
+        params={"entity_id": ",".join(entity_ids), "hours": hours, "until": until},
         timeout=30,
     )
     r.raise_for_status()

@@ -24,7 +24,9 @@ _RETRY = 600
 # The first time, the last days are left out of the search, so that there is something to judge ideas by at once
 _JUDGED_DAYS = 3
 _PRESENCE = {"motion", "occupancy", "presence"}
+_SEARCHED_DAYS = 45  # more finds hardly anything new and takes longer
 _look_lock = asyncio.Lock()
+_running: Optional[asyncio.Task] = None
 
 
 def _create_table(conn) -> None:
@@ -39,17 +41,24 @@ def is_watching() -> bool:
 
 
 def set_watching(on: bool) -> None:
-    changes.set_fact("off", 0 if on else 1)
+    global _running
+    with changes.open_db() as conn:
+        conn.execute("INSERT OR REPLACE INTO facts VALUES ('off', ?)", (0 if on else 1,))
+        if not on:
+            conn.execute("DELETE FROM facts WHERE name = 'look'")  # stops the one under way
+    if not on:
+        _running = None  # so that the next look doesn't join it
 
 
-async def forget() -> None:
-    """Delete everything that was kept, and stop."""
-    async with _look_lock:  # or a look that is under way would write it back
-        with changes.open_db() as conn:
-            _create_table(conn)
-            for table in ("changes", "ideas", "facts"):
-                conn.execute(f"DELETE FROM {table}")
-            conn.execute("INSERT INTO facts VALUES ('off', 1)")
+def forget() -> None:
+    """Delete everything that was kept, and stop. A look that is under way can't write any more, see may_write."""
+    global _running
+    with changes.open_db() as conn:
+        _create_table(conn)
+        for table in ("changes", "ideas", "facts", "left_out"):
+            conn.execute(f"DELETE FROM {table}")
+        conn.execute("INSERT INTO facts VALUES ('off', 1)")
+    _running = None  # so that the next look doesn't join it
 
 
 def judge(idea_id: str, verdict: Optional[str]) -> bool:
@@ -77,7 +86,7 @@ async def _automated() -> list[set[str]]:
     return found
 
 
-def _think(entities: list[dict], place: habits.Home, automations: list[set[str]], now: float) -> None:
+def _think(entities: list[dict], place: habits.Home, automations: list[set[str]], now: float, look: float) -> None:
     rows = changes.since()
     known = {e["entity_id"]: e for e in entities}
     device = {i: e.get("device_name") for i, e in known.items()}
@@ -103,7 +112,7 @@ def _think(entities: list[dict], place: habits.Home, automations: list[set[str]]
     if not earlier:
         until = now - _JUDGED_DAYS * 86400
         noted += [(i, until) for i in habits.find([r for r in rows if r["t"] < until], place, **options)]
-    noted += [(i, now) for i in habits.find(rows, place, **options)]
+    noted += [(i, now) for i in habits.find([r for r in rows if r["t"] > now - _SEARCHED_DAYS * 86400], place, **options)]
 
     recent = [r for r in rows if r["t"] > now - 14 * 86400]
     facts = [{"kind": "undone", **f} for f in habits.undone(recent, place)]
@@ -118,6 +127,8 @@ def _think(entities: list[dict], place: habits.Home, automations: list[set[str]]
     judged = [(*habits.check(idea, rows, place, at), i) for i, (idea, at) in earlier.items() if "ids" in idea]
     stopped = [(i,) for i, (idea, _) in earlier.items() if "ids" not in idea and i not in {_id(f) for f in facts}]
     with changes.open_db() as conn:
+        if not changes.may_write(conn, look):
+            return
         conn.executemany("INSERT OR IGNORE INTO ideas (id, idea, noted_at) VALUES (?, ?, ?)",
                          [(_id(i), json.dumps(i), at) for i, at in noted])
         conn.executemany("INSERT INTO ideas (id, idea, noted_at) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET idea = excluded.idea",
@@ -130,18 +141,31 @@ def _think(entities: list[dict], place: habits.Home, automations: list[set[str]]
 async def look() -> None:
     """Read what is new, note new ideas and judge the earlier ones."""
     async with _look_lock:
-        if not is_watching():  # someone chose "Forget everything" while this was waiting
+        started, look = time.monotonic(), time.time()
+        with changes.open_db() as conn:  # in one step, or someone could turn it off in between
+            conn.execute("INSERT OR REPLACE INTO facts SELECT 'look', ? WHERE NOT EXISTS "
+                         "(SELECT 1 FROM facts WHERE name = 'off' AND value = 1)", (look,))
+        if changes.get_fact("look") != look:
             return
-        started = time.monotonic()
         entities, registry_available = await bridge.get_entities()
         if not registry_available:
             raise RuntimeError("the bridge doesn't know rooms and devices yet")
-        new = await changes.read_new(entities)
+        new = await changes.read_new(entities, look)
+        if changes.get_fact("look") != look:
+            return
         where = await bridge.get_home()
         place = habits.Home(where["time_zone"], where["latitude"], where["longitude"])
         # In a thread, because this can take seconds on a Raspberry Pi
-        await asyncio.to_thread(_think, entities, place, await _automated(), time.time())
+        await asyncio.to_thread(_think, entities, place, await _automated(), time.time(), look)
         log.info("ideas: %d new changes, looked in %.1f s", new, time.monotonic() - started)
+
+
+def start_look() -> asyncio.Task:
+    """The look that is under way, or a new one. The first one reads ten days and can take minutes."""
+    global _running
+    if _running is None or _running.done():
+        _running = asyncio.create_task(look())
+    return _running
 
 
 async def look_forever() -> None:
@@ -151,7 +175,7 @@ async def look_forever() -> None:
             if is_watching():
                 due = (changes.get_fact("looked_at") or 0) + _EVERY - time.time()
                 if due <= 0:
-                    await look()
+                    await start_look()
                     due = _EVERY
                 wait = min(due, 3600)  # it can be turned off and on in between
         except Exception as exc:
@@ -202,6 +226,7 @@ async def overview() -> dict[str, Any]:
         _create_table(conn)
         rows = conn.execute("SELECT id, idea, noted_at, ran, right, verdict FROM ideas").fetchall()
         kept, first = conn.execute("SELECT COUNT(*), MIN(at) FROM changes").fetchone()
+        [left_out] = conn.execute("SELECT COUNT(*) FROM left_out").fetchone()
     ideas = []
     for idea_id, idea, noted_at, ran, right, verdict in rows:
         idea = json.loads(idea)
@@ -212,6 +237,9 @@ async def overview() -> dict[str, Any]:
         })
     return {
         "ideas": sorted(ideas, key=lambda i: (i["verdict"] is not None, i["since"] is None, -i["noted_at"], i["name"])),
-        "is_watching": is_watching(), "looked_at": changes.get_fact("looked_at"),
+        "is_watching": is_watching(), "is_looking": bool(_running and not _running.done()),
+        "has_failed": bool(_running and _running.done() and not _running.cancelled() and _running.exception()),
+        "left_out": left_out, "read_at": changes.get_fact("read_at"),
+        "looked_at": changes.get_fact("looked_at"),
         "changes": kept, "first_change": first, "keep_days": changes.KEEP_DAYS,
     }
