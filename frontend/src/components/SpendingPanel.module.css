@@ -94,6 +94,31 @@
   border-radius: var(--radius-sm);
 }
 
+.setting select:disabled {
+  opacity: 0.6;
+}
+
+.setting + .setting {
+  margin-top: 0;
+}
+
+.testBtn {
+  min-height: 40px;
+  margin: 4px 8px 0;
+  padding: 6px 14px;
+  font: inherit;
+  color: var(--text-primary);
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.testBtn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
 .note a {
   color: var(--ha-blue);
 }

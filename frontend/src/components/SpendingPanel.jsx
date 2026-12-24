@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { X } from 'lucide-react'
+import SpendingAlert from './SpendingAlert'
 import request from '../hooks/request'
 import styles from './SpendingPanel.module.css'
 
@@ -96,6 +97,8 @@ export default function SpendingPanel({ onClose }) {
                 The total leaves out {unpriced} request{unpriced !== 1 ? 's' : ''} to a model whose price the app doesn’t know.
               </p>
             )}
+
+            <SpendingAlert spent={usage.cost_usd} />
 
             <label className={styles.setting}>
               <span>Resets each month on day</span>

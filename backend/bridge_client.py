@@ -303,6 +303,16 @@ async def repair(action: str, target: str) -> dict:
     return r.json()
 
 
+async def notify(phone: str, notification_id: str, title: str, message: str) -> None:
+    """Send a message to a phone, or with phone "" to the notifications in HA's sidebar."""
+    r = await get_client().post(
+        f"{settings.bridge_url}/notify",
+        json={"phone": phone, "id": notification_id, "title": title, "message": message},
+        timeout=30,
+    )
+    r.raise_for_status()
+
+
 async def start_setup(kind: str, data: dict) -> httpx.Response:
     """Open one of HA's forms. Returns HA's answer, also when it refuses."""
     return await get_client().post(f"{settings.bridge_url}/setup", json={"kind": kind, "data": data}, timeout=100)

@@ -24,7 +24,7 @@ import anthropic
 from .config import settings
 from . import devices
 from . import tools as tool_module
-from . import usage
+from . import spending_alert, usage
 from .stopping import Stop, Stopped
 
 log = logging.getLogger(__name__)
@@ -165,15 +165,20 @@ async def _ask(role: Role, prompt: str, messages: list[dict]) -> AsyncIterator:
                 _record_unfinished(role, stream.current_message_snapshot)
             raise
     log.info("timing: %s took %.2fs", role.name, time.monotonic() - asked_at)
-    usage.record(role.name, role.model, final.usage)
+    _record(role, final.usage)
     yield final
+
+
+def _record(role: Role, used) -> None:
+    if passed := usage.record(role.name, role.model, used):
+        spending_alert.send_soon(passed)
 
 
 def _record_unfinished(role: Role, message) -> None:
     """Claude counts the output only at the end, so go by its length: about 4 characters per token."""
     written = len(json.dumps([_block_to_dict(b) for b in message.content], default=str)) // 4
     output = max(message.usage.output_tokens, written)
-    usage.record(role.name, role.model, message.usage.model_copy(update={"output_tokens": output}))
+    _record(role, message.usage.model_copy(update={"output_tokens": output}))
 
 
 def _what_ran(changes: list[str]) -> str:
