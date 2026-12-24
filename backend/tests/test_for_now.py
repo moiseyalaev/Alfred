@@ -19,7 +19,7 @@ def nothing_learned(monkeypatch):
     monkeypatch.setattr(for_now, "_learned", for_now._Learned())
 
 
-def entity(entity_id, state="on", room="", since=None, **attributes):
+def entity(entity_id, /, state="on", room="", since=None, **attributes):
     changed = datetime.fromtimestamp(since if since is not None else TEN_PM - 60, timezone.utc).isoformat()
     return {"entity_id": entity_id, "state": state, "area_name": room, "last_changed": changed,
             "attributes": {"friendly_name": entity_id.split(".")[1].replace("_", " ").title(), **attributes}}
@@ -117,6 +117,58 @@ async def test_a_press_that_a_person_surely_made_counts_even_after_a_steady_dela
     assert [f["ids"] for f in await show(monkeypatch, [entity("light.lamp")], rows)] == [["light.lamp"]]
 
 
+@pytest.mark.parametrize("sun", [0, 1], ids=["sunrise", "sunset"])
+async def test_blinds_that_follow_the_sun_are_a_schedule(monkeypatch, sun):
+    r, log, rows = random.Random(5), habits.Log([], PLACE), []
+    for n in range(14, 0, -1):
+        at = log.sun(MIDNIGHT - n * DAY + 12 * HOUR)[sun] + r.gauss(0, 30) if n != 6 else MIDNIGHT - n * DAY + 15 * HOUR  # once by hand
+        rows += [row(MIDNIGHT - n * DAY + 11 * HOUR, "cover.blind", "open", "automation"), row(at, "cover.blind", "closed")]
+    now = log.sun(MIDNIGHT + 12 * HOUR)[sun]
+    assert await show(monkeypatch, [entity("cover.blind", "open")], rows, now=now) == []
+
+
+async def test_a_schedule_does_not_hide_what_someone_also_does_by_hand(monkeypatch):
+    rows = evenings("light.lamp", spread=5, hour=20) + evenings("light.lamp", "on", "off", by="automation", hour=21) + evenings("light.lamp", seed=8)
+    assert len(await show(monkeypatch, [entity("light.lamp")], rows)) == 1
+    assert await show(monkeypatch, [entity("light.lamp")], rows, now=MIDNIGHT + 20 * HOUR - 600) == []
+
+
+@pytest.mark.parametrize("minutes", [5, 10])
+def test_a_fixed_routine_is_rarely_taken_for_a_schedule(minutes):
+    r, taken = random.Random(9), 0
+    for _ in range(300):
+        times = [MIDNIGHT - n * DAY + 22 * HOUR + r.gauss(0, minutes * 60) for n in range(1, 11)]
+        log = habits.Log([row(t, "light.lamp", "off") for t in (MIDNIGHT - 10 * DAY, MIDNIGHT)], PLACE)
+        taken += bool(habits.scheduled(log, times))
+    assert taken <= 9
+
+
+async def test_offers_nothing_that_is_also_usually_undone_now(monkeypatch):
+    rows = []
+    for n in range(14, 0, -1):
+        t = MIDNIGHT - n * DAY + 22 * HOUR + random.Random(n).uniform(-900, 900)
+        rows += [row(t, "cover.blind", "closed"), row(t + 900 + 60 * n, "cover.blind", "open")]
+    assert await show(monkeypatch, [entity("cover.blind", "closed")], rows) == []
+
+
+async def test_leaves_out_what_a_robots_dock_does(monkeypatch):
+    home = [entity("switch.dock_dry", "off"), entity("vacuum.robot", "docked")]
+    rows = evenings("switch.dock_dry", "on", "off")
+    assert len(await show(monkeypatch, home, rows)) == 1
+    for e in home:
+        e["device_name"] = "Robot"
+    assert await show(monkeypatch, home, rows) == []
+
+
+async def test_lamps_in_several_rooms_say_where(monkeypatch):
+    rows = evenings("light.a")
+    rows += [{**r, "t": r["t"] + 0.5 * i, "id": f"light.{n}"} for r in rows for i, n in enumerate("bcd", 1)]
+    home = [entity("light.a", room="Hall"), entity("light.b", room="Hall"), entity("light.c", room="Den"),
+            entity("light.d", entity_id=["light.a", "light.b", "light.c"])]
+    [found] = await show(monkeypatch, home, rows)
+    assert found["name"] == "Turn off 3 lights in Den and Hall" and len(found["ids"]) == 4
+
+
 async def test_what_is_switched_all_day_is_not_about_now(monkeypatch):
     r = random.Random(3)
     rows = [row(MIDNIGHT - n * DAY + r.uniform(6, 23) * HOUR, "light.lamp", state) for n in range(1, 15) for _ in range(12) for state in ("on", "off")]
@@ -159,6 +211,19 @@ async def test_a_light_on_much_longer_than_usual(monkeypatch):
     assert found["why"] == "On for 5 hours, usually about 1 hour" and found["is_tip"]
     assert await show(monkeypatch, [entity("light.dining", since=TEN_PM - 1.5 * HOUR)], rows) == []
     assert await show(monkeypatch, [entity("light.new", since=TEN_PM - 9 * HOUR)], rows) == []  # nothing to compare with
+
+
+@pytest.mark.parametrize("group", [{"entity_id": ["light.dining"]}, {"is_hue_group": True}])
+async def test_a_group_of_lights_is_never_on_too_long(monkeypatch, group):
+    rows = [row(MIDNIGHT - n * DAY + h * HOUR, "light.home", s) for n in range(1, 9) for h, s in ((18, "on"), (19, "off"))]
+    assert await show(monkeypatch, [entity("light.home", since=TEN_PM - 5 * HOUR, **group)], rows) == []
+
+
+async def test_a_lamp_that_is_there_twice_takes_one_row(monkeypatch):
+    rows = [row(MIDNIGHT - n * DAY + h * HOUR, i, s) for n in range(1, 9) for h, s in ((18, "on"), (19, "off")) for i in ("light.x", "light.x_2")]
+    home = [entity(i, since=TEN_PM - 5 * HOUR - d, friendly_name="Reading lamp") for d, i in enumerate(("light.x", "light.x_2"))]
+    [found] = await show(monkeypatch, home, rows)
+    assert found["name"] == "Turn off Reading lamp" and found["ids"] == ["light.x", "light.x_2"]
 
 
 async def test_an_outdoor_light_after_sunrise(monkeypatch):

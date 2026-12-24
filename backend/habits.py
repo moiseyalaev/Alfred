@@ -38,6 +38,7 @@ MIN_EXPLAINED = 0.4  # of all the times it was done, how much one time of day ha
 EXACT = 20           # a spread of fewer seconds is a timer, not a person
 STEADY = 2           # so is something that follows after the same time, give or take these seconds,
 MIN_STEADY = 0.8     # this often
+ON_SCHEDULE = {"clock": 80, "sunrise": 180, "sunset": 180}  # seconds in which a schedule fits; `sun_times` is less exact
 
 
 def binomial_tail(hits: int, n: int, p: float) -> float:
@@ -268,7 +269,8 @@ def _is_steady(delays):
 
 
 def without_machines(log, actions):
-    """`presses` without those that a machine made: the same time after something else, nearly every time that happens.
+    """`presses` without those that a machine made: on a schedule, or the same time after something else, nearly every
+    time that happens.
 
     A change that Home Assistant knows a person made always stays."""
     events = sorted((t, i, s) for i, line in log.timeline.items() for t, s, _ in line)
@@ -283,7 +285,7 @@ def without_machines(log, actions):
         for t in times:
             for k in range(bisect_left(when, t - WINDOW), bisect_left(when, t)):
                 delays[events[k][1:]][t] = t - when[k]
-        machine = set()
+        machine = scheduled(log, times)
         for before, found in delays.items():
             if len({log.day(t) for t in found}) < MIN_DAYS or not _is_steady(found.values()):
                 continue
@@ -293,6 +295,30 @@ def without_machines(log, actions):
         if left := [t for t in times if t not in machine or any((t, i) in by_person for i in ids)]:
             out[ids, state] = left
     return out
+
+
+def scheduled(log, times):
+    """Those of `times` that a schedule made: at nearly the same moment by the clock or the sun, on at least half of the days."""
+    found = set()
+    kinds = {d: d.weekday() < 5 for d in log.days}
+    for kind, value in (("clock", log.clock), ("sunrise", lambda t: t - log.sun(t)[0]), ("sunset", lambda t: t - log.sun(t)[1])):
+        points, first = sorted((value(t), t) for t in times), 0
+        for last in range(len(points)):
+            while points[last][0] - points[first][0] > ON_SCHEDULE[kind]:
+                first += 1
+            if last - first + 1 < MIN_DAYS:
+                continue
+            middle = (points[first][0] + points[last][0]) / 2
+            around = bisect_right(points, (middle + 1800, math.inf)) - bisect_left(points, (middle - 1800,))
+            if last - first + 1 < MIN_SHARE * around:
+                continue  # people with a fixed routine are close to a time, but not all within a minute or three
+            here = {t for _, t in points[first:last + 1]}
+            days = {log.day(t) for t in here}
+            for only in (None, True, False):  # every day, weekdays, weekends
+                possible = [d for d, is_weekday in kinds.items() if only in (None, is_weekday)]
+                if len(hit := days.intersection(possible)) >= MIN_DAYS and len(hit) >= len(possible) / 2:
+                    found |= here
+    return found
 
 
 def _always_follows(log, triggers, entity_id, state, times, delay):

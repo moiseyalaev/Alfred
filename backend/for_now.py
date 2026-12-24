@@ -91,16 +91,27 @@ def _name(entity: dict) -> str:
     return (entity.get("attributes") or {}).get("friendly_name") or entity["entity_id"]
 
 
+def _is_group(entity: dict) -> bool:
+    """A light that stands for others, from Home Assistant or the Hue app."""
+    attributes = entity.get("attributes") or {}
+    return isinstance(attributes.get("entity_id"), list) or bool(attributes.get("is_hue_group"))
+
+
 def _what(entities: list[dict]) -> str:
     """A name for one device or for several that are switched together."""
-    if len(entities) == 1:
-        name, room = _name(entities[0]), entities[0].get("area_name") or ""
+    names = sorted(set(map(_name, entities)))
+    if len(names) == 1:  # one device, or the same one twice in Home Assistant
+        name, room = names[0], entities[0].get("area_name") or ""
         return name if room.lower() in name.lower() else f"{room} {name}"
     kinds = {e["entity_id"].split(".", 1)[0] for e in entities}
     rooms = {e.get("area_name") for e in entities}
     if len(rooms) == 1 and None not in rooms and "" not in rooms and kinds == {"light"}:
         return f"{rooms.pop()} lights"
-    names = sorted(map(_name, entities))
+    if kinds == {"light"} and len(names) > 2:
+        rooms = sorted(r for r in rooms if r)
+        bulbs = [e for e in entities if not _is_group(e)] or entities
+        where = f" in {rooms[0]} and {rooms[1]}" if len(rooms) == 2 else f" in {len(rooms)} rooms" if len(rooms) > 2 else ""
+        return f"{len(bulbs)} lights{where}"
     return " and ".join(names) if len(names) == 2 else f"{names[0]} and {len(names) - 1} more"
 
 
@@ -153,7 +164,8 @@ def _tips(entities: list[dict], usually_on: dict[str, list[float]], sunrise: flo
                 word = "Unlocked" if kind == "lock" else "Open"
                 late = "it is after 10 PM" if hour >= _NIGHT[0] else "it is night"
                 doors.append((lasted, _row([e], "locked" if kind == "lock" else "closed", f"{word} for {_hours(lasted)}, and {late}", is_tip=True)))
-        elif kind in ("light", "fan") and e["state"] == "on":
+        # A group is on when any of its lamps is, so how long says nothing, and its button would turn off all of them
+        elif kind in ("light", "fan") and e["state"] == "on" and not _is_group(e):
             spans = usually_on.get(e["entity_id"])
             if kind == "light" and since < sunrise < now - _OPEN_FOR and _OUTDOORS.search(f"{e.get('area_name') or ''} {_name(e)}"):
                 why = "Still on after sunrise"
@@ -161,8 +173,11 @@ def _tips(entities: list[dict], usually_on: dict[str, list[float]], sunrise: flo
                 why = f"On for {_hours(lasted)}, usually about {_hours(median(spans))}"
             else:
                 continue
-            # Everything left on in a room is one row
-            long_on.setdefault(e.get("area_name") and f"{kind} {e['area_name']}" or e["entity_id"], []).append((lasted, why, e))
+            # Everything left on in a room is one row, and so is what went on together: often one lamp that is there twice
+            key = f"{kind} {e['area_name']}" if e.get("area_name") else next(
+                (k for k, group in long_on.items() if k.startswith(kind) and any(abs(lasted - other) <= habits.TOGETHER for other, *_ in group)),
+                f"{kind} {e['entity_id']}")
+            long_on.setdefault(key, []).append((lasted, why, e))
     left_on = []
     for group in long_on.values():
         lasted, why, _ = max(group, key=lambda g: g[0])
@@ -187,14 +202,17 @@ def _usual(known: dict[str, dict], learned: _Learned, log: habits.Log, now: floa
         days, kind_of_day = past, "days"
     if len(days) < habits.MIN_DAYS:
         return []
+    # A robot's dock switches its own washing and drying
+    robots = {e.get("device_name") for i, e in known.items() if i.startswith("vacuum.")} - {None, ""}
     found = []
     for (ids, state), presses in learned.presses.items():
         here = [known[i] for i in ids if i in known]
         to_do = [e for e in here if e["state"] not in {state, _ON_ITS_WAY.get(state), *_NO_STATE}]
         # One call can only be for one kind of device, so a plug that goes with the lamps stays out
-        kinds = Counter(e["entity_id"].split(".", 1)[0] for e in to_do)
-        to_do = [e for e in to_do if e["entity_id"].startswith(f"{kinds.most_common(1)[0][0]}.")]
-        if len(here) < len(ids) or not to_do:
+        if to_do:
+            [(kind, _)] = Counter(e["entity_id"].split(".", 1)[0] for e in to_do).most_common(1)
+            to_do = [e for e in to_do if e["entity_id"].startswith(f"{kind}.")]
+        if len(here) < len(ids) or not here or any(e.get("device_name") in robots for e in here):
             continue
         if state not in _SAFER and any(map(devices.is_risky_itself, (r for e in here for r in admin_only.reach(e, known)))):
             continue
@@ -211,8 +229,10 @@ def _usual(known: dict[str, dict], learned: _Learned, log: habits.Log, now: floa
         if len(around) < habits.MIN_DAYS or share < _MIN_SHARE or share < 1.5 * by_luck or pstdev(around.values()) < habits.EXACT:
             continue
         why = f"{len(around)} of {len(days)} {kind_of_day}, about {_clock(clock + median(around.values()))}"
-        found.append((-share, ids, _row(to_do, state, why, is_tip=False)))
-    return [row for *_, row in sorted(found, key=lambda f: f[:2])]
+        found.append((-share, ids, to_do and _row(to_do, state, why, is_tip=False)))
+    # On and off at the same time of day: then it would offer to undo what was just done
+    times = Counter(ids for _, ids, _ in found)
+    return [row for _, ids, row in sorted(found, key=lambda f: f[:2]) if row and times[ids] == 1]
 
 
 def _pick(tips: list[dict], usual: list[dict]) -> list[dict]:
