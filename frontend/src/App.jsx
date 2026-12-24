@@ -75,7 +75,7 @@ export default function App({ user, onUserChange, onSignOut }) {
 
   const voice = useVoice()
 
-  const home = useHome({ isShown: view === 'home', withActivity: isAdmin })
+  const home = useHome({ isShown: view === 'home', isAdmin })
   const { refresh } = home
   useEffect(() => {
     if (!chat.isStreaming) refresh() // the reply may have changed something

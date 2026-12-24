@@ -1,11 +1,12 @@
 import { useState } from 'react'
-import { Clapperboard, Clock, Lightbulb, LightbulbOff, Lock, LockOpen, Power, Thermometer, X } from 'lucide-react'
-import { isActive, isEntry, isSwitch, nameIn, groupScenes, summarize } from '../hooks/deviceControls'
+import { Clapperboard, Clock, Lightbulb, LightbulbOff, Lock, LockOpen, Power, Sparkles, Thermometer, X } from 'lucide-react'
+import { isActive, isEntry, isSwitch, nameIn, roomOfScene, summarize } from '../hooks/deviceControls'
 import { weatherText } from '../hooks/weather'
 import ActionConfirm from './ActionConfirm'
 import Activity from './Activity'
 import Conversation from './Conversation'
 import DeviceTile from './DeviceTile'
+import ForNow from './ForNow'
 import House from './House'
 import styles from './PhoneHome.module.css'
 
@@ -30,7 +31,7 @@ function SceneButtons({ scenes, title, onPress }) {
  * shortcuts below it, opens a panel under the house, which makes room for it.
  */
 export default function PhoneHome({ home, isAdmin, talk, onCloseTalk, onOpenChat, input }) {
-  const { rooms, scenes, weather, asking, answer, press } = home
+  const { rooms, scenes, forNow, weather, asking, answer, press } = home
   const [open, setOpen] = useState(null) // a shortcut's id, or { room }
   const toggle = (next) => {
     const isSame = next.room === undefined ? next === open : next.room === open?.room
@@ -43,14 +44,16 @@ export default function PhoneHome({ home, isAdmin, talk, onCloseTalk, onOpenChat
   const doors = devices.filter(({ device }) => isEntry(device))
   const thermostats = devices.filter(({ device }) => device.kind === 'climate')
   const warmRooms = rooms?.filter(r => r.temperature !== null) ?? []
-  const groups = groupScenes(scenes, rooms ?? [])
+  const tips = forNow.filter(row => row.is_tip).length
   const { isOpen, warmth } = summarize(rooms ?? [])
 
   const shortcuts = [
     { id: 'on', icon: on.length ? Lightbulb : Power, label: on.length ? `${on.length} on` : 'All off', tone: on.length && styles.lit },
     doors.length > 0 && { id: 'doors', icon: isOpen ? LockOpen : Lock, label: isOpen ? 'Open' : 'Locked', tone: isOpen ? styles.open : styles.safe },
     (warmRooms.length > 0 || thermostats.length > 0 || weather) && { id: 'climate', icon: Thermometer, label: warmth?.split(' ')[0] ?? 'Climate' },
-    scenes.length > 0 && { id: 'scenes', icon: Clapperboard, label: 'Scenes' },
+    isAdmin
+      ? { id: 'now', icon: Sparkles, label: tips ? `${tips} ${tips === 1 ? 'tip' : 'tips'}` : 'For now', tone: tips && styles.lit }
+      : scenes.length > 0 && { id: 'scenes', icon: Clapperboard, label: 'Scenes' },
     isAdmin && { id: 'recent', icon: Clock, label: 'Recent' },
   ].filter(Boolean)
 
@@ -91,19 +94,21 @@ export default function PhoneHome({ home, isAdmin, talk, onCloseTalk, onOpenChat
         </>
       ),
     }),
-    scenes: () => ({
-      title: 'Scenes',
-      body: groups.map(({ title, scenes: inside }) => (
-        <div key={title}>
-          {groups.length > 1 && <h3 className={styles.group}>{title || 'Whole home'}</h3>}
-          <SceneButtons scenes={inside} title={title} onPress={press} />
-        </div>
-      )),
+    now: () => ({
+      title: 'For now',
+      body: (
+        <>
+          {forNow.length > 0 ? <ForNow rows={forNow} onPress={press} /> : <p className={styles.outside}>Nothing to do right now.</p>}
+          {scenes.length > 0 && <h3 className={styles.group}>Your scenes</h3>}
+          <SceneButtons scenes={scenes} title="" onPress={press} />
+        </>
+      ),
     }),
+    scenes: () => ({ title: 'Scenes', body: <SceneButtons scenes={scenes} title="" onPress={press} /> }),
     recent: () => ({ title: 'What just happened', body: <Activity changes={home.changes} hasTitle={false} /> }),
   }
   const roomPanel = () => {
-    const own = groups.find(g => g.room === room.name && room.name)
+    const own = room.name ? scenes.filter(s => roomOfScene(s, rooms) === room.name) : []
     return {
       title: room.name || 'Other devices',
       note: room.temperature !== null && `${room.temperature}°`,
@@ -112,7 +117,7 @@ export default function PhoneHome({ home, isAdmin, talk, onCloseTalk, onOpenChat
         <>
           {room.devices.length === 0 && <p className={styles.note}>Only sensors in here.</p>}
           <Tiles>{room.devices.map(d => <DeviceTile key={d.id} device={d} name={nameIn(room.name, d.name)} onPress={press} />)}</Tiles>
-          {own && <SceneButtons scenes={own.scenes} title={room.name} onPress={press} />}
+          {own.length > 0 && <SceneButtons scenes={own} title={room.name} onPress={press} />}
         </>
       ),
     }

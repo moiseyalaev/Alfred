@@ -1,0 +1,235 @@
+"""The list on the home screen: what looks off right now, then what people usually do around this time.
+
+Only counting, no model. What people usually do comes from the history in `changes.py`, so this says
+when they are home and is for admins only. Turning off "Ideas" turns that part off too.
+"""
+from __future__ import annotations
+
+import asyncio
+import re
+import time
+from collections import Counter
+from dataclasses import dataclass, field
+from datetime import datetime
+from statistics import median, pstdev
+from typing import Any, Optional
+from zoneinfo import ZoneInfo
+
+from . import admin_only, changes, devices, habits, ideas
+from . import bridge_client as bridge
+
+MAX_ROWS = 3
+_MAX_TIPS = 2  # so that there is room for what is usual
+_DAYS = 28     # habits change, so older ones don't count
+_AROUND = 3600  # seconds before and after now that count as this time of day
+_MIN_SHARE = 0.5  # of the days
+_NIGHT = (22, 5)  # when a door should be locked
+_OPEN_FOR = 15 * 60  # before that, someone is probably still at the door
+_LONG = 2 * 3600  # shorter than this is never too long for a light
+_TIMES_USUAL = 3
+_MIN_EPISODES = 5
+_OUTDOORS = re.compile(r"outside|outdoor|garden|yard|lawn|patio|terrace|deck\b|balcony|porch|driveway|exterior", re.IGNORECASE)
+
+# What a press does: the state to reach -> (word for the button, service)
+_SWITCHES = {"on": ("Turn on", "turn_on"), "off": ("Turn off", "turn_off")}
+_DO = {
+    **dict.fromkeys(("light", "switch", "fan", "humidifier"), _SWITCHES),
+    "media_player": {"off": _SWITCHES["off"]},
+    "cover": {"open": ("Open", "open_cover"), "closed": ("Close", "close_cover")},
+    "lock": {"locked": ("Lock", "lock")},
+}
+_SAFER = {"closed", "locked"}  # the only things to suggest for a door
+_NO_STATE = {"unavailable", "unknown"}
+_ON_ITS_WAY = {"closed": "closing", "open": "opening", "locked": "locking"}
+
+
+@dataclass
+class _Learned:
+    """What the history says, worked out once after each time it was read."""
+    from_read: Optional[float] = None
+    weekdays: dict[Any, bool] = field(default_factory=dict)  # day -> whether it is a weekday
+    presses: dict[tuple, list[tuple[float, float]]] = field(default_factory=dict)  # (ids, state) -> [(when, time of day)]
+    usually_on: dict[str, list[float]] = field(default_factory=dict)  # entity id -> how long it was on each time
+
+
+_learned = _Learned()
+_lock = asyncio.Lock()
+
+
+def _learn(place: habits.Home, read_at: float) -> _Learned:
+    rows = changes.since(_DAYS)
+    if not rows:
+        return _Learned(read_at)
+    log = habits.Log(rows, place)
+    usually_on = {}
+    for i, line in log.timeline.items():
+        if i.startswith(("light.", "fan.")):
+            spans = [after[0] - t for (t, state, _), after in zip(line, line[1:]) if state == "on"]
+            if len(spans) >= _MIN_EPISODES:
+                usually_on[i] = sorted(spans)
+    pressed = habits.without_machines(log, habits.presses(log, frozenset(_DO)))
+    return _Learned(
+        read_at, {d: d.weekday() < 5 for d in log.days},
+        {key: [(t, log.clock(t)) for t in times] for key, times in pressed.items()
+         if key[1] in _DO[key[0][0].split(".", 1)[0]]},
+        usually_on)
+
+
+async def _history(place: habits.Home) -> _Learned:
+    global _learned
+    async with _lock:
+        # Gone after "forget everything", and then what was learned from it has to go too
+        read_at = changes.get_fact("read_at") if ideas.is_watching() else None
+        if read_at is None:
+            _learned = _Learned()
+        elif _learned.from_read != read_at:
+            _learned = await asyncio.to_thread(_learn, place, read_at)
+        return _learned
+
+
+def _name(entity: dict) -> str:
+    return (entity.get("attributes") or {}).get("friendly_name") or entity["entity_id"]
+
+
+def _what(entities: list[dict]) -> str:
+    """A name for one device or for several that are switched together."""
+    if len(entities) == 1:
+        name, room = _name(entities[0]), entities[0].get("area_name") or ""
+        return name if room.lower() in name.lower() else f"{room} {name}"
+    kinds = {e["entity_id"].split(".", 1)[0] for e in entities}
+    rooms = {e.get("area_name") for e in entities}
+    if len(rooms) == 1 and None not in rooms and "" not in rooms and kinds == {"light"}:
+        return f"{rooms.pop()} lights"
+    names = sorted(map(_name, entities))
+    return " and ".join(names) if len(names) == 2 else f"{names[0]} and {len(names) - 1} more"
+
+
+def _row(entities: list[dict], state: str, why: str, *, is_tip: bool) -> dict:
+    kind = entities[0]["entity_id"].split(".", 1)[0]
+    word, service = _DO[kind][state]
+    return {
+        "ids": sorted(e["entity_id"] for e in entities), "service": service, "state": state, "kind": kind,
+        "name": f"{word} {_what(entities)}", "button": word, "why": why, "is_tip": is_tip,
+    }
+
+
+def _hours(seconds: float) -> str:
+    if seconds < 5400:
+        minutes = max(1, round(seconds / 60))
+        return "1 hour" if 55 <= minutes <= 65 else f"{minutes} minute{'s' if minutes > 1 else ''}"
+    if seconds < 48 * 3600:
+        return f"{round(seconds / 3600)} hours"
+    return f"{round(seconds / 86400)} days"
+
+
+def _since(entity: dict) -> Optional[float]:
+    """When it got the state it has, as far as Home Assistant remembers."""
+    try:
+        at = datetime.fromisoformat(entity["last_changed"]).timestamp()
+    except (KeyError, TypeError, ValueError):
+        return None
+    return at if at > 0 else None  # the bridge's empty time is the year 1
+
+
+def _is_open_entry(entity: dict) -> bool:
+    kind = entity["entity_id"].split(".", 1)[0]
+    if kind == "lock":
+        return entity["state"] == "unlocked"
+    return kind == "cover" and entity["state"] == "open" and (entity.get("attributes") or {}).get("device_class") in ("garage", "door", "gate")
+
+
+def _tips(entities: list[dict], usually_on: dict[str, list[float]], sunrise: float, zone: ZoneInfo, now: float) -> list[dict]:
+    """What looks off, by fixed rules."""
+    hour, doors = datetime.fromtimestamp(now, zone).hour, []
+    long_on: dict[str, list[tuple[float, str, dict]]] = {}
+    for e in entities:
+        since = _since(e)
+        if since is None:
+            continue
+        lasted = now - since
+        kind = e["entity_id"].split(".", 1)[0]
+        if _is_open_entry(e):
+            if (hour >= _NIGHT[0] or hour < _NIGHT[1]) and lasted >= _OPEN_FOR:
+                word = "Unlocked" if kind == "lock" else "Open"
+                late = "it is after 10 PM" if hour >= _NIGHT[0] else "it is night"
+                doors.append((lasted, _row([e], "locked" if kind == "lock" else "closed", f"{word} for {_hours(lasted)}, and {late}", is_tip=True)))
+        elif kind in ("light", "fan") and e["state"] == "on":
+            spans = usually_on.get(e["entity_id"])
+            if kind == "light" and since < sunrise < now - _OPEN_FOR and _OUTDOORS.search(f"{e.get('area_name') or ''} {_name(e)}"):
+                why = "Still on after sunrise"
+            elif spans and lasted > max(_LONG, _TIMES_USUAL * median(spans), spans[int(len(spans) * 0.9)]):
+                why = f"On for {_hours(lasted)}, usually about {_hours(median(spans))}"
+            else:
+                continue
+            # Everything left on in a room is one row
+            long_on.setdefault(e.get("area_name") and f"{kind} {e['area_name']}" or e["entity_id"], []).append((lasted, why, e))
+    left_on = []
+    for group in long_on.values():
+        lasted, why, _ = max(group, key=lambda g: g[0])
+        left_on.append((lasted, _row([e for *_, e in group], "off", why, is_tip=True)))
+    return [row for found in (doors, left_on) for _, row in sorted(found, key=lambda f: -f[0])]
+
+
+def _clock(seconds: float) -> str:
+    minutes = round(seconds / 300) * 5 + 240  # a day starts at 4 in the morning, and people aren't exact
+    hour, minute = minutes // 60 % 24, minutes % 60
+    return f"{hour % 12 or 12}:{minute:02} {'AM' if hour < 12 else 'PM'}"
+
+
+def _usual(known: dict[str, dict], learned: _Learned, log: habits.Log, now: float) -> list[dict]:
+    """What people did by hand around this time on most days, unless it is done already."""
+    today, clock = log.day(now), log.clock(now)
+    is_weekday = today.weekday() < 5
+    past = {d for d in learned.weekdays if d < today}
+    days = {d for d in past if learned.weekdays[d] == is_weekday}
+    kind_of_day = "weekdays" if is_weekday else "weekend days"
+    if len(days) < habits.MIN_DAYS:
+        days, kind_of_day = past, "days"
+    if len(days) < habits.MIN_DAYS:
+        return []
+    found = []
+    for (ids, state), presses in learned.presses.items():
+        here = [known[i] for i in ids if i in known]
+        to_do = [e for e in here if e["state"] not in {state, _ON_ITS_WAY.get(state), *_NO_STATE}]
+        # One call can only be for one kind of device, so a plug that goes with the lamps stays out
+        kinds = Counter(e["entity_id"].split(".", 1)[0] for e in to_do)
+        to_do = [e for e in to_do if e["entity_id"].startswith(f"{kinds.most_common(1)[0][0]}.")]
+        if len(here) < len(ids) or not to_do:
+            continue
+        if state not in _SAFER and any(map(devices.is_risky_itself, (r for e in here for r in admin_only.reach(e, known)))):
+            continue
+        # Once a day: the press closest to now
+        around: dict[Any, float] = {}
+        for t, at in presses:
+            off = (at - clock + 43200) % 86400 - 43200  # how much later than now, also across the start of a day
+            day = log.day(t - off)
+            if day in days and abs(off) <= _AROUND and (day not in around or abs(off) < abs(around[day])):
+                around[day] = off
+        share = len(around) / len(days)
+        # What is switched all day long isn't about this time
+        by_luck = min(0.9, sum(log.day(t) in days for t, _ in presses) / len(days) * 2 * _AROUND / (16 * 3600))
+        if len(around) < habits.MIN_DAYS or share < _MIN_SHARE or share < 1.5 * by_luck or pstdev(around.values()) < habits.EXACT:
+            continue
+        why = f"{len(around)} of {len(days)} {kind_of_day}, about {_clock(clock + median(around.values()))}"
+        found.append((-share, ids, _row(to_do, state, why, is_tip=False)))
+    return [row for *_, row in sorted(found, key=lambda f: f[:2])]
+
+
+def _pick(tips: list[dict], usual: list[dict]) -> list[dict]:
+    picked: list[dict] = []
+    for row in tips[:_MAX_TIPS] + usual:
+        if len(picked) < MAX_ROWS and not any(set(row["ids"]) & set(p["ids"]) for p in picked):
+            picked.append(row)
+    return picked
+
+
+async def rows() -> list[dict]:
+    """At most `MAX_ROWS` things to do now, each with one button."""
+    entities, _ = await bridge.get_entities()
+    where = await bridge.get_home()
+    place, zone, now = habits.Home(where["time_zone"], where["latitude"], where["longitude"]), ZoneInfo(where["time_zone"]), time.time()
+    learned = await _history(place)
+    shown = [e for e in entities if not e.get("hidden") and not e.get("category")]
+    time_now = habits.Log([], place)  # for its days and its sun
+    tips = _tips(shown, learned.usually_on, time_now.sun(now)[0], zone, now)
+    return _pick(tips, _usual({e["entity_id"]: e for e in shown}, learned, time_now, now))

@@ -149,9 +149,9 @@ def together(entity_id):
     return COVERS_TOGETHER if entity_id.startswith("cover.") else TOGETHER
 
 
-def presses(log):
+def presses(log, kinds=ACTIONS):
     """What was switched by hand: {(ids switched together, state): [t]}. A room and its bulbs become one."""
-    changes = sorted((t, i, s) for i, line in log.timeline.items() if i.split(".")[0] in ACTIONS
+    changes = sorted((t, i, s) for i, line in log.timeline.items() if i.split(".")[0] in kinds
                      for t, s, by in line if by not in NOT_BY_HAND)
     count, both = defaultdict(int), defaultdict(int)
     at = 0
@@ -265,6 +265,29 @@ def _is_steady(delays):
     """Whether it follows after the same time each time, as a machine does. People vary."""
     middle = median(delays)
     return sum(abs(d - middle) <= STEADY for d in delays) >= MIN_STEADY * len(delays)
+
+
+def without_machines(log, actions):
+    """`presses` without those that a machine made: they come the same time after something else, each time.
+
+    A change that Home Assistant knows a person made always stays."""
+    events = sorted((t, i, s) for i, line in log.timeline.items() for t, s, _ in line)
+    when = [e[0] for e in events]
+    by_person = {(t, i) for i, line in log.timeline.items() for t, _, by in line if by == "person"}
+    out = {}
+    for (ids, state), times in actions.items():
+        delays = defaultdict(dict)  # what came before -> {press: how long before}, the last time only
+        for t in times:
+            for k in range(bisect_left(when, t - WINDOW), bisect_left(when, t)):
+                delays[events[k][1:]][t] = t - when[k]
+        machine = set()
+        for before in delays.values():
+            if len(before) >= MIN_DAYS and _is_steady(before.values()):
+                middle = median(before.values())
+                machine |= {t for t, d in before.items() if abs(d - middle) <= STEADY}
+        if left := [t for t in times if t not in machine or any((t, i) in by_person for i in ids)]:
+            out[ids, state] = left
+    return out
 
 
 def near(times, t):

@@ -17,7 +17,7 @@ from .access import AccessMiddleware
 from .auth import AuthMiddleware, Refused, current_user, invalid_response, refused_response
 from .auth import router as auth_router
 from . import (
-    activity, admin_only, assist, connections, home, ideas, logs, page, questions, repairs, scenes, setup_forms,
+    activity, admin_only, assist, connections, for_now, home, ideas, logs, page, questions, repairs, scenes, setup_forms,
     simple_commands, speech, spending_alert, stopping, tools, usage, users, versions, workshop,
 )
 from .bridge_client import (
@@ -586,6 +586,16 @@ async def confirm(req: ConfirmRequest, user: dict = Depends(current_user)):
         return JSONResponse({"error": "That took too long, so nothing was changed. Try again."}, status_code=409)
     problems = [await devices.run(call) for call in calls]
     return {"problem": " ".join(filter(None, problems)) or None}
+
+
+@app.get("/api/for-now")
+async def for_now_list():
+    """What looks off in the home and what people usually do around this time, for admins only."""
+    try:
+        return {"rows": await for_now.rows()}
+    except Exception as exc:
+        log.warning("for now: could not work it out: %s", exc)
+        return JSONResponse({"error": _CANT_READ_HOME}, status_code=502)
 
 
 @app.get("/api/activity")

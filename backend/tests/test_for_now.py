@@ -1,0 +1,162 @@
+"""The list for now: what looks off, what is usual around this time, and what it must never offer."""
+import random
+from datetime import datetime, timezone
+from unittest.mock import AsyncMock
+from zoneinfo import ZoneInfo
+
+import pytest
+
+from backend import changes, for_now, habits, ideas
+
+HOUR, DAY = 3600, 86400
+PLACE = habits.Home("UTC", 52.37, 4.89)
+MIDNIGHT = datetime(2026, 12, 23, tzinfo=timezone.utc).timestamp()  # a Wednesday
+TEN_PM = MIDNIGHT + 22 * HOUR
+
+
+@pytest.fixture(autouse=True)
+def nothing_learned(monkeypatch):
+    monkeypatch.setattr(for_now, "_learned", for_now._Learned())
+
+
+def entity(entity_id, state="on", room="", since=None, **attributes):
+    changed = datetime.fromtimestamp(since if since is not None else TEN_PM - 60, timezone.utc).isoformat()
+    return {"entity_id": entity_id, "state": state, "area_name": room, "last_changed": changed,
+            "attributes": {"friendly_name": entity_id.split(".")[1].replace("_", " ").title(), **attributes}}
+
+
+def row(t, entity_id, state, by="unknown"):
+    return {"t": t, "id": entity_id, "state": state, "by": by, "cause": None}
+
+
+def evenings(entity_id, state="off", other="on", count=14, every=1, by="unknown", spread=600, seed=1, hour=22):
+    """Someone does this at about ten in the evening, and it is undone the next morning."""
+    r, rows = random.Random(seed), []
+    for n in range(count, 0, -1):
+        rows.append(row(MIDNIGHT - n * DAY + (8 + r.random()) * HOUR, entity_id, other, "automation"))
+        if n % every == 0:
+            rows.append(row(MIDNIGHT - n * DAY + hour * HOUR + r.uniform(-spread, spread), entity_id, state, by))
+    return rows
+
+
+def show(monkeypatch, entities, rows=(), now=TEN_PM):
+    monkeypatch.setattr(for_now.time, "time", lambda: now)
+    monkeypatch.setattr(changes, "since", lambda days: sorted(rows, key=lambda r: r["t"]))
+    monkeypatch.setattr(changes, "get_fact", lambda name: 1.0 if name == "read_at" else None)
+    monkeypatch.setattr(for_now.bridge, "get_entities", AsyncMock(return_value=(entities, True)))
+    monkeypatch.setattr(for_now.bridge, "get_home", AsyncMock(return_value={"time_zone": "UTC", "latitude": 52.37, "longitude": 4.89}))
+    return for_now.rows()
+
+
+async def test_offers_what_is_usual_around_this_time(monkeypatch):
+    lamp = [entity("light.lamp", room="Office")]
+    [found] = await show(monkeypatch, lamp, evenings("light.lamp"))
+    assert (found["name"], found["ids"], found["service"], found["is_tip"]) == ("Turn off Office Lamp", ["light.lamp"], "turn_off", False)
+    assert found["why"].startswith("10 of 10 weekdays, about ") and found["why"].endswith(" PM")
+
+
+@pytest.mark.parametrize("hour", [0, 4, 4.2])  # a day starts at 4 in the morning
+async def test_a_habit_around_the_start_of_a_day(monkeypatch, hour):
+    [found] = await show(monkeypatch, [entity("light.lamp")], evenings("light.lamp", hour=hour, spread=1500), now=MIDNIGHT + hour * HOUR)
+    assert int(found["why"].split()[0]) >= 9
+
+
+async def test_nothing_usual_at_another_time_or_when_it_is_done(monkeypatch):
+    rows = evenings("light.lamp")
+    assert await show(monkeypatch, [entity("light.lamp")], rows, now=MIDNIGHT + 15 * HOUR) == []
+    assert await show(monkeypatch, [entity("light.lamp", "off")], rows) == []
+    assert await show(monkeypatch, [entity("light.lamp", "unavailable")], rows) == []
+
+
+@pytest.mark.parametrize("rows", [
+    evenings("light.lamp", by="automation"),
+    evenings("light.lamp", spread=2),   # a schedule in the Hue app
+    evenings("light.lamp", every=3),    # too seldom
+    evenings("light.lamp", count=4),    # too few days to say
+    [r for base in evenings("binary_sensor.motion", "off") for r in (base, {**base, "t": base["t"] + 30, "id": "light.lamp"})],
+], ids=["automation", "schedule", "seldom", "new", "always 30 s after the sensor"])
+async def test_what_a_machine_does_or_is_rare_is_not_usual(monkeypatch, rows):
+    assert await show(monkeypatch, [entity("light.lamp"), entity("binary_sensor.motion")], rows) == []
+
+
+async def test_a_press_that_a_person_surely_made_counts_even_after_a_steady_delay(monkeypatch):
+    rows = [r for base in evenings("binary_sensor.motion", "off")
+            for r in (base, {**base, "t": base["t"] + 30, "id": "light.lamp", "by": "person" if base["state"] == "off" else "automation"})]
+    assert [f["ids"] for f in await show(monkeypatch, [entity("light.lamp")], rows)] == [["light.lamp"]]
+
+
+async def test_what_is_switched_all_day_is_not_about_now(monkeypatch):
+    r = random.Random(3)
+    rows = [row(MIDNIGHT - n * DAY + r.uniform(6, 23) * HOUR, "light.lamp", state) for n in range(1, 15) for _ in range(12) for state in ("on", "off")]
+    assert await show(monkeypatch, [entity("light.lamp")], rows) == []
+
+
+async def test_lamps_switched_together_are_one_row(monkeypatch):
+    rows = evenings("light.desk")
+    rows += [{**r, "t": r["t"] + 1.5 * i, "id": f"light.{name}"} for r in rows for i, name in enumerate(("shelf", "floor"), 1)]
+    names = ("desk", "shelf", "floor")
+    [found] = await show(monkeypatch, [entity(f"light.{n}", "off" if n == "floor" else "on", "Office") for n in names], rows)
+    assert found["name"] == "Turn off Office lights" and found["ids"] == ["light.desk", "light.shelf"]
+
+
+async def test_never_offers_to_open_or_unlock(monkeypatch):
+    home = [entity("lock.front", "locked"), entity("cover.garage", "closed", device_class="garage"), entity("switch.garage_door", "off"),
+            entity("cover.blind", "closed", device_class="blind")]
+    rows = [r for i, (e, to, was) in enumerate((("lock.front", "unlocked", "locked"), ("cover.garage", "open", "closed"),
+                                               ("switch.garage_door", "on", "off"), ("cover.blind", "open", "closed")))
+            for r in evenings(e, to, was, seed=i)]
+    assert [f["ids"] for f in await show(monkeypatch, home, rows)] == [["cover.blind"]]
+
+
+async def test_a_door_left_open_at_night_comes_first(monkeypatch):
+    door = entity("lock.front", "unlocked", since=TEN_PM - 3 * HOUR)
+    first, second = await show(monkeypatch, [door, entity("light.lamp")], evenings("light.lamp") + evenings("lock.front", "locked", "unlocked", seed=2))
+    assert (first["name"], first["service"], first["is_tip"]) == ("Lock Front", "lock", True)
+    assert first["why"] == "Unlocked for 3 hours, and it is after 10 PM"
+    assert second["ids"] == ["light.lamp"]  # and locking isn't there twice
+
+
+@pytest.mark.parametrize("now, since", [(TEN_PM - 2 * HOUR, 5 * HOUR), (TEN_PM, 300)])
+async def test_an_open_door_is_fine_by_day_or_for_a_moment(monkeypatch, now, since):
+    assert await show(monkeypatch, [entity("lock.front", "unlocked", since=now - since)], now=now) == []
+
+
+async def test_a_light_on_much_longer_than_usual(monkeypatch):
+    rows = [row(MIDNIGHT - n * DAY + h * HOUR, "light.dining", s) for n in range(1, 9) for h, s in ((18, "on"), (19, "off"))]
+    [found] = await show(monkeypatch, [entity("light.dining", since=TEN_PM - 5 * HOUR)], rows)
+    assert found["why"] == "On for 5 hours, usually about 1 hour" and found["is_tip"]
+    assert await show(monkeypatch, [entity("light.dining", since=TEN_PM - 1.5 * HOUR)], rows) == []
+    assert await show(monkeypatch, [entity("light.new", since=TEN_PM - 9 * HOUR)], rows) == []  # nothing to compare with
+
+
+async def test_an_outdoor_light_after_sunrise(monkeypatch):
+    noon = MIDNIGHT + 12 * HOUR
+    home = [entity("light.path", room="Garden", since=noon - 9 * HOUR), entity("light.lamp", room="Office", since=noon - 9 * HOUR)]
+    assert [f["why"] for f in await show(monkeypatch, home, now=noon)] == ["Still on after sunrise"]
+
+
+async def test_never_more_than_three_and_room_for_what_is_usual(monkeypatch):
+    doors = [entity(f"lock.{n}", "unlocked", since=TEN_PM - HOUR) for n in "abcd"]
+    lamps = [entity(f"light.{n}") for n in "xyz"]
+    rows = [r for i, n in enumerate("xyz") for r in evenings(f"light.{n}", seed=i + 5)]
+    assert [f["is_tip"] for f in await show(monkeypatch, doors + lamps, rows)] == [True, True, False]
+
+
+async def test_forgets_with_the_history(monkeypatch):
+    lamp = [entity("light.lamp")]
+    assert await show(monkeypatch, lamp, evenings("light.lamp"))
+    monkeypatch.setattr(changes, "get_fact", lambda name: 1.0 if name == "off" else 1.0)
+    assert not ideas.is_watching() and await for_now.rows() == []
+    assert for_now._learned.presses == {}
+
+
+def test_only_admins_get_it(client, monkeypatch):
+    monkeypatch.setattr(for_now, "rows", AsyncMock(return_value=[]))
+    assert client.get("/api/for-now").json() == {"rows": []}
+
+
+def test_a_day_on_which_the_clock_changes():
+    zone = ZoneInfo("America/New_York")
+    log = habits.Log([], habits.Home("America/New_York", 40, -74))
+    assert for_now._clock(log.clock(datetime(2026, 11, 1, 22, 13, tzinfo=zone).timestamp())) == "10:15 PM"
+    assert for_now._clock(log.clock(datetime(2026, 11, 2, 0, 2, tzinfo=zone).timestamp())) == "12:00 AM"
