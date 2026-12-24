@@ -15,7 +15,7 @@ from statistics import median, pstdev
 from typing import Any, Optional
 from zoneinfo import ZoneInfo
 
-from . import admin_only, changes, devices, habits, ideas
+from . import admin_only, changes, devices, habits
 from . import bridge_client as bridge
 
 MAX_ROWS = 3
@@ -75,15 +75,27 @@ def _learn(place: habits.Home, read_at: float) -> _Learned:
         usually_on)
 
 
+def _read_at() -> Optional[float]:
+    """When the history was read last, or None if it may not be used or is gone."""
+    return None if changes.get_fact("off") == 1 else changes.get_fact("read_at")
+
+
+def forget() -> None:
+    """For "Forget everything" and for turning Ideas off: what was learned goes at once, not with the next list."""
+    global _learned
+    _learned = _Learned()
+
+
 async def _history(place: habits.Home) -> _Learned:
     global _learned
     async with _lock:
-        # Gone after "forget everything", and then what was learned from it has to go too
-        read_at = changes.get_fact("read_at") if ideas.is_watching() else None
+        read_at = _read_at()
         if read_at is None:
-            _learned = _Learned()
+            forget()
         elif _learned.from_read != read_at:
-            _learned = await asyncio.to_thread(_learn, place, read_at)
+            learned = await asyncio.to_thread(_learn, place, read_at)
+            # Someone can forget everything while this learns, or there can be newer changes
+            _learned = learned if _read_at() == read_at else _Learned()
         return _learned
 
 
@@ -191,8 +203,14 @@ def _clock(seconds: float) -> str:
     return f"{hour % 12 or 12}:{minute:02} {'AM' if hour < 12 else 'PM'}"
 
 
+def _is_shown(entity: dict) -> bool:
+    return not entity.get("hidden") and not entity.get("category")
+
+
 def _usual(known: dict[str, dict], learned: _Learned, log: habits.Log, now: float) -> list[dict]:
-    """What people did by hand around this time on most days, unless it is done already."""
+    """What people did by hand around this time on most days, unless it is done already.
+
+    `known` is the whole home: a group can reach a garage door that is hidden itself."""
     today, clock = log.day(now), log.clock(now)
     is_weekday = today.weekday() < 5
     past = {d for d in learned.weekdays if d < today}
@@ -206,7 +224,7 @@ def _usual(known: dict[str, dict], learned: _Learned, log: habits.Log, now: floa
     robots = {e.get("device_name") for i, e in known.items() if i.startswith("vacuum.")} - {None, ""}
     found = []
     for (ids, state), presses in learned.presses.items():
-        here = [known[i] for i in ids if i in known]
+        here = [known[i] for i in ids if i in known and _is_shown(known[i])]
         to_do = [e for e in here if e["state"] not in {state, _ON_ITS_WAY.get(state), *_NO_STATE}]
         # One call can only be for one kind of device, so a plug that goes with the lamps stays out
         if to_do:
@@ -249,7 +267,6 @@ async def rows() -> list[dict]:
     where = await bridge.get_home()
     place, zone, now = habits.Home(where["time_zone"], where["latitude"], where["longitude"]), ZoneInfo(where["time_zone"]), time.time()
     learned = await _history(place)
-    shown = [e for e in entities if not e.get("hidden") and not e.get("category")]
     time_now = habits.Log([], place)  # for its days and its sun
-    tips = _tips(shown, learned.usually_on, time_now.sun(now)[0], zone, now)
-    return _pick(tips, _usual({e["entity_id"]: e for e in shown}, learned, time_now, now))
+    tips = _tips([e for e in entities if _is_shown(e)], learned.usually_on, time_now.sun(now)[0], zone, now)
+    return _pick(tips, _usual({e["entity_id"]: e for e in entities}, learned, time_now, now))

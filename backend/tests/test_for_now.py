@@ -192,6 +192,17 @@ async def test_never_offers_to_open_or_unlock(monkeypatch):
     assert [f["ids"] for f in await show(monkeypatch, home, rows)] == [["cover.blind"]]
 
 
+@pytest.mark.parametrize("how", [{"hidden": True}, {"category": "config"}])
+@pytest.mark.parametrize("group, inside, to, was", [
+    ("cover.all", entity("cover.garage", "closed", device_class="garage"), "open", "closed"),
+    ("switch.all", entity("switch.garage_door", "off"), "on", "off")])
+async def test_never_offers_a_group_with_a_hidden_garage_in_it(monkeypatch, how, group, inside, to, was):
+    home = [{**entity(group, was), "attributes": {"friendly_name": "All", "entity_id": [inside["entity_id"]]}}, {**inside, **how}]
+    assert await show(monkeypatch, home, evenings(group, to, was)) == []
+    home[1]["entity_id"], home[0]["attributes"]["entity_id"] = "light.x", ["light.x"]
+    assert len(await show(monkeypatch, home, evenings(group, to, was))) == 1  # so only the garage was in the way
+
+
 async def test_a_door_left_open_at_night_comes_first(monkeypatch):
     door = entity("lock.front", "unlocked", since=TEN_PM - 3 * HOUR)
     first, second = await show(monkeypatch, [door, entity("light.lamp")], evenings("light.lamp") + evenings("lock.front", "locked", "unlocked", seed=2))
@@ -239,12 +250,22 @@ async def test_never_more_than_three_and_room_for_what_is_usual(monkeypatch):
     assert [f["is_tip"] for f in await show(monkeypatch, doors + lamps, rows)] == [True, True, False]
 
 
-async def test_forgets_with_the_history(monkeypatch):
-    lamp = [entity("light.lamp")]
-    assert await show(monkeypatch, lamp, evenings("light.lamp"))
-    monkeypatch.setattr(changes, "get_fact", lambda name: 1.0 if name == "off" else 1.0)
-    assert not ideas.is_watching() and await for_now.rows() == []
-    assert for_now._learned.presses == {}
+@pytest.mark.parametrize("stop", [ideas.forget, lambda: ideas.set_watching(False)], ids=["forget", "turn off"])
+@pytest.mark.parametrize("while_learning", [False, True])
+async def test_forgets_with_the_history(client, monkeypatch, stop, while_learning):
+    real_fact = changes.get_fact
+    lamp, rows = [entity("light.lamp")], evenings("light.lamp")
+    assert await show(monkeypatch, lamp, rows)
+    monkeypatch.setattr(changes, "get_fact", real_fact)
+    with changes.open_db() as conn:
+        conn.execute("INSERT OR REPLACE INTO facts VALUES ('read_at', 2), ('off', 0)")
+    if while_learning:
+        monkeypatch.setattr(changes, "since", lambda days: (stop(), rows)[1])
+        assert await for_now.rows() == []
+    else:
+        assert await for_now.rows()
+        stop()
+    assert for_now._learned == for_now._Learned()
 
 
 def test_only_admins_get_it(client, monkeypatch):
