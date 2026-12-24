@@ -31,6 +31,8 @@ LONG_PROMPT_PRICES = {"claude-haiku-5-5": (0.50, 0.625, 0.05, 2.50)}
 # https://platform.claude.com/docs/en/api/rate-limits
 DEFAULT_RESET_DAY = 1
 
+DEFAULT_ALERT_EVERY = 5  # dollars
+
 
 def cost(
     model: str, fresh: int, cache_write: int, cache_read: int, output: int, hour_write: int = 0
@@ -55,10 +57,15 @@ def _create_tables(conn: sqlite3.Connection) -> None:
         "cache_write INTEGER NOT NULL, cache_read INTEGER NOT NULL, output INTEGER NOT NULL, cost REAL)"
     )
     conn.execute("CREATE TABLE IF NOT EXISTS usage_settings (name TEXT PRIMARY KEY, value INTEGER NOT NULL)")
+    # Not a row of usage_settings: an import into Home Assistant accepts only numbers there
+    conn.execute("CREATE TABLE IF NOT EXISTS usage_alert_phone (service TEXT NOT NULL)")
 
 
-def record(role: str, model: str, used) -> None:
-    """Save the token counts the API returned with a reply. Never fails the reply."""
+def record(role: str, model: str, used) -> int | None:
+    """Save the token counts the API returned with a reply. Never fails the reply.
+
+    Returns the dollars to send an alert about, if this request passed another alert step.
+    """
     tokens = (
         used.input_tokens, used.cache_creation_input_tokens or 0,
         used.cache_read_input_tokens or 0, used.output_tokens,
@@ -74,8 +81,21 @@ def record(role: str, model: str, used) -> None:
                 "INSERT INTO usage VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 (datetime.now(timezone.utc).isoformat(), role, model, *tokens, dollars),
             )
+            # Still the same transaction, so of two requests at once only one passes the step
+            return _step_passed(conn, dollars) if dollars else None
     except (sqlite3.Error, OSError):
         log.exception("could not save usage")
+    return None
+
+
+def _step_passed(conn: sqlite3.Connection, dollars: float) -> int | None:
+    every = _setting(conn, "alert_every", DEFAULT_ALERT_EVERY)
+    if not every:
+        return None
+    start, _ = cycle(datetime.now(timezone.utc), _setting(conn, "reset_day", DEFAULT_RESET_DAY))
+    [total] = conn.execute("SELECT SUM(cost) FROM usage WHERE at >= ?", (start.isoformat(),)).fetchone()
+    steps = int(total // every)
+    return steps * every if steps > (total - dollars) // every else None
 
 
 def _clamped(year: int, month: int, day: int) -> datetime:
@@ -93,17 +113,53 @@ def cycle(now: datetime, reset_day: int) -> tuple[datetime, datetime]:
     return _clamped(year, month, reset_day), this_month
 
 
-def get_reset_day() -> int:
+def _setting(conn: sqlite3.Connection, name: str, default: int) -> int:
+    row = conn.execute("SELECT value FROM usage_settings WHERE name = ?", (name,)).fetchone()
+    return row[0] if row else default
+
+
+def _get(name: str, default: int) -> int:
     with open_db() as conn:
         _create_tables(conn)
-        row = conn.execute("SELECT value FROM usage_settings WHERE name = 'reset_day'").fetchone()
-    return row[0] if row else DEFAULT_RESET_DAY
+        return _setting(conn, name, default)
+
+
+def _set(name: str, value: int) -> None:
+    with open_db() as conn:
+        _create_tables(conn)
+        conn.execute("INSERT OR REPLACE INTO usage_settings VALUES (?, ?)", (name, value))
+
+
+def get_reset_day() -> int:
+    return _get("reset_day", DEFAULT_RESET_DAY)
 
 
 def set_reset_day(day: int) -> None:
+    _set("reset_day", day)
+
+
+def get_alert_every() -> int:
+    """Dollars between two alerts in a billing cycle; 0 is off."""
+    return _get("alert_every", DEFAULT_ALERT_EVERY)
+
+
+def set_alert_every(dollars: int) -> None:
+    _set("alert_every", dollars)
+
+
+def get_alert_phone() -> str | None:
+    """The chosen phone, "" for Home Assistant's own notifications, or None if nobody chose yet."""
     with open_db() as conn:
         _create_tables(conn)
-        conn.execute("INSERT OR REPLACE INTO usage_settings VALUES ('reset_day', ?)", (day,))
+        row = conn.execute("SELECT service FROM usage_alert_phone").fetchone()
+    return row[0] if row else None
+
+
+def set_alert_phone(service: str) -> None:
+    with open_db() as conn:
+        _create_tables(conn)
+        conn.execute("DELETE FROM usage_alert_phone")
+        conn.execute("INSERT INTO usage_alert_phone VALUES (?)", (service,))
 
 
 def summary(since: datetime) -> dict:

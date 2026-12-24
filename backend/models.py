@@ -49,6 +49,12 @@ class ResetDayRequest(BaseModel):
     day: int = Field(ge=1, le=31)  # shorter months use their last day
 
 
+class SpendingAlertRequest(BaseModel):
+    """What to change. Anything left out stays as it is."""
+    every: Optional[int] = Field(default=None, ge=0, le=1000)  # dollars; 0 turns it off
+    phone: Optional[str] = Field(default=None, pattern=r"^(mobile_app_[a-z0-9_]+)?$", max_length=200)
+
+
 class ChooseSolutionRequest(BaseModel):
     session_id: str
     solutions_id: str

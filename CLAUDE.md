@@ -85,6 +85,7 @@ FastAPI backend (:8000)          Python, .venv/
   ├── claude_client.py           Anthropic SDK agentic loop — streams text, dispatches tools
   ├── context_builder.py         one stable system prompt per model, plus the live context of each message
   ├── usage.py                   tokens and dollars per API request, in the sessions database
+  ├── spending_alert.py          notifies through Home Assistant when spending passes another step
   ├── tools.py                   read tools + propose_*/create_* for automations, scripts and scenes
   ├── scenes.py                  scene checks, and the warning when one reaches a lock or similar
   ├── devices.py                 control_device: allowed services, confirmation gate, execution
@@ -123,6 +124,8 @@ Home Assistant (:8123)
 **Commands without a model:** `simple_commands.answer` runs before the models. The bridge's `POST /understand` asks Assist what the sentence means, with a command that carries nothing out; never let Assist execute it, because it unlocks doors without asking. What it understood runs through `devices.control` and joins the history as a normal tool call. Return None, so that the chat model answers, whenever it isn't certain which devices are meant. In `evals/`, no device is shared with Assist unless a test does it, or the cases for the model would never reach it.
 
 **Model routing:** `claude_client.py::stream_chat` starts every message with the `CHAT` role (cheap). Calling `hand_off` switches the rest of that reply to the `EXPERT` role; the next message starts with `CHAT` again. The split is enforced by tools, not the prompt: `_CHAT_TOOL_NAMES` in `tools.py` lists what the chat model gets, so a new tool is expert-only until it is added there. People who aren't admins get a third list, `_MEMBER_TOOL_NAMES`. The expert (`EXPERT_MODEL`) can call `get_help` to bring in the `HARD` role (`HARD_MODEL`), and so can the user by naming the model (`asks_for_hard_model`); hand-offs in that chat then go to `HARD` for half an hour.
+
+**Spending alert:** `usage.record` returns the dollars to alert about when a request takes the cycle's total past a multiple of `alert_every`. It compares the total before and after, so nothing has to remember which alerts were sent. `spending_alert.py` sends it through the bridge's `POST /notify`, which reaches only `notify.mobile_app_*` and Home Assistant's own notifications. Claude has no tool for it.
 
 **Prompt caching:** The list of the home leaves out hidden entities and settings of devices (`_is_listed`), because every request pays for it; `find_entities` finds them. `build_chat_prompt` and `build_expert_prompt` must return the same text for every message. Anything that changes (states, the draft, the time) belongs in `build_turn_context`, which goes into the newest user message and is never saved. Thinking blocks are replayed only within one reply and to the same model.
 

@@ -18,7 +18,7 @@ from .auth import AuthMiddleware, Refused, current_user, invalid_response, refus
 from .auth import router as auth_router
 from . import (
     activity, admin_only, connections, home, logs, page, questions, repairs, scenes, setup_forms, simple_commands,
-    speech, stopping, tools, usage, users, versions, workshop,
+    speech, spending_alert, stopping, tools, usage, users, versions, workshop,
 )
 from .bridge_client import (
     close_client,
@@ -48,6 +48,7 @@ from .models import (
     ResetDayRequest,
     RestoreVersionRequest,
     SetupStepRequest,
+    SpendingAlertRequest,
     StartSetupRequest,
     StopRequest,
     ValidateRequest,
@@ -91,6 +92,7 @@ async def lifespan(app: FastAPI):
     yield
     if sync_task:
         sync_task.cancel()
+    spending_alert.stop()
     speech.stop()
     await close_client()
 
@@ -497,6 +499,30 @@ async def model_usage():
 async def set_usage_reset_day(req: ResetDayRequest):
     usage.set_reset_day(req.day)
     return JSONResponse(usage.current_cycle())
+
+
+@app.get("/api/usage/alert")
+async def get_spending_alert():
+    """After how many dollars an alert comes, and where."""
+    return JSONResponse(await spending_alert.describe())
+
+
+@app.put("/api/usage/alert")
+async def set_spending_alert(req: SpendingAlertRequest):
+    if req.every is not None:
+        usage.set_alert_every(req.every)
+    if req.phone is not None:
+        usage.set_alert_phone(req.phone)
+    return JSONResponse(await spending_alert.describe())
+
+
+@app.post("/api/usage/alert/test")
+async def test_spending_alert():
+    try:
+        return JSONResponse({"phone": await spending_alert.send_test()})
+    except httpx.HTTPError as exc:
+        log.warning("spending alert: the test could not be sent: %s", exc)
+        return JSONResponse({"error": "Home Assistant didn't accept the notification."}, status_code=502)
 
 
 _CANT_READ_HOME = "Can't read the devices from Home Assistant right now."

@@ -371,6 +371,8 @@ If replies feel slow, look for the `timing:` lines the backend prints: how long 
 
 API spending, in the menu behind Alfred's face, shows what this app spent in the current billing cycle, per model, and when the cycle resets. It is an estimate: the app counts its own tokens and uses the price list in `backend/usage.py`. Other use of the same key is not included, because an ordinary API key can't read your real spending or billing dates. Your real bill and remaining credits are in the [Claude Console](https://platform.claude.com/spending/billing). The reset day is the 1st, when Anthropic's monthly spend limits reset, and you can change it on that screen.
 
+Alfred also alerts you each time another $5 is spent in a billing cycle, on all models together. The alert comes from Home Assistant: to your phone if it is the only one with the Home Assistant app, and otherwise to the notifications in Home Assistant's sidebar, which everyone who signs in there can see. On the spending screen you can choose another amount or phone, turn it off, or send a test. It uses no model, so it costs nothing. It only tells you; it doesn't stop Alfred.
+
 To have Opus do all building and debugging, set `EXPERT_MODEL=claude-opus-5-6`. All models must support the `effort` setting, so `claude-haiku-4-5` does not work. Claude Opus 5.6 requires Anthropic to keep requests for 30 days; accounts with zero data retention need another `HARD_MODEL`.
 
 
