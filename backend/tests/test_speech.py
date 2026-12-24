@@ -63,9 +63,9 @@ def test_repeats_hints():
 
 
 def test_reports_whether_it_is_installed(client, installed, monkeypatch):
-    assert client.get("/api/speech").json() == {"available": True}
+    assert client.get("/api/speech").json()["local"] is True
     monkeypatch.setattr(speech.settings, "speech_python", "/nowhere/python")
-    assert client.get("/api/speech").json() == {"available": False}
+    assert client.get("/api/speech").json()["local"] is False
     response = client.post("/api/speech", content=b"hi")
     assert response.status_code == 503
     assert "just install-speech" in response.json()["error"]
@@ -114,3 +114,49 @@ def test_stops_when_idle(client, installed, monkeypatch):
     client.get("/api/speech")  # lets the timer run
     assert speech._worker._process is None
     assert client.post("/api/speech", content=b"two!").json() == {"text": "two!"}
+
+
+@pytest.mark.parametrize("answer", [True, False])
+def test_reports_whether_home_assistant_has_speech_to_text(client, monkeypatch, answer):
+    async def has_ha_speech():
+        return answer
+
+    monkeypatch.setattr(speech.bridge, "has_ha_speech", has_ha_speech)
+    assert client.get("/api/speech").json()["home_assistant"] is answer
+
+
+def test_an_unreachable_bridge_only_hides_home_assistants_engine(client, installed, monkeypatch):
+    async def down():
+        raise OSError("down")
+
+    monkeypatch.setattr(speech.bridge, "has_ha_speech", down)
+    assert client.get("/api/speech").json() == {"local": True, "home_assistant": False}
+
+
+def test_home_assistant_gets_the_audio(client, monkeypatch):
+    sent = []
+
+    async def transcribe(audio):
+        sent.append(audio)
+        return "Turn on the lamp."
+
+    monkeypatch.setattr(speech.bridge, "transcribe", transcribe)
+    url = "/api/speech?engine=home_assistant"
+    assert client.post(url, content=b"").json() == {"text": ""}
+    assert client.post(url, content=b"audio").json() == {"text": "Turn on the lamp."}
+    assert client.post(url, content=b"\0" * (speech.MAX_BYTES + 2)).status_code == 503
+    assert sent == [b"audi"]  # whole samples only
+
+
+def test_says_so_when_home_assistant_fails(client, monkeypatch):
+    async def transcribe(audio):
+        raise OSError("secret detail")
+
+    monkeypatch.setattr(speech.bridge, "transcribe", transcribe)
+    response = client.post("/api/speech?engine=home_assistant", content=b"hi")
+    assert response.status_code == 503
+    assert response.json() == {"error": "Home Assistant's speech-to-text did not answer. Please try again."}
+
+
+def test_refuses_an_unknown_engine(client):
+    assert client.post("/api/speech?engine=other", content=b"hi").status_code == 422

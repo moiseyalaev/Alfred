@@ -4,6 +4,7 @@ import logging
 from collections.abc import AsyncIterator, Iterable
 
 from contextlib import asynccontextmanager
+from typing import Literal
 
 import anthropic
 import httpx
@@ -131,20 +132,23 @@ async def status():
 
 @app.get("/api/speech")
 async def speech_status():
-    """Whether speech recognition on this computer is installed."""
-    return JSONResponse({"available": speech.is_installed()})
+    """Which speech recognition the page can send audio to."""
+    return JSONResponse({
+        "local": speech.is_installed(), "home_assistant": await speech.home_assistant_available(),
+    })
 
 
 @app.post("/api/speech")
-async def transcribe_speech(request: Request):
+async def transcribe_speech(request: Request, engine: Literal["local", "home_assistant"] = "local"):
     """Transcribe raw 16 kHz, mono, 16-bit audio. Only returns text; it never acts on it."""
     audio = bytearray()
     async for chunk in request.stream():
         audio += chunk
         if len(audio) > speech.MAX_BYTES:
             break  # transcribe() refuses it; no need to read the rest
+    transcribe = speech.transcribe_with_home_assistant if engine == "home_assistant" else speech.transcribe
     try:
-        return JSONResponse({"text": await speech.transcribe(bytes(audio))})
+        return JSONResponse({"text": await transcribe(bytes(audio))})
     except speech.SpeechError as exc:
         return JSONResponse({"error": str(exc)}, status_code=503)
 

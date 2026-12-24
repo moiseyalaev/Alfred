@@ -1,8 +1,10 @@
-"""Speech recognition on this computer, as an optional alternative to the browser's own.
+"""Speech recognition for browsers without their own, and as an alternative to it.
 
-The model lives in speech/ with its own virtual environment. It runs in a separate process
+Home Assistant's speech-to-text needs nothing from us: the bridge passes the audio on.
+
+The local model is optional. It lives in speech/ with its own virtual environment. It runs in a separate process
 that starts on first use and stops after a quiet spell, because it holds about 1.7 GB.
-Audio never leaves this machine.
+With it, audio never leaves this machine.
 """
 from __future__ import annotations
 
@@ -167,6 +169,27 @@ async def transcribe(audio: bytes) -> str:
         raise SpeechError("That recording is too long to transcribe in one piece.")
     audio = audio[: len(audio) // 2 * 2]
     return await _worker.transcribe(audio, await _home_hints() if audio else [])
+
+
+async def home_assistant_available() -> bool:
+    try:
+        return await bridge.has_ha_speech()
+    except Exception as exc:
+        log.warning("speech: could not ask Home Assistant for its speech-to-text: %s", exc)
+        return False
+
+
+async def transcribe_with_home_assistant(audio: bytes) -> str:
+    """Like transcribe, with the engine of Home Assistant's voice assistant."""
+    if len(audio) > MAX_BYTES:
+        raise SpeechError("That recording is too long to transcribe in one piece.")
+    if not (audio := audio[: len(audio) // 2 * 2]):
+        return ""
+    try:
+        return await bridge.transcribe(audio)
+    except Exception as exc:
+        log.warning("speech: Home Assistant's speech-to-text failed: %s", exc)
+        raise SpeechError("Home Assistant's speech-to-text did not answer. Please try again.") from exc
 
 
 def stop() -> None:

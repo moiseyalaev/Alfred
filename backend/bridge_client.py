@@ -313,6 +313,20 @@ async def notify(phone: str, notification_id: str, title: str, message: str) -> 
     r.raise_for_status()
 
 
+async def has_ha_speech() -> bool:
+    """Whether HA has a speech-to-text engine."""
+    r = await get_client().get(f"{settings.bridge_url}/speech", timeout=10)
+    r.raise_for_status()
+    return r.json()["available"]
+
+
+async def transcribe(audio: bytes) -> str:
+    """Have HA's speech-to-text engine turn 16 kHz, mono, 16-bit audio into words."""
+    r = await get_client().post(f"{settings.bridge_url}/speech", content=audio, timeout=60)
+    r.raise_for_status()
+    return r.json()["text"]
+
+
 async def start_setup(kind: str, data: dict) -> httpx.Response:
     """Open one of HA's forms. Returns HA's answer, also when it refuses."""
     return await get_client().post(f"{settings.bridge_url}/setup", json={"kind": kind, "data": data}, timeout=100)

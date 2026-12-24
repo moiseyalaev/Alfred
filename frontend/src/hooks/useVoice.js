@@ -1,19 +1,32 @@
 import { useState, useCallback, useRef, useEffect } from 'react'
 import { joinResults } from './transcript'
-import recordLocally, { isLocalSpeechAvailable, warmUp } from './localSpeech'
+import record, { findEngines, warmUp } from './recordedSpeech'
+import { isHomeAssistantApp, isWebView } from './webView'
 
-const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition
+// Pages shown inside another app have it too, but it depends on the phone's default recognizer.
+// That can be Home Assistant's own, which refuses every request.
+const SpeechRecognition = isWebView(navigator.userAgent)
+  ? undefined
+  : window.SpeechRecognition || window.webkitSpeechRecognition
 
 const IS_ANDROID = /Android/i.test(navigator.userAgent)
 
 // The browser may still correct the last words after Stop; don't wait longer than this
 const STOP_TIMEOUT_MS = 1500
 
-const INSECURE_MESSAGE =
-  'Browsers only allow the microphone over HTTPS. Use the microphone key on your keyboard instead, or see "Voice input on a phone" in the README.'
+const IS_HOME_ASSISTANT_APP = isHomeAssistantApp(navigator.userAgent)
+
+const INSECURE_MESSAGE = IS_HOME_ASSISTANT_APP
+  ? "The microphone only works over HTTPS. In Home Assistant's settings, open Companion app and your server. Under Home Assistant URL, turn on Home Assistant Cloud (or Link), then clear the internal connection URL. Until then, use the microphone key on your keyboard."
+  : 'Browsers only allow the microphone over HTTPS. Open Alfred at an HTTPS address, or use the microphone key on your keyboard.'
+
+const NO_ENGINE_MESSAGE =
+  'Nothing here can turn speech into text yet. In Home Assistant, open Settings, then Voice assistants, and choose a speech-to-text engine for your assistant. Until then, use the microphone key on your keyboard.'
 
 const ERROR_MESSAGES = {
-  'not-allowed': 'Microphone access is blocked. Allow it for this site in your browser settings.',
+  'not-allowed': IS_HOME_ASSISTANT_APP
+    ? "Microphone access is blocked. Allow it for the Home Assistant app in your phone's settings."
+    : 'Microphone access is blocked. Allow it for this site in your browser settings.',
   'service-not-allowed': 'This browser does not allow speech recognition here.',
   'no-speech': "I didn't hear anything. Tap the microphone to try again.",
   'audio-capture': 'No microphone was found.',
@@ -26,7 +39,7 @@ const MICROPHONE_ERRORS = {
   NotFoundError: ERROR_MESSAGES['audio-capture'],
 }
 
-const ENGINE_KEY = 'speech_engine' // 'browser' or 'local'
+const ENGINE_KEY = 'speech_engine' // 'browser', 'local' or 'home_assistant'
 
 export default function useVoice() {
   const [isListening, setIsListening] = useState(false)
@@ -35,26 +48,32 @@ export default function useVoice() {
   const [isSpeaking, setIsSpeaking] = useState(false)
   const [voiceError, setVoiceError] = useState(null)
   const [isFinishing, setIsFinishing] = useState(false) // stopped, last words still coming
-  const [localAvailable, setLocalAvailable] = useState(false)
+  const [found, setFound] = useState({}) // our own engines
   const [chosenEngine, setChosenEngine] = useState(() => localStorage.getItem(ENGINE_KEY))
   const recognitionRef = useRef(null) // { stop, abort } while listening
   const stopTimerRef = useRef(null)
-  const synthRef = useRef(window.speechSynthesis)
+  const synthRef = useRef(window.speechSynthesis) // web views on Android have none
 
   useEffect(() => {
     return () => {
       if (recognitionRef.current) {
         recognitionRef.current.abort()
       }
-      synthRef.current.cancel()
+      synthRef.current?.cancel()
     }
   }, [])
 
   useEffect(() => {
-    isLocalSpeechAvailable().then(setLocalAvailable)
+    findEngines().then(setFound)
   }, [])
 
-  const speechEngine = localAvailable && (chosenEngine === 'local' || !SpeechRecognition) ? 'local' : 'browser'
+  // In order of preference. Home Assistant's is for where the browser has none
+  const engines = [
+    SpeechRecognition && 'browser',
+    found.local && 'local',
+    !SpeechRecognition && found.home_assistant && 'home_assistant',
+  ].filter(Boolean)
+  const speechEngine = engines.includes(chosenEngine) ? chosenEngine : engines[0]
 
   const setSpeechEngine = useCallback((engine) => {
     localStorage.setItem(ENGINE_KEY, engine)
@@ -62,7 +81,7 @@ export default function useVoice() {
     if (engine === 'local') warmUp()
   }, [])
 
-  const listenLocally = useCallback(async (onDone) => {
+  const listenByRecording = useCallback(async (engine, onDone) => {
     let recording = null
     let ending = false
     const stop = async () => {
@@ -87,7 +106,8 @@ export default function useVoice() {
     setTranscript('')
     setIsListening(true)
     try {
-      const started = await recordLocally({
+      const started = await record({
+        engine,
         onText: (text) => { if (recognitionRef.current) setTranscript(text) },
         onEnded: stop,
       })
@@ -101,18 +121,22 @@ export default function useVoice() {
 
   // onDone gets the words once listening ends. Nothing is sent from here.
   const startListening = useCallback((onDone) => {
-    if (recognitionRef.current || (speechEngine === 'browser' && !SpeechRecognition)) return
+    if (recognitionRef.current) return
     // Over plain HTTP (a phone on http://<LAN IP>:8000) recognition fails without explanation
     if (!window.isSecureContext) {
       setVoiceError(INSECURE_MESSAGE)
       return
     }
+    if (!speechEngine) {
+      setVoiceError(NO_ENGINE_MESSAGE)
+      return
+    }
     setVoiceError(null)
 
-    synthRef.current.cancel() // or the microphone picks up the reply being read aloud
+    synthRef.current?.cancel() // or the microphone picks up the reply being read aloud
 
-    if (speechEngine === 'local') {
-      listenLocally(onDone)
+    if (speechEngine !== 'browser') {
+      listenByRecording(speechEngine, onDone)
       return
     }
 
@@ -160,7 +184,7 @@ export default function useVoice() {
     recognition.start()
     setTranscript('')
     setIsListening(true)
-  }, [speechEngine, listenLocally])
+  }, [speechEngine, listenByRecording])
 
   const clearVoiceError = useCallback(() => setVoiceError(null), [])
 
@@ -169,9 +193,9 @@ export default function useVoice() {
   }, [])
 
   const speak = useCallback((text) => {
-    if (!voiceEnabled) return
+    if (!voiceEnabled || !synthRef.current) return
 
-    synthRef.current.cancel()
+    synthRef.current?.cancel()
     const utterance = new SpeechSynthesisUtterance(text)
     utterance.rate = 1.05
     utterance.pitch = 1
@@ -182,7 +206,7 @@ export default function useVoice() {
   }, [voiceEnabled])
 
   const stopSpeaking = useCallback(() => {
-    synthRef.current.cancel()
+    synthRef.current?.cancel()
     setIsSpeaking(false)
   }, [])
 
@@ -194,9 +218,10 @@ export default function useVoice() {
     clearVoiceError,
     voiceEnabled,
     isSpeaking,
-    hasRecognition: !!SpeechRecognition || localAvailable,
-    // Only worth asking when there is something to choose between
-    canChooseEngine: !!SpeechRecognition && localAvailable,
+    // In Home Assistant's app the button is always there, to say what is missing
+    hasRecognition: engines.length > 0 || IS_HOME_ASSISTANT_APP,
+    speechEngines: engines,
+    canReadAloud: !!window.speechSynthesis,
     speechEngine,
     setSpeechEngine,
     setVoiceEnabled,
