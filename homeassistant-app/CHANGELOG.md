@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.7.0
+
+- Plain commands such as "turn off the desk lamp" no longer cost anything. Home Assistant understands them by itself, for devices shared with Assist. Locks and garage doors still ask you to confirm.
+- Building and fixing costs less. Claude Sonnet does it now, and brings in Claude Opus when it gets stuck or when you write something like "use Opus". If Opus is saved under **Configuration**, it stays until you change it there.
+- Claude reads a shorter list of your home, which makes requests cheaper. Hidden devices and device settings are left out until they are needed.
+- While Alfred answers, the Send button is a Stop button. He then tells you what had already run.
+- Alfred checks the fixes he suggests with Home Assistant before he shows them. When an automation has a mistake in it, the plain correction comes first.
+- The Workshop, the chat and "What just happened" are faster. An edit made by hand in a YAML file shows up once Home Assistant has reloaded it.
+
 ## 1.6.0
 
 - The home screen is made for phones. The house has at most three stories and fills the screen, and a tap on a room opens its devices below it. One tap shows what is on, your locks and doors, the climate, your scenes and what just happened.
