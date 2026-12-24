@@ -208,7 +208,7 @@ Risky `control_device` calls (locks, alarms, garage doors, valves, sirens, and s
 - `POST /api/devices` → `devices.press` runs the same `_check` as `control_device`, so a rule added there covers both. It takes only the services in `home.CONTROLS`, so a new control goes there too. What needs a yes waits in `questions.py` for `POST /api/confirm`.
 - `home.describe` leaves out what members may not know about; `may_use` only hides controls, `devices.press` decides.
 - `GET /api/for-now` is the list that replaced the scenes: `for_now.py` puts at most two tips (fixed rules on the current state) before what people usually do by hand around this time. No model. It is for admins, because it tells when people are home, and reads the history only while Ideas is on. Never offer to open or unlock anything there, whatever people usually do.
-- `habits.without_machines` leaves out what follows something else after a steady delay. Without it, "usual" fills with what the lamps' own app does.
+- `habits.without_machines` leaves out what follows something else after a steady delay, nearly every time. Without it, "usual" fills with what the lamps' own app does.
 - `home.describe` lists only scenes with an `id`, those made in Home Assistant or here. Lamp apps add dozens of others; the chat still knows them.
 - `GET /api/activity` is for admins, because the logbook names people. `activity.py` keeps what it read and asks Home Assistant only for what came after.
 - What someone asks from Home is answered there (`talk` in `App.jsx`); a new draft switches to Chat. The message box's text lives in `App.jsx`, so it survives switching.

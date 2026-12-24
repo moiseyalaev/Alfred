@@ -268,11 +268,14 @@ def _is_steady(delays):
 
 
 def without_machines(log, actions):
-    """`presses` without those that a machine made: they come the same time after something else, each time.
+    """`presses` without those that a machine made: the same time after something else, nearly every time that happens.
 
     A change that Home Assistant knows a person made always stays."""
     events = sorted((t, i, s) for i, line in log.timeline.items() for t, s, _ in line)
     when = [e[0] for e in events]
+    happened = defaultdict(list)
+    for t, i, s in events:
+        happened[i, s].append(t)
     by_person = {(t, i) for i, line in log.timeline.items() for t, _, by in line if by == "person"}
     out = {}
     for (ids, state), times in actions.items():
@@ -281,13 +284,29 @@ def without_machines(log, actions):
             for k in range(bisect_left(when, t - WINDOW), bisect_left(when, t)):
                 delays[events[k][1:]][t] = t - when[k]
         machine = set()
-        for before in delays.values():
-            if len(before) >= MIN_DAYS and _is_steady(before.values()):
-                middle = median(before.values())
-                machine |= {t for t, d in before.items() if abs(d - middle) <= STEADY}
+        for before, found in delays.items():
+            if len({log.day(t) for t in found}) < MIN_DAYS or not _is_steady(found.values()):
+                continue
+            middle = median(found.values())
+            if _always_follows(log, happened[before], ids[0], state, times, middle):
+                machine |= {t for t, d in found.items() if abs(d - middle) <= STEADY}
         if left := [t for t in times if t not in machine or any((t, i) in by_person for i in ids)]:
             out[ids, state] = left
     return out
+
+
+def _always_follows(log, triggers, entity_id, state, times, delay):
+    """Whether it follows after `delay` nearly every time there is something to do, if only in the dark or on some days.
+
+    Someone who presses a switch soon after a motion sensor sees them is steady too, but the sensor also
+    sees people who press nothing. When it happens again before the delay is over, a timer starts again."""
+    latest = delay + STEADY
+    chances = [t for t, after in zip(triggers, triggers[1:] + [math.inf]) if after - t > latest and t + latest < log.end
+               and log.state_at(entity_id, t) != state]
+    followed = {t for t in chances if bisect_left(times, t + delay - STEADY) < bisect_right(times, t + latest)}
+    return any(
+        len({log.day(t) for t in here & followed}) >= MIN_DAYS and len(here & followed) >= MIN_STEADY * len(here)
+        for here in ({t for t in chances if holds(log, t)} for holds in WHEN.values()))
 
 
 def near(times, t):

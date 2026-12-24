@@ -79,6 +79,38 @@ async def test_what_a_machine_does_or_is_rare_is_not_usual(monkeypatch, rows):
     assert await show(monkeypatch, [entity("light.lamp"), entity("binary_sensor.motion")], rows) == []
 
 
+def after_motion(delay, also_by_day):
+    """The lamp goes on 2 to 5 seconds after motion at ten in the evening. The sensor also sees people at other times."""
+    r, rows = random.Random(4), []
+    for n in range(14, 0, -1):
+        start = MIDNIGHT - n * DAY
+        hours = [22 + r.uniform(-0.2, 0.2)] + ([r.uniform(8, 21.5) for _ in range(10)] if also_by_day else [])
+        for hour in sorted(hours):
+            t = start + hour * HOUR
+            rows += [row(t, "binary_sensor.motion", "on"), row(t + 90, "binary_sensor.motion", "off")]
+        rows += [row(t + r.uniform(*delay), "light.lamp", "on"), row(t + 1.5 * HOUR, "light.lamp", "off", "automation")]
+    return rows
+
+
+@pytest.mark.parametrize("also_without, expected", [(True, 1), (False, 0)])
+async def test_someone_who_presses_soon_after_the_motion_sensor_is_no_machine(monkeypatch, also_without, expected):
+    found = await show(monkeypatch, [entity("light.lamp", "off")], after_motion((2, 5), also_without))
+    assert len(found) == expected  # with nothing to tell them apart, it counts as a machine
+
+
+async def test_lamps_that_follow_motion_only_in_the_dark_are_a_machine(monkeypatch):
+    rows = after_motion((2, 2.5), False)
+    rows += [row(MIDNIGHT - n * DAY + 11 * HOUR + m * 1200, "binary_sensor.motion", s) for n in range(1, 15) for m in range(6) for s in ("on", "off")]
+    assert await show(monkeypatch, [entity("light.lamp", "off")], rows) == []
+
+
+def test_many_presses_on_one_evening_are_not_yet_a_machine():
+    rows = [row(TEN_PM - DAY + n * 1200 + d, i, s) for n in range(6) for d, i, s in (
+        (0, "binary_sensor.motion", "on"), (3, "light.lamp", "on"), (60, "binary_sensor.motion", "off"), (900, "light.lamp", "off"))]
+    log = habits.Log(rows, PLACE)
+    assert habits.without_machines(log, habits.presses(log)) == habits.presses(log)
+
+
 async def test_a_press_that_a_person_surely_made_counts_even_after_a_steady_delay(monkeypatch):
     rows = [r for base in evenings("binary_sensor.motion", "off")
             for r in (base, {**base, "t": base["t"] + 30, "id": "light.lamp", "by": "person" if base["state"] == "off" else "automation"})]
