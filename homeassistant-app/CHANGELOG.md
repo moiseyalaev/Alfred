@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.8.1
+
+- Ideas now works in homes with a long history. In 1.8.0 the first look asked Home Assistant for too much at once and kept nothing. Alfred now reads one day at a time and leaves out devices that change all the time.
+- "Forget everything" works at once, also while Alfred is looking.
+- Alfred can answer in Home Assistant's voice assistant, so holding the power button on an Android phone can open him. It needs a short setup, described in [the instructions](https://github.com/moiseyalaev/Alfred/blob/main/docs/assist.md). On a locked phone he switches ordinary devices; anything riskier waits for Confirm on Alfred's home screen.
+- Alfred can tell you when spending climbs: each time another $5 is spent on Claude in a billing cycle, you get a notification on your phone or in Home Assistant. Change the amount, choose the phone, send a test or turn it off on the spending screen. The alert itself costs nothing.
+
 ## 1.8.0
 
 - The Workshop has a new tab, Ideas. Once a day, Alfred looks for what you keep doing by hand and notes which automations could do it, then counts how often each idea would have been right. It is an experiment: he doesn't build or change anything, and it costs nothing.
