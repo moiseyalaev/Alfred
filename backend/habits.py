@@ -32,7 +32,6 @@ MIN_DAYS = 5
 MAX_PER_DAY = 40     # nobody switches one thing more often; that is a fault or a program
 MIN_SHARE = 0.6      # of the chances, how often the person really did it
 MIN_LIFT = 2.0       # compared with the same time on other days
-MAX_CHANCE = 0.01    # over everything that was tried
 CLOCK_WIDTH = 45 * 60
 NEAR_SUNSET = 2 * 3600  # further away, the clock says it better
 MIN_EXPLAINED = 0.4  # of all the times it was done, how much one time of day has to cover
@@ -40,6 +39,16 @@ EXACT = 20           # a spread of fewer seconds is a timer, not a person
 STEADY = 2           # so is something that follows after the same time, give or take these seconds,
 MIN_STEADY = 0.8     # this often
 ON_SCHEDULE = {"clock": 80, "sunrise": 180, "sunset": 180}  # seconds in which a schedule fits; `sun_times` is less exact
+
+
+class Limits(NamedTuple):
+    days: int      # on how many days it has to have happened
+    share: float   # of the chances, how often the person really did it
+    chance: float  # that it is luck, over everything that was tried
+
+
+SURE = Limits(MIN_DAYS, MIN_SHARE, 0.01)
+UNSURE = Limits(4, 0.5, 1)  # on made-up homes, 4 of 10 of what only these find turns out right
 
 
 def binomial_tail(hits: int, n: int, p: float) -> float:
@@ -213,7 +222,7 @@ WHEN = {
 }
 
 
-def _followers(log, actions, same_device, automated):
+def _followers(log, actions, same_device, automated, limits):
     """Trigger, then the action within WINDOW."""
     events = sorted((t, i, s) for i, line in log.timeline.items() if i.split(".")[0] in TRIGGERS for t, s, _ in line)
     when = [e[0] for e in events]
@@ -223,33 +232,33 @@ def _followers(log, actions, same_device, automated):
     tried, found = 0, []
     soon = {key: log.usually_soon(key, times) for key, times in actions.items()}
     for (ids, state), times in actions.items():
-        if len({log.day(t) for t in times}) < MIN_DAYS:
+        if len({log.day(t) for t in times}) < limits.days:
             continue
         days = defaultdict(set)
         for t in times:
             for k in range(bisect_left(when, t - WINDOW), bisect_left(when, t - 1)):
                 days[events[k][1:]].add(log.day(t))
         for (trigger, to), seen in days.items():
-            if len(seen) < MIN_DAYS or trigger in ids or same_device(trigger, ids) or automated(trigger, ids):
+            if len(seen) < limits.days or trigger in ids or same_device(trigger, ids) or automated(trigger, ids):
                 continue
             chances = _chances(log, by_trigger[trigger, to], ids[0], state)
             delay = {t: d for t in chances if (d := _delay(times, t)) is not None}
-            if len({log.day(t) for t in delay}) < MIN_DAYS:
+            if len({log.day(t) for t in delay}) < limits.days:
                 continue
             if trigger.startswith("cover.") and ids[0].startswith("cover.") and median(delay.values()) <= COVERS_TOGETHER:
                 continue  # one press for both, though not often enough to count as one group
             for label, holds in WHEN.items():
                 here = [t for t in chances if holds(log, t)]
-                if len(here) < MIN_DAYS:
+                if len(here) < limits.days:
                     continue
                 tried += 1
                 delays = [delay[t] for t in here if t in delay]
-                if len(delays) < MIN_SHARE * len(here):
+                if len(delays) < limits.share * len(here):
                     continue
                 hits = delay.keys() & here
                 hit_days = {log.day(t) for t in hits}
                 share = len(delays) / len(here)
-                if len(hit_days) < MIN_DAYS or share < MIN_SHARE or not lasting(log, here, hits):
+                if len(hit_days) < limits.days or share < limits.share or not lasting(log, here, hits):
                     continue
                 # the same time on other days, when this trigger did not just happen
                 other = [_delay(times, t + d * 86400) is not None for t in here for d in (-3, -2, -1, 1, 2, 3)
@@ -360,17 +369,17 @@ def near(times, t):
     return times[max(0, bisect_left(times, t - WINDOW)):bisect_right(times, t + WINDOW)]
 
 
-def _by_clock(log, actions):
+def _by_clock(log, actions, limits):
     """The same thing at about the same time, by the clock or by the sun."""
     tried, found = 0, []
     for (ids, state), times in actions.items():
-        if len({log.day(t) for t in times}) < MIN_DAYS:
+        if len({log.day(t) for t in times}) < limits.days:
             continue
         for label in ("", "on weekdays", "on weekends"):
             days = [d for d in log.days if label != "on weekdays" or d.weekday() < 5]
             days = [d for d in days if label != "on weekends" or d.weekday() >= 5]
             here = [t for t in times if WHEN[label](log, t)]
-            if len(days) < MIN_DAYS or len(here) < MIN_DAYS:
+            if len(days) < limits.days or len(here) < limits.days:
                 continue
             best = None
             for kind, value in (("clock", log.clock), ("sunset", lambda t: t - log.sun(t)[1])):
@@ -397,10 +406,10 @@ def _by_clock(log, actions):
             per_day = len(here) / len(days)
             # a window placed where it fits best covers more than its share, hence the 3
             usual = min(0.9, 1 - math.exp(-3 * per_day * CLOCK_WIDTH / (16 * 3600)))
-            if hit < MIN_DAYS or hit < MIN_EXPLAINED * len(here) or share < MIN_LIFT * usual or not lasting(log, days, hit_days):
+            if hit < limits.days or hit < MIN_EXPLAINED * len(here) or share < MIN_LIFT * usual or not lasting(log, days, hit_days):
                 continue
             # Weekdays or weekends alone are more tries, so more luck
-            if share < (0.7 if label else MIN_SHARE):
+            if share < (0.7 if label else limits.share):
                 continue
             found.append({"kind": kind, "at": middle, "spread": spread, "only": label, "ids": ids, "state": state,
                           "ran": len(days), "right": hit, "days": hit, "share": share, "usual": usual,
@@ -409,7 +418,7 @@ def _by_clock(log, actions):
 
 
 def find(rows: list[dict], home: Home, *, never=frozenset(), same_device=lambda a, b: False,
-         automated=lambda trigger, ids: False) -> list[dict]:
+         automated=lambda trigger, ids: False, limits: Limits = SURE) -> list[dict]:
     """The habits that are too regular to be luck, best first, at most one per action.
 
     `steady` marks what a machine probably does already, `span` is how many days were searched.
@@ -419,9 +428,14 @@ def find(rows: list[dict], home: Home, *, never=frozenset(), same_device=lambda 
         return []
     log = Log(rows, home)
     actions = {key: times for key, times in presses(log).items() if not never.intersection(key[0])}
-    tried_after, after = _followers(log, actions, same_device, automated)
-    tried_clock, clock = _by_clock(log, actions)
-    sure = [f for f in after + clock if f["luck"] * (tried_after + tried_clock) < MAX_CHANCE]
+    # What a schedule outside Home Assistant did, such as blinds that follow the sun. Home Assistant knows some presses were a person's
+    by_person = {(t, i) for i, line in log.timeline.items() for t, _, by in line if by == "person"}
+    for key, times in actions.items():
+        machine = {t for t in scheduled(log, times) if not any((t, i) in by_person for i in key[0])}
+        actions[key] = [t for t in times if t not in machine]
+    tried_after, after = _followers(log, actions, same_device, automated, limits)
+    tried_clock, clock = _by_clock(log, actions, limits)
+    sure = [f for f in after + clock if f["luck"] * (tried_after + tried_clock) < limits.chance]
     # Something outside Home Assistant already does these, such as a schedule in the Hue app
     timers = {(f["ids"], f["state"]) for f in sure if f.get("spread", EXACT) < EXACT}
     best: dict[tuple, dict] = {}

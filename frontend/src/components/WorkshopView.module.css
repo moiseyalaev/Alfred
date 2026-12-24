@@ -231,5 +231,9 @@
 .section summary { min-height: 44px; align-content: center; border-radius: var(--radius-sm); cursor: pointer; }
 .section summary:focus-visible { outline: 2px solid var(--ha-blue); outline-offset: -2px; }
 
+.pages { display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 13px; color: var(--text-soft); }
+.pages button { min-width: 44px; display: grid; place-items: center; }
+.pages button:disabled { color: var(--text-muted); cursor: default; }
+
 .ideaSettings { margin-top: 12px; padding: 10px 0; border-top: 1px solid var(--border); }
 .ideaSettings .verdict { padding: 0 10px; }
