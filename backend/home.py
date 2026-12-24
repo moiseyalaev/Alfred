@@ -28,7 +28,9 @@ CONTROLS = {
 _NOT_IN_ROOMS = {"scene", "automation"}
 # Temperatures that say nothing about the room
 _NOT_THE_ROOM = {"fridge", "refrigerator", "freezer", "oven", "water", "boiler", "cpu", "processor", "battery", "device", "chip",
-                 "chamber", "nozzle", "extruder", "hotend", "bed"}  # the last ones are parts of a 3D printer
+                 "chamber", "bed", "target", "setpoint"}
+# Only a 3D printer has these. Nothing it measures is the room's, whatever the reading is called
+_PRINTER = {"printer", "nozzle", "extruder", "hotend", "bambu", "bambulab", "prusa", "creality"}
 _NO_STATE = {"unavailable", "unknown", None}
 
 
@@ -117,15 +119,23 @@ def _device(entity: dict, *, may_use: bool) -> dict:
     return out
 
 
+def _words(*texts: Optional[str]) -> set[str]:
+    return set(re.findall(r"[a-z]+", " ".join(t or "" for t in texts).lower()))
+
+
 def _temperature(entities: list[dict]) -> Optional[float]:
     """How warm a room is, from its sensors or else its thermostat."""
-    def words(entity: dict) -> set[str]:
-        return set(re.findall(r"[a-z]+", f"{entity['entity_id']} {_name(entity)}".lower()))
+    def is_printers(entity: dict) -> bool:
+        return bool(_PRINTER & _words(entity["entity_id"], _name(entity), entity.get("device_name"),
+                                      entity.get("manufacturer"), entity.get("model")))
 
+    # One telling name gives away the whole device
+    printers = {e["device_name"] for e in entities if e.get("device_name") and is_printers(e)}
     sensors = [
         _number(e["state"]) for e in entities
         if e["entity_id"].startswith("sensor.") and _attributes(e).get("device_class") == "temperature"
-        and not e.get("category") and not e.get("hidden") and not words(e) & _NOT_THE_ROOM
+        and not e.get("category") and not e.get("hidden") and not _words(e["entity_id"], _name(e)) & _NOT_THE_ROOM
+        and not is_printers(e) and e.get("device_name") not in printers
     ]
     thermostats = [_number(_attributes(e).get("current_temperature")) for e in entities
                    if e["entity_id"].startswith("climate.")]

@@ -8,7 +8,7 @@ from backend import admin_only, devices, home, main, questions
 
 
 def entity(entity_id, /, state="on", area="", **more):
-    known = {k: more.pop(k) for k in ("category", "hidden", "floor_level") if k in more}
+    known = {k: more.pop(k) for k in ("category", "hidden", "floor_level", "device_name", "manufacturer", "model") if k in more}
     return {"entity_id": entity_id, "state": state, "area_name": area, "attributes": more, **known}
 
 
@@ -76,6 +76,19 @@ def test_the_weather_outside():
 def test_a_printers_heat_is_not_the_rooms():
     warm = [entity(f"sensor.p2s_{part}_temperature", "60", "Guest", device_class="temperature") for part in ("chamber", "nozzle", "bed")]
     assert home.describe(warm, True, is_admin=True)["rooms"] == []
+
+
+@pytest.mark.parametrize("printer", [
+    [{"device_name": "P2S", "manufacturer": "Bambu Lab"}],
+    [{"device_name": "3D Printer"}],
+    [{"device_name": "P2S"}, {"device_name": "P2S", "friendly_name": "P2S Nozzle"}],  # known only by another reading of it
+])
+def test_no_reading_of_a_printer_is_the_rooms(printer):
+    seen = home.describe([
+        entity("sensor.guest", "67", "Guest", device_class="temperature", device_name="Room sensor"),
+        *(entity(f"sensor.p2s_{i}", "32", "Guest", device_class="temperature", **about) for i, about in enumerate(printer)),
+    ], True, is_admin=True)
+    assert rooms(seen)["Guest"]["temperature"] == 67
 
 
 @pytest.mark.parametrize("value", ["nan", "unavailable", None, "inf"])
