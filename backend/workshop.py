@@ -124,9 +124,11 @@ def describe(configs: dict[str, dict], entities: list[dict], resolved: dict[str,
     return sorted(found, key=lambda a: (not a["problem"], not a["is_on"], a["name"].lower()))
 
 
-async def overview() -> list[dict]:
-    """Every automation that Home Assistant lets the app read, those with a problem first."""
-    (entities, _), listed = await asyncio.gather(bridge.get_entities(), bridge.list_automations())
+async def read_configs(listed: list[dict], or_saved: bool = False) -> tuple[dict[str, dict], dict[str, dict]]:
+    """(the config of each automation that can be read, what the bridge knows about the opaque ids in them).
+
+    An opaque id that nobody knows any more has an empty dict, and one that couldn't be looked up isn't there.
+    `or_saved`: take the last saved version of an automation that Home Assistant is too slow to give."""
     limit = asyncio.Semaphore(_AT_ONCE)
 
     async def read(automation: dict) -> Optional[dict]:
@@ -134,8 +136,9 @@ async def overview() -> list[dict]:
             try:
                 return await versions.read_listed("automation", automation)
             except Exception as e:
-                log.warning("workshop: could not read automation %s: %s", automation["id"], e)
-                return None
+                log.warning("workshop: could not read automation %s: %r", automation["id"], e)
+                saved = versions.last_saved("automation", automation["id"]) if or_saved else None
+                return saved["config"] if saved else None
 
     async def resolve(opaque: str) -> Optional[dict]:
         async with limit:
@@ -144,6 +147,16 @@ async def overview() -> list[dict]:
             except httpx.HTTPStatusError as e:
                 return {} if e.response.status_code == 404 else None
 
+    configs = {a["id"]: c for a, c in zip(listed, await asyncio.gather(*map(read, listed)), strict=True) if c is not None}
+    opaque = sorted(find_references(list(configs.values()), set())[1])
+    answers = zip(opaque, await asyncio.gather(*map(resolve, opaque)), strict=True)
+    return configs, {i: a for i, a in answers if a is not None}
+
+
+async def overview() -> list[dict]:
+    """Every automation that Home Assistant lets the app read, those with a problem first."""
+    (entities, _), listed = await asyncio.gather(bridge.get_entities(), bridge.list_automations())
+
     async def runs() -> Optional[list[dict]]:
         try:
             return await bridge.get_traces("automation")
@@ -151,8 +164,5 @@ async def overview() -> list[dict]:
             log.warning("workshop: could not read the last runs: %s", e)
             return None
 
-    traces, *read_configs = await asyncio.gather(runs(), *map(read, listed))
-    configs = {a["id"]: c for a, c in zip(listed, read_configs, strict=True) if c is not None}
-    opaque = sorted(find_references(list(configs.values()), set())[1])
-    answers = dict(zip(opaque, await asyncio.gather(*map(resolve, opaque)), strict=True))
+    traces, (configs, answers) = await asyncio.gather(runs(), read_configs(listed))
     return describe(configs, entities, {i: a for i, a in answers.items() if a}, {i for i, a in answers.items() if a == {}}, traces)

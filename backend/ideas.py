@@ -2,7 +2,8 @@
 
 Once a day this reads the new changes, looks for habits, and counts for every idea noted earlier how
 often it would have run since then and how often people did the same thing themselves. So each idea is
-judged on days it wasn't made from. Nothing here writes to Home Assistant or asks Claude anything.
+judged on days it wasn't made from. The same look notes what could be better about the automations that
+are there already, see `improvements.py`. Nothing here writes to Home Assistant or asks Claude anything.
 """
 from __future__ import annotations
 
@@ -14,7 +15,7 @@ import time
 from typing import Any, Optional
 
 from . import bridge_client as bridge
-from . import admin_only, changes, devices, for_now, habits, versions
+from . import admin_only, changes, devices, for_now, habits, improvements, plain_words, versions, workshop
 from .diagnose import find_references
 
 log = logging.getLogger(__name__)
@@ -69,6 +70,8 @@ def _group(idea_id: str, idea: dict, verdict: Optional[str]) -> tuple:
     """Ideas with the same group are one row on the page, with one verdict: one automation could do them all."""
     if idea["kind"] == "after":
         return verdict, "after", idea["trigger"], idea["to"], idea["only"], bool(idea.get("steady")), bool(idea.get("is_unsure"))
+    if idea["kind"] == "better":
+        return verdict, "better", idea["automation"]
     return verdict, "blind" if idea["kind"] == "blind" else idea_id
 
 
@@ -87,27 +90,40 @@ def _id(idea: dict) -> str:
     return hashlib.sha256(json.dumps(what).encode()).hexdigest()[:16]
 
 
-async def _automated() -> list[set[str]]:
-    """What each automation mentions, to leave out what one does already."""
+async def _automations(entities: list[dict]) -> list[improvements.Automation]:
+    """Every automation that can be read, now or from its last saved version, with the entities it mentions."""
+    configs, resolved = await workshop.read_configs(await bridge.list_automations(), or_saved=True)
+    changed = _changed()
+
+    def mentioned(part: Any) -> frozenset[str]:
+        found, opaque = find_references(part, set())
+        return frozenset(found | {i for o in opaque if (i := (resolved.get(o) or {}).get("entity_id"))})
+
     found = []
-    for listed in await bridge.list_automations():
-        try:
-            config = await versions.read_listed("automation", listed)
-        except Exception as exc:
-            log.warning("ideas: could not read automation %s: %s", listed.get("id"), exc)
-            continue
-        found.append(find_references(config or {}, set())[0])
+    for e in entities:
+        attributes = e.get("attributes") or {}
+        key = str(attributes.get("id"))
+        if e["entity_id"].startswith("automation.") and (config := configs.get(key)):
+            found.append(improvements.Automation(
+                e["entity_id"], e["state"] == "on", config, mentioned(plain_words.triggers(config) + plain_words.conditions(config)), mentioned(config),
+                changed.get(key, 0), improvements.timestamp(attributes.get("last_triggered"))))
     return found
 
 
-def _think(entities: list[dict], place: habits.Home, automations: list[set[str]], now: float, look: float) -> None:
+def _changed() -> dict[str, float]:
+    """When each automation was last edited, by its id. The first version is only when the app first saw it."""
+    return {v["entry_id"]: improvements.timestamp(v["last_saved"]) or 0 for v in versions.list_entries()
+            if v["kind"] == "automation" and v["versions"] > 1}
+
+
+def _think(entities: list[dict], place: habits.Home, automations: list[improvements.Automation], now: float, look: float) -> None:
     rows = changes.since()
     known = {e["entity_id"]: e for e in entities}
     device = {i: e.get("device_name") for i, e in known.items()}
     options = {
         "never": frozenset(i for i, e in known.items() if any(map(devices.is_risky_itself, admin_only.reach(e, known)))) | ({r["id"] for r in rows} - known.keys()),
         "same_device": lambda a, ids: bool(device.get(a)) and any(device.get(i) == device[a] for i in ids),
-        "automated": lambda trigger, ids: any(trigger in used and used.intersection(ids) for used in automations),
+        "automated": lambda trigger, ids: any(trigger in a.mentions and a.mentions.intersection(ids) for a in automations),
     }
     rooms: dict[str, dict[str, list[str]]] = {}
     for i, e in known.items():
@@ -136,11 +152,12 @@ def _think(entities: list[dict], place: habits.Home, automations: list[set[str]]
     noted += [(i, now) for i in find([r for r in rows if r["t"] > now - _SEARCHED_DAYS * 86400])]
 
     recent = [r for r in rows if r["t"] > now - 14 * 86400]
-    facts = [{"kind": "undone", **f} for f in habits.undone(recent, place)]
-    facts += [{"kind": "blind", **f} for f in habits.blind_sensors(recent, place, rooms)]
+    blind = habits.blind_sensors(recent, place, rooms)
+    facts = [{"kind": "blind", **f} for f in blind]
     people = [i for i in known if i.startswith("person.")]
     if away := habits.away_but_active(recent, place, people, sensors):
         facts.append({"kind": "away", **away})
+    facts += improvements.find(rows, place, automations, never=options["never"], sensors=sensors, people=set(people), blind=blind, away=away, now=now)
 
     # All the counting comes before the writing, which others have to wait for
     for idea, at in noted:
@@ -152,7 +169,10 @@ def _think(entities: list[dict], place: habits.Home, automations: list[set[str]]
     judged = [(*habits.check(idea, rows, place, at), i) for i, (idea, at) in earlier.items() if "ids" in idea]
     # What isn't seen any more goes, unless it once was a clear habit
     seen = {_id(i) for i in facts + [i for i, _ in noted]}
-    stopped = [(i,) for i, (idea, _) in earlier.items() if ("ids" not in idea or idea.get("is_unsure")) and i not in seen]
+    # An automation that is there but couldn't be read says nothing about what was found earlier
+    unread = {i for i, e in known.items() if i.startswith("automation.") and e["state"] == "on"} - {a.id for a in automations}
+    stopped = [(i,) for i, (idea, _) in earlier.items() if ("ids" not in idea or idea.get("is_unsure"))
+               and i not in seen and idea.get("automation") not in unread]
     with changes.open_db() as conn:
         if not changes.may_write(conn, look):
             return
@@ -187,7 +207,7 @@ async def look() -> None:
         where = await bridge.get_home()
         place = habits.Home(where["time_zone"], where["latitude"], where["longitude"])
         # In a thread, because this can take seconds on a Raspberry Pi
-        await asyncio.to_thread(_think, entities, place, await _automated(), time.time(), look)
+        await asyncio.to_thread(_think, entities, place, await _automations(entities), time.time(), look)
         log.info("ideas: %d new changes, looked in %.1f s", new, time.monotonic() - started)
 
 
@@ -235,7 +255,7 @@ def _action(idea: dict, name) -> str:
 
 def _describe(idea: dict, name) -> tuple[str, str]:
     """An idea as (what to do, why), without a model."""
-    if idea["kind"] == "undone":
+    if idea["kind"] == "undone":  # only if someone judged it before there was `improvements`
         return (f"People undo what an automation does to {name(idea['id'])}",
                 f"An automation switched it {idea['runs']} times in two weeks. On {idea['undone']} days someone switched it back within 5 minutes.")
     if idea["kind"] == "blind":
@@ -286,6 +306,28 @@ def _worth(row: dict, now: float) -> float:
     return (2 * (idea["right"] + (row["right"] or 0)) - idea["ran"] - (row["ran"] or 0)) / days
 
 
+def _improvements(groups: dict[tuple, list], names: dict[str, str], changed: dict[str, float], looked_at: float, now: float) -> list[dict]:
+    """One row for each automation that could be better, what gets in the way most often first."""
+    sections: dict[str, list] = {"best": [], "judged": []}
+    for (verdict, _, automation), found in groups.items():
+        # What was seen before someone changed it says nothing about how it is now. The next look counts again
+        if automation not in names or not verdict and changed.get(automation, 0) + 1 > looked_at:  # versions are saved to the second
+            continue
+        found.sort(key=lambda f: (-improvements.worth(f[1]), f[0]))
+        said = [improvements.describe(f, lambda i: names.get(i, i), now) for _, f in found]
+        seen = " ".join(improvements.for_claude(f, now) for _, f in found)
+        sections["judged" if verdict else "best"].append((-sum(improvements.worth(f) for _, f in found), names[automation], {
+            "id": min(i for i, _ in found), "entity_id": automation, "name": names[automation], "verdict": verdict,
+            "why": said[0][0] + (f", and {len(said) - 1} more" if len(said) > 1 else ""), "lines": [text for _, text in said],
+            "ask": f"Suggest how to improve my automation {automation}. This is what Alfred counted: {seen}",
+        }))
+    for found in sections.values():
+        found.sort(key=lambda i: i[:2])
+    sections["more"] = sections["best"][_BEST:]
+    del sections["best"][_BEST:]
+    return [{**item, "section": section} for section, found in sections.items() for *_, item in found]
+
+
 async def overview() -> dict[str, Any]:
     """Every idea for the page, the best first. `section` says under which heading."""
     entities, _ = await bridge.get_entities()
@@ -295,9 +337,12 @@ async def overview() -> dict[str, Any]:
         rows = conn.execute("SELECT id, idea, noted_at, ran, right, verdict FROM ideas").fetchall()
         kept, first = conn.execute("SELECT COUNT(*), MIN(at) FROM changes").fetchone()
         [left_out] = conn.execute("SELECT COUNT(*) FROM left_out").fetchone()
-    now, groups = time.time(), {}
+    now, groups, better = time.time(), {}, {}
     for idea_id, idea, noted_at, ran, right, verdict in rows:
         idea = json.loads(idea)
+        if idea["kind"] == "better":
+            better.setdefault(_group(idea_id, idea, verdict), []).append((idea_id, idea))
+            continue
         groups.setdefault(_group(idea_id, idea, verdict), []).append(
             {"id": idea_id, "idea": idea, "noted_at": noted_at, "ran": ran, "right": right})
     sections: dict[str, list] = {"best": [], "noticed": [], "more": [], "automated": [], "judged": []}
@@ -315,13 +360,16 @@ async def overview() -> dict[str, Any]:
         }))
     for found in sections.values():
         found.sort(key=lambda i: i[:2])
+    looked_at, edits = changes.get_fact("looked_at"), _changed()
+    changed = {e["entity_id"]: edits.get(str((e.get("attributes") or {}).get("id")), 0) for e in entities if e["entity_id"].startswith("automation.")}
     sections["more"][:0] = sections["best"][_BEST:]  # the less certain ones come last
     del sections["best"][_BEST:]
     return {
+        "improvements": _improvements(better, names, changed, looked_at or 0, now),
         "ideas": [{**idea, "section": section} for section, found in sections.items() for *_, idea in found],
         "is_watching": is_watching(), "is_looking": bool(_running and not _running.done()),
         "has_failed": bool(_running and _running.done() and not _running.cancelled() and _running.exception()),
         "left_out": left_out, "read_at": changes.get_fact("read_at"),
-        "looked_at": changes.get_fact("looked_at"),
+        "looked_at": looked_at,
         "changes": kept, "first_change": first, "keep_days": changes.KEEP_DAYS,
     }

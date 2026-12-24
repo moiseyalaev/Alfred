@@ -143,7 +143,7 @@ async def compare_draft(kind: str, entry_id: str, yaml_content: str) -> list[dic
     return compare(await fetch_current(kind, entry_id) or {}, _without_id(draft))
 
 
-def _latest(kind: str, entry_id: str) -> Optional[dict]:
+def last_saved(kind: str, entry_id: str) -> Optional[dict]:
     with _db() as conn:
         row = conn.execute(
             "SELECT * FROM versions WHERE kind = ? AND entry_id = ? ORDER BY id DESC LIMIT 1",
@@ -245,7 +245,7 @@ def _without_id(config: dict) -> dict:
 
 def _record(kind: str, entry_id: str, config: dict, source: str) -> None:
     """Save a version unless it matches the latest one."""
-    latest = _latest(kind, entry_id)
+    latest = last_saved(kind, entry_id)
     if latest and latest["config"] == config:
         return
     if latest is None and source == EXTERNAL:

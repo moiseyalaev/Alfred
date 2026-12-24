@@ -27,6 +27,17 @@ function noRuns({ is_on: isOn, last_ran: lastRan }) {
   return 'It has not run yet.'
 }
 
+/** An automation as When, Only if and Then. */
+export function Steps({ steps, problem }) {
+  return (
+    <div className={styles.steps}>
+      {PARTS.map(({ part, label, none }) => (
+        <Step key={part} label={label} none={none} lines={steps[part]} isProblem={problem?.part === part} />
+      ))}
+    </div>
+  )
+}
+
 /** One automation in plain words, with what is wrong and its last runs. */
 export default function AutomationDetail({ item, onTurn, onAsk, onEdit }) {
   const { name, description, steps, problem, runs, is_on: isOn } = item
@@ -40,11 +51,7 @@ export default function AutomationDetail({ item, onTurn, onAsk, onEdit }) {
         <button type="button" className={styles.button} onClick={() => onEdit(item)}><Pencil size={15} aria-hidden="true" /> Edit</button>
       </div>
       {description && <p className={styles.description}>{description}</p>}
-      <div className={styles.steps}>
-        {PARTS.map(({ part, label, none }) => (
-          <Step key={part} label={label} none={none} lines={steps[part]} isProblem={problem?.part === part} />
-        ))}
-      </div>
+      <Steps steps={steps} problem={problem} />
       {problem && (
         <div className={styles.verdict}>
           <span className={styles.face}><AlfredFace /></span>

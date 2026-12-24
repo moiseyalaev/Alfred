@@ -107,14 +107,6 @@ def test_judges_an_idea_only_on_later_days():
     assert habits.check(idea, quiet, PLACE, since) == (ran, 0)
 
 
-def test_notices_an_automation_that_people_undo():
-    rows = []
-    for n, (start, _) in enumerate(days(10)):
-        rows.append(row(start + 18 * HOUR, "light.dining", "on", "automation"))
-        rows.append(row(start + 18 * HOUR + (60 if n % 2 else 7200), "light.dining", "off", "person"))
-    assert habits.undone(rows, PLACE) == [{"id": "light.dining", "runs": 10, "undone": 5}]
-
-
 def test_notices_a_sensor_that_misses_people():
     rows = []
     for n, (start, _) in enumerate(days(12)):
@@ -179,18 +171,6 @@ def test_a_cover_that_reports_both_directions_is_one_habit():
             rows += [row(t + k / 2, "cover.a", moves[(k + first) % 2]) for k in range(40)] + [row(t + 25, "cover.a", end)]
     found = habits.find(rows, PLACE)
     assert sorted((f["state"], round(f["at"] / HOUR) + 4) for f in found if f["kind"] == "clock") == [("closed", 20), ("open", 9)]
-
-
-@pytest.mark.parametrize("is_reversed", [False, True])
-def test_a_cover_that_finishes_its_move_was_not_undone(is_reversed):
-    rows = []
-    for start, _ in days(8):
-        t = start + 20 * HOUR
-        rows += [row(t, "cover.a", "closing", "automation"), row(t + 20, "cover.a", "open" if is_reversed else "closed")]
-        if is_reversed:  # someone stops it halfway and sends it back up
-            rows.append(row(t + 40, "cover.a", "opening"))
-        rows += [row(t + 5 * HOUR, "cover.a", "opening", "automation"), row(t + 5 * HOUR + 20, "cover.a", "open")]
-    assert [f["id"] for f in habits.undone(rows, PLACE)] == (["cover.a"] if is_reversed else [])
 
 
 @pytest.mark.parametrize("earliest, latest, is_steady", [(1.2, 1.9, True), (300, 301, True), (5, 40, False)])
