@@ -24,6 +24,9 @@ NOT_BY_HAND = {"automation", "script", "scene", "device"}
 NO_STATE = {"unavailable", "unknown", None, ""}
 WINDOW = 600         # an action this many seconds after a trigger may belong to it
 TOGETHER = 4         # changes this close are one press: a room and its bulbs
+COVERS_TOGETHER = 60  # blinds that one button moves report it one after another
+MOVES = {"opening": "open", "closing": "closed"}  # a cover counts from the moment it starts to move
+SETTLES = 180        # what a cover reports this soon after that is where it came to rest, not another press
 MIN_DAYS = 5
 MAX_PER_DAY = 40     # nobody switches one thing more often; that is a fault or a program
 MIN_SHARE = 0.6      # of the chances, how often the person really did it
@@ -33,6 +36,8 @@ CLOCK_WIDTH = 45 * 60
 NEAR_SUNSET = 2 * 3600  # further away, the clock says it better
 MIN_EXPLAINED = 0.4  # of all the times it was done, how much one time of day has to cover
 EXACT = 20           # a spread of fewer seconds is a timer, not a person
+STEADY = 2           # so is something that follows after the same time, give or take these seconds,
+MIN_STEADY = 0.8     # this often
 
 
 def binomial_tail(hits: int, n: int, p: float) -> float:
@@ -69,11 +74,16 @@ class Log:
         self._day = {}
         self.tz, self.lat, self.lon = ZoneInfo(home.time_zone), home.latitude, home.longitude
         self.timeline = defaultdict(list)   # id -> [(t, state, by)], real changes only
-        last = {}
+        last, moved = {}, {}
         for r in sorted(rows, key=lambda r: r["t"]):
             i, state = r["id"], r["state"]
             if state in NO_STATE:
                 continue            # coming back after a restart isn't a change unless the state differs
+            if i.startswith("cover."):
+                if state in MOVES:
+                    state, moved[i] = MOVES[state], r["t"]
+                elif r["t"] - moved.get(i, -math.inf) < SETTLES:
+                    continue        # halfway down reports "open", but someone closed it
             if last.get(i) == state and not i.startswith("scene."):
                 continue
             last[i] = state
@@ -135,6 +145,10 @@ def lasting(log, moments, hits):
     return all(sum(half) >= 0.5 * len(half) for half in halves)
 
 
+def together(entity_id):
+    return COVERS_TOGETHER if entity_id.startswith("cover.") else TOGETHER
+
+
 def presses(log):
     """What was switched by hand: {(ids switched together, state): [t]}. A room and its bulbs become one."""
     changes = sorted((t, i, s) for i, line in log.timeline.items() if i.split(".")[0] in ACTIONS
@@ -143,9 +157,9 @@ def presses(log):
     at = 0
     for k, (t, i, s) in enumerate(changes):
         count[i] += 1
-        while changes[at][0] < t - TOGETHER:
+        while changes[at][0] < t - COVERS_TOGETHER:
             at += 1
-        for other in {changes[j][1] for j in range(at, k) if changes[j][2] == s} - {i}:
+        for other in {o for u, o, state in changes[at:k] if state == s and t - u <= min(together(i), together(o))} - {i}:
             both[tuple(sorted((i, other)))] += 1
     parent = {i: i for i in count}
 
@@ -163,7 +177,7 @@ def presses(log):
     out = defaultdict(list)
     for t, i, s in changes:
         times = out[group[i], "on" if i.startswith("scene.") else s]
-        if not times or t - times[-1] > TOGETHER:
+        if not times or t - times[-1] > together(i):
             times.append(t)
     return {key: times for key, times in out.items() if len(times) <= MAX_PER_DAY * len(log.days)}
 
@@ -200,6 +214,8 @@ def _followers(log, actions, same_device, automated):
             delay = {t: d for t in chances if (d := _delay(times, t)) is not None}
             if len({log.day(t) for t in delay}) < MIN_DAYS:
                 continue
+            if trigger.startswith("cover.") and ids[0].startswith("cover.") and median(delay.values()) <= COVERS_TOGETHER:
+                continue  # one press for both, though not often enough to count as one group
             for label, holds in WHEN.items():
                 here = [t for t in chances if holds(log, t)]
                 if len(here) < MIN_DAYS:
@@ -225,7 +241,7 @@ def _followers(log, actions, same_device, automated):
                 explains = sum(any(0 < t - x <= WINDOW for x in near(here, t)) for t in times) / len(times)
                 found.append({"kind": "after", "trigger": trigger, "to": to, "only": label, "ids": ids, "state": state,
                               "ran": len(here), "right": len(delays), "days": len(hit_days), "share": share, "usual": usual,
-                              "delay": median(delays), "explains": explains, "luck": binomial_tail(len(delays), len(here), usual)})
+                              "delay": median(delays), "steady": _is_steady(delays), "explains": explains, "luck": binomial_tail(len(delays), len(here), usual)})
     return tried, found
 
 
@@ -243,6 +259,12 @@ def _delay(times, t):
     """How long after `t` it was done, or None if that took longer than WINDOW."""
     k = bisect_right(times, t)
     return times[k] - t if k < len(times) and times[k] - t <= WINDOW else None
+
+
+def _is_steady(delays):
+    """Whether it follows after the same time each time, as a machine does. People vary."""
+    middle = median(delays)
+    return sum(abs(d - middle) <= STEADY for d in delays) >= MIN_STEADY * len(delays)
 
 
 def near(times, t):
@@ -301,6 +323,8 @@ def find(rows: list[dict], home: Home, *, never=frozenset(), same_device=lambda 
          automated=lambda trigger, ids: False) -> list[dict]:
     """The habits that are too regular to be luck, best first, at most one per action.
 
+    `steady` marks what a machine probably does already, `span` is how many days were searched.
+
     `never`: entity ids that no idea may switch. `automated`: whether an automation does this already."""
     if not rows:
         return []
@@ -314,6 +338,7 @@ def find(rows: list[dict], home: Home, *, never=frozenset(), same_device=lambda 
     best: dict[tuple, dict] = {}
     for f in sure:
         # A plain rule wins over a narrower one that is hardly better
+        f["span"] = len(log.days)
         f["score"] = f["share"] * (0.4 + 0.6 * f["explains"]) * (0.93 if f["only"] else 1)
         key = f["ids"], f["state"]
         if key not in timers and (key not in best or f["score"] > best[key]["score"]):

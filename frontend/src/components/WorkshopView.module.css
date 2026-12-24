@@ -226,5 +226,10 @@
   .titleRow h2 { flex-basis: 100%; }
 }
 
+.section h3,
+.section summary { padding: 10px; font-size: 13px; font-weight: 600; color: var(--text-soft); }
+.section summary { min-height: 44px; align-content: center; border-radius: var(--radius-sm); cursor: pointer; }
+.section summary:focus-visible { outline: 2px solid var(--ha-blue); outline-offset: -2px; }
+
 .ideaSettings { margin-top: 12px; padding: 10px 0; border-top: 1px solid var(--border); }
 .ideaSettings .verdict { padding: 0 10px; }

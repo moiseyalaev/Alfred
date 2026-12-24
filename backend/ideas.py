@@ -24,6 +24,8 @@ _RETRY = 600
 # The first time, the last days are left out of the search, so that there is something to judge ideas by at once
 _JUDGED_DAYS = 3
 _PRESENCE = {"motion", "occupancy", "presence"}
+_RULES = 2  # raise it when `habits` finds other things, so that ideas from the old rules go
+_BEST = 5
 _SEARCHED_DAYS = 45  # more finds hardly anything new and takes longer
 _look_lock = asyncio.Lock()
 _running: Optional[asyncio.Task] = None
@@ -61,10 +63,20 @@ def forget() -> None:
     _running = None  # so that the next look doesn't join it
 
 
+def _group(idea_id: str, idea: dict, verdict: Optional[str]) -> tuple:
+    """Ideas with the same group are one row on the page, with one verdict: one automation could do them all."""
+    if idea["kind"] == "after":
+        return verdict, "after", idea["trigger"], idea["to"], idea["only"], bool(idea.get("steady"))
+    return verdict, "blind" if idea["kind"] == "blind" else idea_id
+
+
 def judge(idea_id: str, verdict: Optional[str]) -> bool:
     with changes.open_db() as conn:
         _create_table(conn)
-        return conn.execute("UPDATE ideas SET verdict = ? WHERE id = ?", (verdict, idea_id)).rowcount == 1
+        groups = {i: _group(i, json.loads(idea), was) for i, idea, was in conn.execute("SELECT id, idea, verdict FROM ideas")}
+        same = [(verdict, i) for i, group in groups.items() if group == groups.get(idea_id)]
+        conn.executemany("UPDATE ideas SET verdict = ? WHERE id = ?", same)
+        return bool(same)
 
 
 def _id(idea: dict) -> str:
@@ -108,8 +120,10 @@ def _think(entities: list[dict], place: habits.Home, automations: list[set[str]]
     noted: list[tuple[dict, float]] = []
     with changes.open_db() as conn:
         _create_table(conn)
-        earlier = {i: (json.loads(idea), at) for i, idea, at in conn.execute("SELECT id, idea, noted_at FROM ideas")}
-    if not earlier:
+        has_new_rules = changes.get_fact("rules") != _RULES
+        earlier = {i: (json.loads(idea), at) for i, idea, at in conn.execute(
+            "SELECT id, idea, noted_at FROM ideas WHERE verdict IS NOT NULL OR NOT ?", (has_new_rules,))}
+    if not earlier or has_new_rules:
         until = now - _JUDGED_DAYS * 86400
         noted += [(i, until) for i in habits.find([r for r in rows if r["t"] < until], place, **options)]
     noted += [(i, now) for i in habits.find([r for r in rows if r["t"] > now - _SEARCHED_DAYS * 86400], place, **options)]
@@ -123,19 +137,25 @@ def _think(entities: list[dict], place: habits.Home, automations: list[set[str]]
 
     # All the counting comes before the writing, which others have to wait for
     for idea, at in noted:
-        earlier.setdefault(_id(idea), (idea, at))
+        was, _ = earlier.setdefault(_id(idea), (idea, at))
+        if was.get("trigger") == idea.get("trigger") and "steady" in idea:
+            was["steady"] = idea["steady"]  # clearer with every day
     judged = [(*habits.check(idea, rows, place, at), i) for i, (idea, at) in earlier.items() if "ids" in idea]
     stopped = [(i,) for i, (idea, _) in earlier.items() if "ids" not in idea and i not in {_id(f) for f in facts}]
     with changes.open_db() as conn:
         if not changes.may_write(conn, look):
             return
+        if has_new_rules:
+            conn.execute("DELETE FROM ideas WHERE verdict IS NULL")
         conn.executemany("INSERT OR IGNORE INTO ideas (id, idea, noted_at) VALUES (?, ?, ?)",
                          [(_id(i), json.dumps(i), at) for i, at in noted])
+        conn.executemany("UPDATE ideas SET idea = ? WHERE id = ?",
+                         [(json.dumps(idea), i) for i, (idea, _) in earlier.items() if "steady" in idea])
         conn.executemany("INSERT INTO ideas (id, idea, noted_at) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET idea = excluded.idea",
                          [(_id(f), json.dumps(f), now) for f in facts])
         conn.executemany("UPDATE ideas SET ran = ?, right = ? WHERE id = ?", judged)
         conn.executemany("DELETE FROM ideas WHERE id = ? AND verdict IS NULL", stopped)
-        conn.execute("INSERT OR REPLACE INTO facts VALUES ('looked_at', ?)", (now,))
+        conn.execute("INSERT OR REPLACE INTO facts VALUES ('looked_at', ?), ('rules', ?)", (now, _RULES))
 
 
 async def look() -> None:
@@ -189,6 +209,17 @@ def _duration(seconds: float) -> str:
     return f"{round(seconds / 60)} minutes"
 
 
+def _action(idea: dict, name) -> str:
+    names = [name(i) for i in idea["ids"]]
+    what = " and ".join(names) if len(names) < 3 else f"{names[0]} and {len(names) - 1} more"
+    kind, state = idea["ids"][0].split(".", 1)[0], idea["state"]
+    if kind == "scene":
+        return f"start {what}"
+    if kind == "cover" and state in ("open", "closed"):
+        return f"{'open' if state == 'open' else 'close'} {what}"
+    return f"turn {state} {what}" if state in ("on", "off") else f"set {what} to {state}"
+
+
 def _describe(idea: dict, name) -> tuple[str, str]:
     """An idea as (what to do, why), without a model."""
     if idea["kind"] == "undone":
@@ -201,16 +232,15 @@ def _describe(idea: dict, name) -> tuple[str, str]:
     if idea["kind"] == "away":
         return ("Check more than phones before treating the home as empty",
                 f"Everyone's phone was away {idea['times']} times in two weeks. {idea['active']} of those times a sensor or switch still noticed someone.")
-    names = [name(i) for i in idea["ids"]]
-    what = " and ".join(names) if len(names) < 3 else f"{names[0]} and {len(names) - 1} more"
-    is_scene = idea["ids"][0].startswith("scene.")
-    then = f"start {what}" if is_scene else f"turn {idea['state']} {what}" if idea["state"] in ("on", "off") else f"set {what} to {idea['state']}"
+    then = _action(idea, name)
     only = f" {idea['only']}" if idea["only"] else ""
     days = f"You did this on {idea['right']} of {idea['ran']} days."
     if idea["kind"] == "after":
-        to = {"on": "turns on", "off": "turns off", "home": "comes home", "away": "leaves"}.get(idea["to"], f"changes to {idea['to']}")
+        often = f"{idea['right']} of {idea['ran']} times, usually after {_duration(idea['delay'])}."
+        to = {"on": "turns on", "off": "turns off", "home": "comes home", "away": "leaves", "open": "opens", "closed": "closes"}.get(idea["to"], f"changes to {idea['to']}")
         return (f"When {name(idea['trigger'])} {to}{only}, {then}",
-                f"You did this {idea['right']} of {idea['ran']} times, usually after {_duration(idea['delay'])}.")
+                f"This happened {often} The time in between hardly varies, so something else probably does it already, "
+                "such as the lamps' own app, or one switch works both." if idea.get("steady") else f"You did this {often}")
     if idea["kind"] == "clock":
         minutes = round(idea["at"] / 60) + 240
         return f"At about {minutes // 60 % 24:02}:{minutes % 60:02}{only}, {then}", days
@@ -218,8 +248,33 @@ def _describe(idea: dict, name) -> tuple[str, str]:
     return f"{abs(minutes)} minutes {'before' if minutes < 0 else 'after'} sunset{only}, {then}", days
 
 
+def _describe_all(ideas: list[dict], name) -> tuple[str, str, list[str]]:
+    """Ideas of one group as (what to do, why, one line for each)."""
+    if len(ideas) == 1:
+        return *_describe(ideas[0], name), []
+    if ideas[0]["kind"] == "blind":
+        return (f"Don't rely on these {len(ideas)} sensors alone",
+                "Someone used a switch in the same room and they noticed nobody. Presses from a phone count too, "
+                "so some of those can be from elsewhere.",
+                [f"{name(i['id'])} in {i['room']}: missed {i['missed']} of {i['presses']}" for i in ideas])
+    first, why = _describe(ideas[0], name)
+    others = [_action(i, name) for i in ideas[1:]]
+    title = f"{first} and {others[0]}" if len(others) == 1 else f"{first} and {len(others)} more things"
+    why = "One automation could do all of this." if not ideas[0].get("steady") else (
+        "The time in between hardly varies, so something else probably does this already, such as the lamps' own app.")
+    lines = [_action(i, name) + f": {i['right']} of {i['ran']} times, usually after {_duration(i['delay'])}" for i in ideas]
+    return title, why, [line[0].upper() + line[1:] for line in lines]
+
+
+def _worth(row: dict, now: float) -> float:
+    """How many presses it would save a day, less the times it would be wrong."""
+    idea = row["idea"]
+    days = idea.get("span", _JUDGED_DAYS) + max(0, now - row["noted_at"]) / 86400
+    return (2 * (idea["right"] + (row["right"] or 0)) - idea["ran"] - (row["ran"] or 0)) / days
+
+
 async def overview() -> dict[str, Any]:
-    """Every idea for the page, those not judged yet first."""
+    """Every idea for the page, the best first. `section` says under which heading."""
     entities, _ = await bridge.get_entities()
     names = {e["entity_id"]: (e.get("attributes") or {}).get("friendly_name") or e["entity_id"] for e in entities}
     with changes.open_db() as conn:
@@ -227,16 +282,30 @@ async def overview() -> dict[str, Any]:
         rows = conn.execute("SELECT id, idea, noted_at, ran, right, verdict FROM ideas").fetchall()
         kept, first = conn.execute("SELECT COUNT(*), MIN(at) FROM changes").fetchone()
         [left_out] = conn.execute("SELECT COUNT(*) FROM left_out").fetchone()
-    ideas = []
+    now, groups = time.time(), {}
     for idea_id, idea, noted_at, ran, right, verdict in rows:
         idea = json.loads(idea)
-        name, why = _describe(idea, lambda i: names.get(i, i))
-        ideas.append({
-            "id": idea_id, "name": name, "why": why, "noted_at": noted_at, "verdict": verdict,
-            "since": {"ran": ran, "right": right} if "ids" in idea else None,
-        })
+        groups.setdefault(_group(idea_id, idea, verdict), []).append(
+            {"id": idea_id, "idea": idea, "noted_at": noted_at, "ran": ran, "right": right})
+    sections: dict[str, list] = {"best": [], "noticed": [], "more": [], "automated": [], "judged": []}
+    for (verdict, *_), group in groups.items():
+        can_do = "ids" in group[0]["idea"]
+        if can_do:
+            group.sort(key=lambda r: (-_worth(r, now), r["id"]))
+        name, why, lines = _describe_all([r["idea"] for r in group], lambda i: names.get(i, i))
+        is_steady = group[0]["idea"].get("steady")
+        section = "judged" if verdict else "noticed" if not can_do else "automated" if is_steady else "best"
+        sections[section].append((-sum(_worth(r, now) for r in group) if can_do else 0, name, {
+            "id": min(r["id"] for r in group), "name": name, "why": why, "lines": lines, "verdict": verdict,
+            "noted_at": max(r["noted_at"] for r in group),
+            "since": {k: sum(r[k] or 0 for r in group) for k in ("ran", "right")} if can_do else None,
+        }))
+    for found in sections.values():
+        found.sort(key=lambda i: i[:2])
+    sections["more"] = sections["best"][_BEST:]
+    del sections["best"][_BEST:]
     return {
-        "ideas": sorted(ideas, key=lambda i: (i["verdict"] is not None, i["since"] is None, -i["noted_at"], i["name"])),
+        "ideas": [{**idea, "section": section} for section, found in sections.items() for *_, idea in found],
         "is_watching": is_watching(), "is_looking": bool(_running and not _running.done()),
         "has_failed": bool(_running and _running.done() and not _running.cancelled() and _running.exception()),
         "left_out": left_out, "read_at": changes.get_fact("read_at"),
