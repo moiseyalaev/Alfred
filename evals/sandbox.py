@@ -233,6 +233,41 @@ class Sandbox:
             self._websocket(token, [
                 {"type": "config/entity_registry/update", "entity_id": e, "area_id": area_id} for e in entity_ids
             ])
+        self._rooms = self.organized()
+
+    def organized(self) -> dict:
+        """The rooms and floors, and each entity's own room, name and whether it is hidden."""
+        areas, floors, devices, entities = self._websocket(self._token, [
+            {"type": f"config/{kind}_registry/list"} for kind in ("area", "floor", "device", "entity")])
+        rooms = {a["area_id"]: a["name"] for a in areas}
+        floor_names = {f["floor_id"]: f["name"] for f in floors}
+        return {
+            "rooms": {a["name"]: floor_names.get(a["floor_id"]) for a in areas},
+            "floors": sorted(floor_names.values()),
+            "devices": {d["name_by_user"] or d["name"]: rooms.get(d["area_id"]) for d in devices},
+            "entities": {e["entity_id"]: (rooms.get(e["area_id"]), e["name"], bool(e["hidden_by"])) for e in entities},
+        }
+
+    def _reset_rooms(self) -> None:
+        now, before = self.organized(), self._rooms
+        entities = {e: old for e, old in before["entities"].items() if now["entities"].get(e, old) != old}
+        if not entities and all(now[part] == before[part] for part in ("rooms", "floors")):
+            return
+        areas, floors = self._websocket(self._token, [
+            {"type": "config/area_registry/list"}, {"type": "config/floor_registry/list"}])
+        ids = {a["name"]: a["area_id"] for a in areas}
+        for name in before["rooms"].keys() - ids.keys():
+            ids[name] = self._websocket(self._token, [{"type": "config/area_registry/create", "name": name}])[0]["area_id"]
+        self._websocket(self._token, [
+            *({"type": "config/entity_registry/update", "entity_id": e, "area_id": ids.get(room), "name": name,
+               "hidden_by": "user" if hidden else None} for e, (room, name, hidden) in entities.items()),
+            *({"type": "config/area_registry/delete", "area_id": i} for name, i in ids.items() if name not in before["rooms"]),
+            *({"type": "config/floor_registry/delete", "floor_id": f["floor_id"]} for f in floors),
+        ])
+        # A room that was removed comes back with another id, and its devices were in it
+        self._websocket(self._token, [
+            {"type": "config/entity_registry/update", "entity_id": e, "area_id": ids[room]}
+            for e, (room, _, _) in before["entities"].items() if room in ids])
 
     # What a test does to the home, behind the app's back
 
@@ -326,8 +361,9 @@ class Sandbox:
         self.call("system_log.clear")
 
     def reset(self) -> None:
-        """Put every device, sensor, automation, script and scene back to how it started."""
+        """Put every device, sensor, room, automation, script and scene back to how it started."""
         self._reset_hub()
+        self._reset_rooms()
         # Home Assistant keeps automations that a reload doesn't change, also while they count down a "for".
         # Off and on again stops that, or one of them switches a lamp off during the next case.
         self.call("automation.turn_off", entity_id="all")

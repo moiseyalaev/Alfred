@@ -303,6 +303,20 @@ async def repair(action: str, target: str) -> dict:
     return r.json()
 
 
+async def get_registry() -> dict:
+    """HA's {floors, areas, devices, entities} registries, read from HA just now."""
+    r = await get_client().get(f"{settings.bridge_url}/registry", timeout=30)
+    r.raise_for_status()
+    return r.json()
+
+
+async def change_registry(changes: list[dict]) -> dict:
+    """Make changes [{command, fields}] in order. Returns {done, error}: how many were made, and why HA refused the next."""
+    r = await get_client().post(f"{settings.bridge_url}/registry", json={"changes": changes}, timeout=30)
+    r.raise_for_status()
+    return r.json()
+
+
 async def notify(phone: str, notification_id: str, title: str, message: str) -> None:
     """Send a message to a phone, or with phone "" to the notifications in HA's sidebar."""
     r = await get_client().post(

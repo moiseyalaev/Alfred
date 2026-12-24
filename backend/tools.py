@@ -14,6 +14,7 @@ from . import bridge_client as bridge
 from . import connections
 from . import devices
 from . import logs
+from . import organize
 from . import repairs
 from . import scenes
 from . import setup_forms
@@ -30,6 +31,7 @@ _SUPERVISOR_LOGS = {"home_assistant_full": "core", "supervisor": "supervisor", "
 
 TOOLS = [
     devices.TOOL,
+    organize.TOOL,
     {
         "name": "get_entity_details",
         "description": (
@@ -50,7 +52,8 @@ TOOLS = [
     {
         "name": "find_entities",
         "description": (
-            "Search every entity in the home by name, id or area, with its current state. The "
+            "Search every entity in the home by name, id, area, device, maker or model, with its "
+            "current state. The word unassigned finds what is in no room. The "
             "entity list you were given has no sensors or settings of devices: use this to find them (motion, "
             "occupancy, temperature, doors, batteries...) before you use one in YAML or answer "
             "a question about one. Read-only."
@@ -568,8 +571,8 @@ GET_HELP = {
 # Everything that drafts or diagnoses is left to the expert, and so is any tool added later
 # that isn't listed here.
 _CHAT_TOOL_NAMES = {
-    "control_device", "get_entity_details", "find_entities", "list_existing", "read_existing",
-    "get_history", "choose_solution", "create_automation", "create_script",
+    "control_device", "organize_home", "get_entity_details", "find_entities", "list_existing",
+    "read_existing", "get_history", "choose_solution", "create_automation", "create_script",
     "create_scene",
 }
 CHAT_TOOLS = [t for t in TOOLS if t["name"] in _CHAT_TOOL_NAMES] + [HAND_OFF]
@@ -584,7 +587,7 @@ MAX_FOUND = 40  # keeps one lookup cheap in a home with hundreds of sensors
 # Tools that change the draft in the side panel, so the frontend needs the new one.
 DRAFT_TOOLS = {"propose_automation", "propose_script", "propose_scene", "choose_solution"}
 CREATE_TOOLS = {"create_automation", "create_script", "create_scene"}
-CHANGES_HOME = CREATE_TOOLS | {"control_device"}  # once begun, Stop waits for these. It cancels all others
+CHANGES_HOME = CREATE_TOOLS | {"control_device", "organize_home"}  # once begun, Stop waits for these. It cancels all others
 
 
 # What these return can hold sentences written by a stranger, to make the model do something. Once
@@ -630,6 +633,9 @@ async def dispatch(block, session: dict, confirmed: bool, *, is_admin: bool, rea
 
     if name == "control_device":
         return await devices.control(inp, session, is_admin=is_admin, always_confirm=read_outside_text)
+
+    if name == "organize_home":
+        return await devices.organize_home(inp, session, is_admin=is_admin, always_confirm=read_outside_text)
 
     if name in ("propose_automation", "propose_script", "propose_scene"):
         return await _propose(name.removeprefix("propose_"), inp, session)
@@ -814,13 +820,21 @@ def _find_entities(entities: list[dict], query: str) -> dict:
         attributes = e.get("attributes") or {}
         name, area = attributes.get("friendly_name") or "", e.get("area_name") or ""
         kind = attributes.get("device_class") or ""
-        text = f"{e['entity_id']} {name} {area} {kind}".lower().replace("_", " ")
+        device = e.get("device_name") or ""
+        text = " ".join((
+            e["entity_id"], name, area or organize.NO_ROOM, kind, device, e.get("manufacturer") or "", e.get("model") or "",
+        )).lower().replace("_", " ")
         if all(w in text for w in words):
             unit = attributes.get("unit_of_measurement")
-            found.append({
+            entry = {
                 "entity_id": e["entity_id"], "name": name, "area": area,
                 "state": f"{e['state']} {unit}" if unit else e["state"],
-            })
+            }
+            if device and device.lower() not in name.lower():
+                entry["device"] = device
+            if e.get("hidden"):
+                entry["hidden"] = True
+            found.append(entry)
     found.sort(key=lambda e: e["entity_id"])
     return {"entities": found[:MAX_FOUND], "more_not_shown": max(0, len(found) - MAX_FOUND)}
 

@@ -67,6 +67,7 @@ class Home:
         self.connect_hub = sandbox.connect_hub
         self.break_hub = sandbox.break_hub
         self.hubs = sandbox.hubs
+        self.organized = sandbox.organized
         self._automations_before = sandbox.automations()
 
     def add_automation(self, automation_id: str, config: dict) -> str:

@@ -17,6 +17,7 @@ import httpx
 
 from . import admin_only
 from . import bridge_client as bridge
+from . import organize
 from . import repairs
 from .stopping import Stop
 
@@ -285,9 +286,18 @@ async def press(ids: list[str], service: str, data: dict, *, is_admin: bool) -> 
 
 
 async def run(call: dict) -> str:
-    """Do a call or a repair that needs no further yes. Returns what went wrong, or nothing."""
-    ok, message = await repairs.run(call) if "repair" in call else (await _run(call))[:2]
+    """Do a call of any kind that needs no further yes. Returns what went wrong, or nothing."""
+    ok, message = await _run_other(call) or (await _run(call))[:2]
     return "" if ok else message
+
+
+async def _run_other(call: dict) -> Optional[tuple[bool, str]]:
+    """Do a held call that doesn't switch a device. Returns None for one that does."""
+    if "repair" in call:
+        return await repairs.run(call)
+    if "organize" in call:
+        return (await organize.run(call))[:2]
+    return None
 
 
 # Assist also opens on a locked phone, so anyone could say yes there; see assist.py
@@ -324,6 +334,23 @@ async def hold_repair(inp: dict, session: dict) -> str:
         return f"Nothing was changed: could not look it up in Home Assistant ({e})."
 
 
+async def organize_home(inp: dict, session: dict, *, is_admin: bool, always_confirm: bool = False) -> str:
+    """Handle an organize_home tool call: do it, or hold it for the user's confirmation."""
+    if not is_admin or session.get("spoken"):  # neither has the tool
+        return f"Nothing was changed: {_ADMINS_ONLY}"
+    try:
+        call, needs_yes = await organize.prepare(inp, is_risky_itself)
+    except organize.CantOrganize as e:
+        return f"Nothing was changed: {e}."
+    except httpx.HTTPError as e:
+        return f"Nothing was changed: could not read the rooms and devices from Home Assistant ({e})."
+    if always_confirm or needs_yes:
+        return _hold(call, session)
+    ok, message, now = await organize.run(call)
+    _emit(session, {"device_action": {"text": call["text"] if ok else message, "ok": ok}})
+    return organize.result_for_model(call, ok, message, now)
+
+
 def finished_reply(calls: list[dict], results: list[str]) -> Optional[str]:
     """The reply the model wrote in advance, if every call of its turn is confirmed.
 
@@ -331,7 +358,7 @@ def finished_reply(calls: list[dict], results: list[str]) -> Optional[str]:
     model has to see the results: something failed, waits for a yes or can't be checked.
     """
     for call, result in zip(calls, results, strict=True):
-        if call["name"] != TOOL["name"]:
+        if call["name"] not in (TOOL["name"], organize.TOOL["name"]):
             return None
         try:
             if not json.loads(result)["confirmed"]:
@@ -399,8 +426,8 @@ async def answer_pending(session: dict, message: str, decision: Optional[dict], 
         if stop and stop.pressed:
             lines.append(f"{call['text']}: stopped before it began.")
             continue
-        if "repair" in call:
-            lines.append((await repairs.run(call))[1])
+        if other := await _run_other(call):
+            lines.append(other[1])
             continue
         ok, text, states = await _run(call)
         if ok and states and call["domain"] not in _STATELESS_DOMAINS:
