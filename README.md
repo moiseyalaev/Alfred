@@ -178,6 +178,12 @@ Rooms go on the floors you set in Home Assistant (Settings, Areas), in at most t
 
 The controls follow the same rules as the chat: locks, garage doors and the like ask you to confirm, and members only get what they may use.
 
+## Ideas from your own habits
+
+The Ideas tab of the workshop is an experiment. Once a day, Alfred looks at what happened at home and notes what you keep doing by hand, such as switching on the hallway light when the front door opens after dark. He also notes automations that people keep undoing, and motion sensors that miss people. Then he counts how often each idea would have been right on the days that follow, so you can judge it. He doesn't build or change anything, and Claude isn't used, so it costs nothing.
+
+For this he keeps 90 days of changes of lights, switches, doors, motion sensors and who is home, in `changes.db` next to the chats. He stores that a person did something, not who, and "away" instead of a place. Only admins can see it, it isn't sent anywhere, and "Forget everything" deletes it and stops him.
+
 ## The workshop
 
 The second tab, for admins, has two lists:
@@ -357,7 +363,7 @@ EXPERT_MODEL=claude-opus-5-6 just evals -k test_automations   # only the model t
 | `SPEECH_MODEL` | backend | Folder of the local speech model, default `speech/model` |
 | `SPEECH` | Docker Compose | `true` builds local speech recognition into the image, default `false` |
 | `SIMULATOR` | Docker Compose | `false` leaves the simulator out of the image, default `true` |
-| `VERSION_SYNC_SECONDS` | backend | How often to look for changes made outside the app, default `300`; `0` turns it off |
+| `VERSION_SYNC_SECONDS` | backend | How often to look for changes made outside the app, default `300`; `0` turns that and the daily look for ideas off |
 
 The entity domains included in context (lights, switches, climate, covers, media players, scenes, scripts and a few more) are set at the top of `backend/claude_client.py`.
 

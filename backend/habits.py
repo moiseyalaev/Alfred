@@ -1,0 +1,381 @@
+"""Finds what people keep doing by hand that an automation could do. No model, only counting.
+
+`find` looks for two kinds of habits: something that follows something else ("when the front door opens
+after dark, the hallway light goes on") and something at a regular time, by the clock or by sunset. It
+compares with the same time on other days, or a sensor that fires all day would seem to cause everything.
+
+A change is {t, id, state, by}: seconds since 1970, entity id, new state, and who, as in `changes.py`.
+"""
+from __future__ import annotations
+
+import math
+from bisect import bisect_left, bisect_right
+from collections import defaultdict
+from datetime import datetime, timedelta
+from statistics import median, pstdev
+from typing import NamedTuple
+from zoneinfo import ZoneInfo
+
+# What an idea may switch, unless the caller leaves it out for being risky
+ACTIONS = {"light", "switch", "fan", "media_player", "humidifier", "climate", "cover", "scene", "input_boolean"}
+TRIGGERS = {"binary_sensor", "person", "media_player", "lock", "cover", "light", "switch", "fan",
+            "input_boolean", "climate"}
+NOT_BY_HAND = {"automation", "script", "scene", "device"}
+NO_STATE = {"unavailable", "unknown", None, ""}
+WINDOW = 600         # an action this many seconds after a trigger may belong to it
+TOGETHER = 4         # changes this close are one press: a room and its bulbs
+MIN_DAYS = 5
+MIN_SHARE = 0.6      # of the chances, how often the person really did it
+MIN_LIFT = 2.0       # compared with the same time on other days
+MAX_CHANCE = 0.01    # over everything that was tried
+CLOCK_WIDTH = 45 * 60
+NEAR_SUNSET = 2 * 3600  # further away, the clock says it better
+MIN_EXPLAINED = 0.4  # of all the times it was done, how much one time of day has to cover
+EXACT = 20           # a spread of fewer seconds is a timer, not a person
+
+
+def binomial_tail(hits: int, n: int, p: float) -> float:
+    """The probability of at least `hits` out of `n` by luck."""
+    p = min(max(p, 1e-9), 1 - 1e-9)
+    return min(1.0, sum(math.exp(math.lgamma(n + 1) - math.lgamma(k + 1) - math.lgamma(n - k + 1)
+                                 + k * math.log(p) + (n - k) * math.log(1 - p)) for k in range(hits, n + 1)))
+
+
+def sun_times(day: datetime, lat: float, lon: float) -> tuple[float, float]:
+    """Sunrise and sunset of that day, within a few minutes."""
+    n = day.timetuple().tm_yday
+    b = 2 * math.pi * (n - 81) / 364
+    equation = 9.87 * math.sin(2 * b) - 7.53 * math.cos(b) - 1.5 * math.sin(b)
+    declination = math.radians(23.45) * math.sin(2 * math.pi * (284 + n) / 365)
+    phi = math.radians(lat)
+    cosine = (math.sin(math.radians(-0.83)) - math.sin(phi) * math.sin(declination)) / (math.cos(phi) * math.cos(declination))
+    half = math.degrees(math.acos(max(-1, min(1, cosine)))) / 15 * 3600
+    midnight_utc = datetime(day.year, day.month, day.day, tzinfo=ZoneInfo("UTC")).timestamp()
+    noon = midnight_utc + (12 - lon / 15) * 3600 - equation * 60
+    return noon - half, noon + half
+
+
+class Home(NamedTuple):
+    time_zone: str = "UTC"
+    latitude: float = 0
+    longitude: float = 0
+
+
+class Log:
+    """The changes in order, by entity, with the home's own days and sun."""
+
+    def __init__(self, rows: list[dict], home: Home):
+        self.tz, self.lat, self.lon = ZoneInfo(home.time_zone), home.latitude, home.longitude
+        self.timeline = defaultdict(list)   # id -> [(t, state, by)], real changes only
+        last = {}
+        for r in sorted(rows, key=lambda r: r["t"]):
+            i, state = r["id"], r["state"]
+            if state in NO_STATE:
+                continue            # coming back after a restart isn't a change unless the state differs
+            if last.get(i) == state and not i.startswith("scene."):
+                continue
+            last[i] = state
+            self.timeline[i].append((r["t"], state, r["by"]))
+        times = [t for line in self.timeline.values() for t, _, _ in line] or [0]
+        self.start, self.end = min(times), max(times)
+        self.days = sorted({self.day(self.start + n * 86400) for n in range(int((self.end - self.start) // 86400) + 1)}
+                           | {self.day(self.end)})
+        self._sun = {}
+
+    def local(self, t):
+        return datetime.fromtimestamp(t, self.tz)
+
+    def day(self, t):
+        return (self.local(t) - timedelta(hours=4)).date()  # a day ends at 4 in the morning
+
+    def starts(self, day):
+        return datetime(day.year, day.month, day.day, 4, tzinfo=self.tz).timestamp()
+
+    def clock(self, t):
+        d = self.local(t)
+        return ((d.hour - 4) % 24) * 3600 + d.minute * 60 + d.second
+
+    def sun(self, t):
+        d = self.local(t).date()
+        if d not in self._sun:
+            self._sun[d] = sun_times(datetime(d.year, d.month, d.day), self.lat, self.lon)
+        return self._sun[d]
+
+    def dark(self, t):
+        rise, sets = self.sun(t)
+        return t < rise or t > sets
+
+    def state_at(self, i, t):
+        line = self.timeline[i]
+        k = bisect_left(line, (t,)) - 1
+        return line[k][1] if k >= 0 else None
+
+    def usually_soon(self, key, times):
+        """How often this happens within WINDOW of any moment at which it could."""
+        (i, *_), state = key
+        if i.startswith("scene."):
+            return 0
+        line = self.timeline[i]
+        could = [(t, after[0]) for (t, s, _), after in zip(line, line[1:] + [(self.end,)]) if s != state]
+        length = sum(b - a for a, b in could)
+        by_hand = set(times)
+        return sum(min(WINDOW, b - a) for a, b in could if b in by_hand) / length if length else 1
+
+
+def lasting(log, moments, hits):
+    """Whether it held in the older half and in the newer half, not only on average."""
+    middle = moments[len(moments) // 2]
+    halves = [[t in hits for t in moments if (t < middle) == older] for older in (True, False)]
+    return all(sum(half) >= 0.5 * len(half) for half in halves)
+
+
+def presses(log):
+    """What was switched by hand: {(ids switched together, state): [t]}. A room and its bulbs become one."""
+    changes = sorted((t, i, s) for i, line in log.timeline.items() if i.split(".")[0] in ACTIONS
+                     for t, s, by in line if by not in NOT_BY_HAND)
+    count, both = defaultdict(int), defaultdict(int)
+    at = 0
+    for k, (t, i, s) in enumerate(changes):
+        count[i] += 1
+        while changes[at][0] < t - TOGETHER:
+            at += 1
+        for other in {changes[j][1] for j in range(at, k) if changes[j][2] == s} - {i}:
+            both[tuple(sorted((i, other)))] += 1
+    parent = {i: i for i in count}
+
+    def root(i):
+        while parent[i] != i:
+            i = parent[i]
+        return i
+    for (a, b), n in both.items():
+        if n >= 3 and n >= 0.7 * max(count[a], count[b]):
+            parent[root(a)] = root(b)
+    groups = defaultdict(list)
+    for i in count:
+        groups[root(i)].append(i)
+    group = {i: tuple(sorted(ids)) for ids in groups.values() for i in ids}
+    out = defaultdict(list)
+    for t, i, s in changes:
+        times = out[group[i], "on" if i.startswith("scene.") else s]
+        if not times or t - times[-1] > TOGETHER:
+            times.append(t)
+    return out
+
+
+WHEN = {
+    "": lambda log, t: True,
+    "when it's dark": lambda log, t: log.dark(t),
+    "in daylight": lambda log, t: not log.dark(t),
+    "on weekdays": lambda log, t: log.day(t).weekday() < 5,
+    "on weekends": lambda log, t: log.day(t).weekday() >= 5,
+}
+
+
+def _followers(log, actions, same_device, automated):
+    """Trigger, then the action within WINDOW."""
+    events = sorted((t, i, s) for i, line in log.timeline.items() if i.split(".")[0] in TRIGGERS for t, s, _ in line)
+    when = [e[0] for e in events]
+    by_trigger = defaultdict(list)
+    for t, i, s in events:
+        by_trigger[i, s].append(t)
+    tried, found = 0, []
+    soon = {key: log.usually_soon(key, times) for key, times in actions.items()}
+    for (ids, state), times in actions.items():
+        if len({log.day(t) for t in times}) < MIN_DAYS:
+            continue
+        days = defaultdict(set)
+        for t in times:
+            for k in range(bisect_left(when, t - WINDOW), bisect_left(when, t - 1)):
+                days[events[k][1:]].add(log.day(t))
+        for (trigger, to), seen in days.items():
+            if len(seen) < MIN_DAYS or trigger in ids or same_device(trigger, ids) or automated(trigger, ids):
+                continue
+            chances = _chances(log, by_trigger[trigger, to], ids[0], state)
+            for label, holds in WHEN.items():
+                here = [t for t in chances if holds(log, t)]
+                if len(here) < MIN_DAYS:
+                    continue
+                tried += 1
+                delays = [d for t in here if (d := _delay(times, t)) is not None]
+                hits = {t for t in here if _delay(times, t) is not None}
+                hit_days = {log.day(t) for t in hits}
+                share = len(delays) / len(here)
+                if len(hit_days) < MIN_DAYS or share < MIN_SHARE or not lasting(log, here, hits):
+                    continue
+                # the same time on other days, when this trigger did not just happen
+                other = [_delay(times, t + d * 86400) is not None for t in here for d in (-3, -2, -1, 1, 2, 3)
+                         if log.start < t + d * 86400 < log.end
+                         and (ids[0].startswith("scene.") or log.state_at(ids[0], t + d * 86400) != state)
+                         and not any(abs(t + d * 86400 - x) < WINDOW for x in near(by_trigger[trigger, to], t + d * 86400))]
+                # A lamp that is on goes off sooner or later, whatever happened just before
+                usual = max((sum(other) + 1) / (len(other) + 2), soon[ids, state])
+                if share < MIN_LIFT * usual:
+                    continue
+                explains = sum(any(0 < t - x <= WINDOW for x in near(here, t)) for t in times) / len(times)
+                found.append({"kind": "after", "trigger": trigger, "to": to, "only": label, "ids": ids, "state": state,
+                              "ran": len(here), "right": len(delays), "days": len(hit_days), "share": share, "usual": usual,
+                              "delay": median(delays), "explains": explains, "luck": binomial_tail(len(delays), len(here), usual)})
+    return tried, found
+
+
+def _chances(log, triggers, entity_id, state):
+    """The moments at which the trigger happened and there was something to do."""
+    chances = []
+    for t in triggers:
+        if (not chances or t - chances[-1] >= WINDOW) and (
+                entity_id.startswith("scene.") or log.state_at(entity_id, t) != state):
+            chances.append(t)
+    return chances
+
+
+def _delay(times, t):
+    """How long after `t` it was done, or None if that took longer than WINDOW."""
+    k = bisect_right(times, t)
+    return times[k] - t if k < len(times) and times[k] - t <= WINDOW else None
+
+
+def near(times, t):
+    return times[max(0, bisect_left(times, t - WINDOW)):bisect_right(times, t + WINDOW)]
+
+
+def _by_clock(log, actions):
+    """The same thing at about the same time, by the clock or by the sun."""
+    tried, found = 0, []
+    for (ids, state), times in actions.items():
+        if len({log.day(t) for t in times}) < MIN_DAYS:
+            continue
+        for label in ("", "on weekdays", "on weekends"):
+            days = [d for d in log.days if label != "on weekdays" or d.weekday() < 5]
+            days = [d for d in days if label != "on weekends" or d.weekday() >= 5]
+            here = [t for t in times if WHEN[label](log, t)]
+            if len(days) < MIN_DAYS or len(here) < MIN_DAYS:
+                continue
+            best = None
+            for kind, value in (("clock", log.clock), ("sunset", lambda t: t - log.sun(t)[1])):
+                tried += 1
+                points = sorted((value(t), log.day(t)) for t in here)
+                if kind == "sunset":
+                    points = [p for p in points if abs(p[0]) <= NEAR_SUNSET]
+                for a in range(len(points)):
+                    inside = [p for p in points[a:] if p[0] - points[a][0] <= CLOCK_WIDTH]
+                    hit = len({d for _, d in inside})
+                    spread = pstdev([p[0] for p in inside])
+                    if best is None or (hit, -spread) > (best[0], -best[1]):
+                        best = (hit, spread, kind, median(p[0] for p in inside), {d for _, d in inside})
+            hit, spread, kind, middle, hit_days = best
+            share = hit / len(days)
+            per_day = len(here) / len(days)
+            # a window placed where it fits best covers more than its share, hence the 3
+            usual = min(0.9, 1 - math.exp(-3 * per_day * CLOCK_WIDTH / (16 * 3600)))
+            if hit < MIN_DAYS or hit < MIN_EXPLAINED * len(here) or share < MIN_LIFT * usual or not lasting(log, days, hit_days):
+                continue
+            # Weekdays or weekends alone are more tries, so more luck
+            if share < (0.7 if label else MIN_SHARE):
+                continue
+            found.append({"kind": kind, "at": middle, "spread": spread, "only": label, "ids": ids, "state": state,
+                          "ran": len(days), "right": hit, "days": hit, "share": share, "usual": usual,
+                          "explains": hit / len(here), "luck": binomial_tail(hit, len(days), usual)})
+    return tried, found
+
+
+def find(rows: list[dict], home: Home, *, never=frozenset(), same_device=lambda a, b: False,
+         automated=lambda trigger, ids: False) -> list[dict]:
+    """The habits that are too regular to be luck, best first, at most one per action.
+
+    `never`: entity ids that no idea may switch. `automated`: whether an automation does this already."""
+    if not rows:
+        return []
+    log = Log(rows, home)
+    actions = {key: times for key, times in presses(log).items() if not never.intersection(key[0])}
+    tried_after, after = _followers(log, actions, same_device, automated)
+    tried_clock, clock = _by_clock(log, actions)
+    sure = [f for f in after + clock if f["luck"] * (tried_after + tried_clock) < MAX_CHANCE]
+    # Something outside Home Assistant already does these, such as a schedule in the Hue app
+    timers = {(f["ids"], f["state"]) for f in sure if f.get("spread", EXACT) < EXACT}
+    best: dict[tuple, dict] = {}
+    for f in sure:
+        # A plain rule wins over a narrower one that is hardly better
+        f["score"] = f["share"] * (0.4 + 0.6 * f["explains"]) * (0.93 if f["only"] else 1)
+        key = f["ids"], f["state"]
+        if key not in timers and (key not in best or f["score"] > best[key]["score"]):
+            best[key] = f
+    return sorted(best.values(), key=lambda f: -f["score"])
+
+
+def check(habit: dict, rows: list[dict], home: Home, since: float) -> tuple[int, int]:
+    """How often an automation for this would have run after `since`, and how often people did the same themselves."""
+    if not rows:
+        return 0, 0
+    log = Log(rows, home)
+    first, state = habit["ids"][0], habit["state"]
+    times = [t for t, s, by in log.timeline.get(first, []) if by not in NOT_BY_HAND and (s == state or first.startswith("scene."))]
+    holds = WHEN[habit["only"]]
+    if habit["kind"] == "after":
+        ran = [t for t in _chances(log, [t for t, s, _ in log.timeline.get(habit["trigger"], []) if s == habit["to"]], first, state)
+               if since < t < log.end - WINDOW and holds(log, t)]
+        return len(ran), sum(_delay(times, t) is not None for t in ran)
+    value = log.clock if habit["kind"] == "clock" else lambda t: t - log.sun(t)[1]
+    days = [d for d in log.days if log.starts(d) >= since and log.starts(d) + 86400 <= log.end
+            and holds(log, log.starts(d) + 43200)]
+    right = {log.day(t) for t in times if abs(value(t) - habit["at"]) <= CLOCK_WIDTH / 2}
+    return len(days), len(right.intersection(days))
+
+
+def undone(rows, home, within=300, min_days=4, min_share=0.25):
+    """Automations that people keep undoing: they switched something, and someone switched it back soon after."""
+    log, out = Log(rows, home), []
+    for i, line in log.timeline.items():
+        runs, back = 0, set()
+        for (t, _, by), after in zip(line, line[1:] + [None]):
+            if by == "automation":
+                runs += 1
+                if after and after[2] not in NOT_BY_HAND and after[0] - t <= within:
+                    back.add(log.day(t))
+        if len(back) >= min_days and len(back) >= min_share * runs:
+            out.append({"id": i, "runs": runs, "undone": len(back)})
+    return out
+
+
+def blind_sensors(rows, home, rooms, around=120, min_presses=8, min_share=0.2):
+    """Presence and motion sensors that saw nobody while someone pressed a switch in the same room.
+
+    `rooms`: {room: {"sensors": [...], "devices": [...]}}. A press from a phone counts too, so this is a hint, not proof."""
+    log, out = Log(rows, home), []
+    for room, inside in rooms.items():
+        pressed = sorted(t for i in inside["devices"] for t, _, by in log.timeline.get(i, []) if by not in NOT_BY_HAND)
+        pressed = [t for k, t in enumerate(pressed) if not k or t - pressed[k - 1] > around]
+        for sensor in inside["sensors"]:
+            line = log.timeline.get(sensor, [])
+            if not line or len(pressed) < min_presses:
+                continue
+            on = [t for t, s, _ in line if s == "on"]
+            missed = sum(log.state_at(sensor, t) != "on" and
+                         bisect_right(on, t + around) == bisect_left(on, t - around) for t in pressed)
+            if missed >= min_share * len(pressed):
+                out.append({"id": sensor, "room": room, "presses": len(pressed), "missed": missed})
+    return sorted(out, key=lambda s: -s["missed"] / s["presses"])
+
+
+def away_but_active(rows, home, people, sensors, at_least=1800, settle=600, min_times=3):
+    """How often every phone was away while a switch or motion sensor still noticed someone at home."""
+    log, moments, out = Log(rows, home), [], []
+    if not people or not all(log.timeline.get(p) for p in people):
+        return None
+    for p in people:
+        moments += [(t, p, s) for t, s, _ in log.timeline[p]]
+    where, since = {}, None
+    for t, p, s in sorted(moments) + [(log.end, None, None)]:
+        gone = len(where) == len(people) and "home" not in where.values()
+        if gone and since is None:
+            since = last
+        if p:
+            where[p] = s
+        last = t
+        if since is not None and (p is None or s == "home"):
+            if t - since >= at_least:
+                out.append((since + settle, t - settle))
+            since = None
+    noticed = sorted(t for i, line in log.timeline.items() for t, s, by in line
+                     if (i in sensors and s == "on") or (i.split(".")[0] in ACTIONS and by == "unknown"))
+    busy = sum(bisect_left(noticed, b) > bisect_right(noticed, a) for a, b in out)
+    return {"times": len(out), "active": busy} if len(out) >= min_times else None

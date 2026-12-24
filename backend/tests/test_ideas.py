@@ -1,0 +1,236 @@
+"""Finding habits in what happened at home, and judging the ideas on later days."""
+import random
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from unittest.mock import AsyncMock
+
+import pytest
+
+from backend import changes, habits, ideas
+from backend.config import settings
+
+PLACE = habits.Home("UTC", 52.37, 4.89)
+DAY, HOUR = 86400, 3600
+MIDNIGHT = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+
+
+def row(t, entity_id, state, by="unknown"):
+    return {"t": t, "id": entity_id, "state": state, "by": by}
+
+
+def days(count, seed=1):
+    """(midnight, random) for each of the last days, not today."""
+    r = random.Random(seed)
+    return [(MIDNIGHT - n * DAY, r) for n in range(count, 0, -1)]
+
+
+def pressed(t, entity_id, minutes=20):
+    return [row(t, entity_id, "on"), row(t + minutes * 60, entity_id, "off")]
+
+
+def door_then_light(count, share=0.9):
+    """The hallway light goes on after the door opens. Motion fires all day and means nothing."""
+    rows = []
+    for start, r in days(count):
+        for hour in (8, 13, 18, 21):
+            t = start + (hour + r.random()) * HOUR
+            rows += pressed(t, "binary_sensor.door", 1)
+            if r.random() < share:
+                rows += pressed(t + r.uniform(5, 40), "light.hallway")
+        for _ in range(40):
+            rows += pressed(start + r.uniform(7, 23) * HOUR, "binary_sensor.motion", 2)
+    return rows
+
+
+def test_finds_what_follows_what():
+    [idea] = [i for i in habits.find(door_then_light(10), PLACE) if i["state"] == "on"]
+    assert (idea["kind"], idea["trigger"], idea["to"], idea["ids"]) == ("after", "binary_sensor.door", "on", ("light.hallway",))
+    assert idea["share"] > 0.75 and 5 < idea["delay"] < 40
+
+
+def test_finds_a_regular_time_but_not_a_timer():
+    rows = []
+    for start, r in days(12):
+        rows += pressed(start + 7 * HOUR + r.uniform(-600, 600), "switch.coffee", r.uniform(20, 200))
+        rows += pressed(start + 22 * HOUR + r.uniform(0, 3), "light.garden", r.uniform(20, 100))  # a schedule in the Hue app
+    [idea] = [i for i in habits.find(rows, PLACE) if i["state"] == "on"]
+    assert idea["ids"] == ("switch.coffee",) and idea["kind"] in ("clock", "sunset")
+
+
+def test_lights_switched_whenever_are_no_habit():
+    rows = []
+    for start, r in days(20):
+        for i in ("light.a", "light.b", "light.c"):
+            for _ in range(3):
+                rows += pressed(start + r.uniform(7, 23) * HOUR, i, r.uniform(5, 60))
+        for _ in range(50):
+            rows += pressed(start + r.uniform(7, 23) * HOUR, "binary_sensor.motion", 3)
+    assert habits.find(rows, PLACE) == []
+
+
+def test_what_an_automation_did_is_not_a_habit():
+    rows = [{**r, "by": "automation"} if r["id"] == "light.hallway" else r for r in door_then_light(10)]
+    assert habits.find(rows, PLACE) == []
+
+
+def test_leaves_out_what_is_risky_or_automated_already():
+    rows = door_then_light(10)
+    assert habits.find(rows, PLACE, never={"light.hallway"}) == []
+    assert not [i for i in habits.find(rows, PLACE, automated=lambda trigger, ids: True) if i["kind"] == "after"]
+
+
+def test_judges_an_idea_only_on_later_days():
+    rows = door_then_light(14)
+    since = MIDNIGHT - 4 * DAY
+    [idea] = [i for i in habits.find([r for r in rows if r["t"] < since], PLACE) if i["state"] == "on"]
+    ran, right = habits.check(idea, rows, PLACE, since)
+    assert 14 <= ran <= 16 and right >= 0.7 * ran
+    quiet = [r for r in rows if r["t"] < since or r["id"] != "light.hallway"]
+    assert habits.check(idea, quiet, PLACE, since) == (ran, 0)
+
+
+def test_notices_an_automation_that_people_undo():
+    rows = []
+    for n, (start, _) in enumerate(days(10)):
+        rows.append(row(start + 18 * HOUR, "light.dining", "on", "automation"))
+        rows.append(row(start + 18 * HOUR + (60 if n % 2 else 7200), "light.dining", "off", "person"))
+    assert habits.undone(rows, PLACE) == [{"id": "light.dining", "runs": 10, "undone": 5}]
+
+
+def test_notices_a_sensor_that_misses_people():
+    rows = []
+    for n, (start, _) in enumerate(days(12)):
+        rows += pressed(start + 19 * HOUR, "light.dining", 60)
+        rows += pressed(start + 19 * HOUR - 30, "binary_sensor.good", 90)
+        rows += pressed(start + (19 * HOUR if n % 2 else 9 * HOUR), "binary_sensor.poor", 90)
+    rooms = {"Dining": {"sensors": ["binary_sensor.good", "binary_sensor.poor"], "devices": ["light.dining"]}}
+    assert habits.blind_sensors(rows, PLACE, rooms) == [
+        {"id": "binary_sensor.poor", "room": "Dining", "presses": 24, "missed": 12}]
+
+
+def test_notices_someone_at_home_while_every_phone_is_away():
+    rows = [row(MIDNIGHT - 5 * DAY, p, "home") for p in ("person.a", "person.b")]
+    for n, (start, _) in enumerate(days(4)):
+        for p, leaves in (("person.a", 9), ("person.b", 10)):
+            rows += [row(start + leaves * HOUR, p, "away"), row(start + 15 * HOUR, p, "home")]
+        rows += pressed(start + 9.5 * HOUR, "binary_sensor.motion", 5)  # one of them is still at home
+        if n == 0:
+            rows += pressed(start + 12 * HOUR, "binary_sensor.motion", 5)
+    found = habits.away_but_active(rows, PLACE, ["person.a", "person.b"], {"binary_sensor.motion"})
+    assert found == {"times": 4, "active": 1}
+
+
+# What is kept
+
+def entry(t, entity_id, state, **more):
+    return {"when": datetime.fromtimestamp(t, timezone.utc).isoformat(), "entity_id": entity_id, "state": state, **more}
+
+
+def entity(entity_id, **more):
+    attributes = {"friendly_name": entity_id.split(".")[1].title(), **more.pop("attributes", {})}
+    return {"entity_id": entity_id, "state": "off", "attributes": attributes, **more}
+
+
+HOME = [
+    entity("light.hallway", area_name="Hallway"), entity("binary_sensor.door", area_name="Hallway"),
+    entity("binary_sensor.motion", area_name="Hallway", attributes={"device_class": "motion"}),
+    entity("person.anna"), entity("scene.movie"), entity("sensor.power"), entity("light.secret", hidden=True),
+    entity("binary_sensor.battery", attributes={"device_class": "battery"}),
+]
+
+
+@pytest.fixture
+def bridge(monkeypatch):
+    """Home Assistant with ten days of the door and the light."""
+    def logbook(ids, hours):
+        return [entry(r["t"], r["id"], r["state"]) for r in door_then_light(10) if r["id"] in ids and r["t"] > time.time() - hours * HOUR]
+    mocks = {
+        "get_logbook": AsyncMock(side_effect=logbook), "get_entities": AsyncMock(return_value=(HOME, True)),
+        "get_home": AsyncMock(return_value={"time_zone": "UTC", "latitude": 52.37, "longitude": 4.89}),
+        "list_automations": AsyncMock(return_value=[]),
+    }
+    for name, mock in mocks.items():
+        monkeypatch.setattr(f"backend.bridge_client.{name}", mock)
+    return mocks
+
+
+@pytest.mark.asyncio
+async def test_keeps_who_did_it_but_not_which_person_or_where(bridge):
+    now = time.time() - 60
+    bridge["get_logbook"].side_effect = None
+    bridge["get_logbook"].return_value = [
+        entry(now, "scene.movie", "2026-12-23T20:00:00", context_user_id="u1", context_domain="scene"),
+        entry(now + 1, "light.hallway", "off", context_user_id="u1", context_domain="scene"),
+        entry(now + 2, "light.hallway", "on", context_user_id="u1", context_entity_id="automation.x"),
+        entry(now + 3, "light.hallway", "off", context_user_id="u1", context_domain="light"),
+        entry(now + 4, "light.hallway", "on"),
+        entry(now + 5, "person.anna", "Dr. Smith's office"),
+        {"when": entry(now, "", "")["when"], "entity_id": "automation.x", "name": "X", "message": "triggered"},
+    ]
+    await changes.read_new(HOME)
+    kept = changes.since()
+    assert [(r["id"], r["state"], r["by"], r["cause"]) for r in kept] == [
+        ("scene.movie", "used", "person", None), ("light.hallway", "off", "scene", "scene.movie"),
+        ("light.hallway", "on", "automation", "automation.x"), ("light.hallway", "off", "person", None),
+        ("light.hallway", "on", "unknown", None), ("person.anna", "away", "unknown", None),
+    ]
+    file = Path(settings.session_db_path).with_name("changes.db")
+    assert file.stat().st_mode & 0o777 == 0o600
+    assert b"u1" not in file.read_bytes() and b"Smith" not in file.read_bytes()
+    asked = {i for call in bridge["get_logbook"].await_args_list for i in call.args[0]}
+    assert asked == {"light.hallway", "binary_sensor.door", "binary_sensor.motion", "person.anna", "scene.movie"}
+
+
+@pytest.mark.asyncio
+async def test_reads_only_what_is_new_and_forgets_what_is_old(bridge):
+    await changes.read_new(HOME)
+    with changes.open_db() as conn:
+        conn.execute("INSERT INTO changes VALUES (?, 'light.hallway', 'on', 'unknown', NULL)", (time.time() - 91 * DAY,))
+    assert len(changes.since(365)) == len(changes.since()) + 1
+    assert await changes.read_new(HOME) == 0
+    assert len(changes.since(365)) == len(changes.since())
+    first, second = (call.args[1] for call in bridge["get_logbook"].await_args_list)
+    assert first == 240 and second < 0.3
+
+
+def test_notes_judges_and_forgets(client, bridge):
+    assert client.post("/api/ideas/look").json() == {"ok": True}
+    listed = client.get("/api/ideas").json()
+    [idea] = [i for i in listed["ideas"] if i["name"] == "When Door turns on, turn on Hallway"]
+    assert idea["since"]["ran"] >= 9 and idea["since"]["right"] >= 0.6 * idea["since"]["ran"]  # judged on the last days at once
+    assert client.put(f"/api/ideas/{idea['id']}", json={"verdict": "good"}).status_code == 200
+    assert client.put("/api/ideas/nothing", json={"verdict": "good"}).status_code == 404
+    client.post("/api/ideas/look")
+    again = client.get("/api/ideas").json()["ideas"]
+    assert [i["verdict"] for i in again if i["id"] == idea["id"]] == ["good"] and len(again) == len(listed["ideas"])
+
+    assert client.request("DELETE", "/api/ideas").status_code == 200
+    after = client.get("/api/ideas").json()
+    assert after["ideas"] == [] and after["changes"] == 0 and not after["is_watching"]
+    assert b"light.hallway" not in Path(settings.session_db_path).with_name("changes.db").read_bytes()
+    assert client.post("/api/ideas/look").status_code == 409
+    client.put("/api/ideas/watching", json={"on": True})
+    assert client.get("/api/ideas").json()["is_watching"]
+
+
+def test_never_suggests_a_lock_or_a_garage_door(client, bridge):
+    rows = door_then_light(10)
+    garage = entity("cover.garage", attributes={"device_class": "garage"})
+    bridge["get_entities"].return_value = ([*HOME, garage], True)
+    bridge["get_logbook"].side_effect = lambda ids, hours: [
+        entry(r["t"], "cover.garage" if r["id"] == "light.hallway" else r["id"], r["state"]) for r in rows
+        if ("cover.garage" if r["id"] == "light.hallway" else r["id"]) in ids]
+    client.post("/api/ideas/look").raise_for_status()
+    assert client.get("/api/ideas").json()["changes"] > 0
+    assert not [i for i in client.get("/api/ideas").json()["ideas"] if "garage" in i["name"].lower()]
+
+
+def test_nothing_is_written_to_home_assistant_or_sent_to_claude(client, bridge, monkeypatch):
+    def refuse(*_, **__):
+        raise AssertionError("shadow mode must only note")
+    for name in ("call_service", "write_automation", "write_script", "write_scene"):
+        monkeypatch.setattr(f"backend.bridge_client.{name}", refuse)
+    monkeypatch.setattr("anthropic.resources.messages.AsyncMessages.stream", refuse)
+    monkeypatch.setattr("anthropic.resources.messages.AsyncMessages.create", refuse)
+    assert client.post("/api/ideas/look").status_code == 200

@@ -14,7 +14,7 @@ class Settings(BaseSettings):
     trusted_peer: str = ""  # only this address may connect, and it has checked who is asking
     session_db_path: str = "data/sessions.db"
     version_db_path: str = "data/versions.db"
-    version_sync_seconds: float = 300  # how often to look for outside edits; 0 turns it off
+    version_sync_seconds: float = 300  # how often to look for outside edits; 0 turns off everything that runs by itself
     simulator_python: str = ".venv-sim/bin/python"  # relative to the repository root
     speech_python: str = ".venv-speech/bin/python"
     speech_model: str = "speech/model"

@@ -225,3 +225,6 @@
   .back { top: -14px; align-self: stretch; margin: -14px 0 -8px; padding: 6px 0 6px 48px; min-height: 56px; }
   .titleRow h2 { flex-basis: 100%; }
 }
+
+.ideaSettings { margin-top: 12px; padding: 10px 0; border-top: 1px solid var(--border); }
+.ideaSettings .verdict { padding: 0 10px; }
