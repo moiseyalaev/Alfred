@@ -122,9 +122,9 @@ def _what(entities: list[dict]) -> str:
     rooms = {e.get("area_name") for e in entities}
     if len(rooms) == 1 and None not in rooms and "" not in rooms and kinds == {"light"}:
         return f"{rooms.pop()} lights"
-    if kinds == {"light"} and len(names) > 2:
+    bulbs = [e for e in entities if not _is_group(e)] or entities
+    if kinds == {"light"} and len(names) > 2 and len(bulbs) > 1:
         rooms = sorted(r for r in rooms if r)
-        bulbs = [e for e in entities if not _is_group(e)] or entities
         where = f" in {rooms[0]} and {rooms[1]}" if len(rooms) == 2 else f" in {len(rooms)} rooms" if len(rooms) > 2 else ""
         return f"{len(bulbs)} lights{where}"
     return " and ".join(names) if len(names) == 2 else f"{names[0]} and {len(names) - 1} more"

@@ -174,6 +174,11 @@ async def test_lamps_in_several_rooms_say_where(monkeypatch):
     assert found["name"] == "Turn off 3 lights in Den and Hall" and len(found["ids"]) == 4
 
 
+def test_one_lamp_with_groups_is_not_called_lights():
+    lamps = [entity("light.lamp", room="Hall"), entity("light.den", room="Den", is_hue_group=True), entity("light.up", is_hue_group=True)]
+    assert for_now._what(lamps) == "Den and 2 more"
+
+
 async def test_what_is_switched_all_day_is_not_about_now(monkeypatch):
     r = random.Random(3)
     rows = [row(MIDNIGHT - n * DAY + r.uniform(6, 23) * HOUR, "light.lamp", state) for n in range(1, 15) for _ in range(12) for state in ("on", "off")]
