@@ -27,6 +27,7 @@ TOGETHER = 4         # changes this close are one press: a room and its bulbs
 COVERS_TOGETHER = 60  # blinds that one button moves report it one after another
 MOVES = {"opening": "open", "closing": "closed"}  # a cover counts from the moment it starts to move
 SETTLES = 180        # what a cover reports this soon after that is where it came to rest, not another press
+TURNS = 15           # some covers report opening and closing in turns; this close together, that is one move
 MIN_DAYS = 5
 MAX_PER_DAY = 40     # nobody switches one thing more often; that is a fault or a program
 MIN_SHARE = 0.6      # of the chances, how often the person really did it
@@ -68,6 +69,32 @@ class Home(NamedTuple):
     longitude: float = 0
 
 
+def _moves(reports):
+    """What a cover reported, with each move as one change at the moment it began."""
+    out, k = [], 0
+    while k < len(reports):
+        began, state, by = reports[k]
+        k += 1
+        if state in MOVES:
+            ways, seen, moving, rest = {state}, began, began, None
+            while k < len(reports):
+                t, now, _ = reports[k]
+                if now not in MOVES:
+                    if t - moving >= SETTLES:
+                        break
+                    rest = now
+                elif (rest or now not in ways) and t - seen > TURNS:
+                    break           # someone sent it on, or back
+                else:
+                    ways.add(now)
+                    moving, state, rest = t, now, None
+                seen, k = t, k + 1
+            # Halfway down it comes to rest as "open", but someone closed it. After both directions only the rest tells
+            state = rest if rest and (rest == "closed" or len(ways) > 1) else MOVES[state]
+        out.append((began, state, by))
+    return out
+
+
 class Log:
     """The changes in order, by entity, with the home's own days and sun."""
 
@@ -75,20 +102,14 @@ class Log:
         self._day = {}
         self.tz, self.lat, self.lon = ZoneInfo(home.time_zone), home.latitude, home.longitude
         self.timeline = defaultdict(list)   # id -> [(t, state, by)], real changes only
-        last, moved = {}, {}
         for r in sorted(rows, key=lambda r: r["t"]):
-            i, state = r["id"], r["state"]
-            if state in NO_STATE:
-                continue            # coming back after a restart isn't a change unless the state differs
+            if r["state"] not in NO_STATE:  # coming back after a restart isn't a change unless the state differs
+                self.timeline[r["id"]].append((r["t"], r["state"], r["by"]))
+        for i, line in self.timeline.items():
             if i.startswith("cover."):
-                if state in MOVES:
-                    state, moved[i] = MOVES[state], r["t"]
-                elif r["t"] - moved.get(i, -math.inf) < SETTLES:
-                    continue        # halfway down reports "open", but someone closed it
-            if last.get(i) == state and not i.startswith("scene."):
-                continue
-            last[i] = state
-            self.timeline[i].append((r["t"], state, r["by"]))
+                line = _moves(line)
+            if not i.startswith("scene."):
+                self.timeline[i] = [new for new, old in zip(line, [(0, None, "")] + line) if new[1] != old[1]]
         times = [t for line in self.timeline.values() for t, _, _ in line] or [0]
         self.start, self.end = span or (min(times), max(times))
         self.days = sorted({self.day(self.start + n * 86400) for n in range(int((self.end - self.start) // 86400) + 1)}

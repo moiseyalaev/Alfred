@@ -141,6 +141,32 @@ def test_a_blind_that_stops_halfway_was_closed():
     assert [s for _, s, _ in habits.Log(rows, PLACE).timeline["cover.a"]] == ["open", "closed", "open", "closed"]
 
 
+@pytest.mark.parametrize("before, reports, after", [
+    ("closed", "closing opening closing opening open", ["open"]),
+    ("open", "opening closing opening closing closed", ["closed"]),
+    ("open", "opening closed", ["closed"]),              # the only direction it reported was wrong
+    ("closed", "closing opening closing", ["closed"]),   # it never says where it came to rest
+    ("closed", "closing open opening closing open", ["open"]),
+    ("open", "closing open", ["closed"]),                # stopped halfway
+])
+def test_a_cover_that_reports_both_directions_moved_once(before, reports, after):
+    began = MIDNIGHT + 9 * HOUR
+    rows = [row(MIDNIGHT, "cover.a", before)] + [row(began + 2 * k, "cover.a", s) for k, s in enumerate(reports.split())]
+    found = [(t, s) for t, s, _ in habits.Log(rows, PLACE).timeline["cover.a"]]
+    assert found == [(MIDNIGHT, before)] + [(began, s) for s in after if s != before]
+
+
+def test_a_cover_that_reports_both_directions_is_one_habit():
+    rows = []
+    for start, r in days(10):
+        for hour, moves, end in ((9, ("closing", "opening"), "open"), (20, ("closing", "opening"), "closed")):
+            t = start + (hour + r.uniform(-0.3, 0.3)) * HOUR
+            first = r.randrange(2)
+            rows += [row(t + k / 2, "cover.a", moves[(k + first) % 2]) for k in range(40)] + [row(t + 25, "cover.a", end)]
+    found = habits.find(rows, PLACE)
+    assert sorted((f["state"], round(f["at"] / HOUR) + 4) for f in found if f["kind"] == "clock") == [("closed", 20), ("open", 9)]
+
+
 @pytest.mark.parametrize("is_reversed", [False, True])
 def test_a_cover_that_finishes_its_move_was_not_undone(is_reversed):
     rows = []
