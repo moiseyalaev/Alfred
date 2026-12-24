@@ -168,7 +168,8 @@ def _tips(entities: list[dict], usually_on: dict[str, list[float]], sunrise: flo
     """What looks off, by fixed rules."""
     hour, doors = datetime.fromtimestamp(now, zone).hour, []
     long_on: dict[str, list[tuple[float, str, dict]]] = {}
-    for e in entities:
+    # Home Assistant's list comes in any order. Those with a room go first, so that one without can join them below
+    for e in sorted(entities, key=lambda e: (not e.get("area_name"), _since(e) or 0, e["entity_id"])):
         since = _since(e)
         if since is None:
             continue

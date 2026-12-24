@@ -1,4 +1,5 @@
 """The list for now: what looks off, what is usual around this time, and what it must never offer."""
+import itertools
 import random
 from datetime import datetime, timezone
 from unittest.mock import AsyncMock
@@ -267,6 +268,16 @@ async def test_a_lamp_that_is_there_twice_takes_one_row(monkeypatch):
     home = [entity(i, since=TEN_PM - 5 * HOUR - d, friendly_name="Reading lamp") for d, i in enumerate(("light.x", "light.x_2"))]
     [found] = await show(monkeypatch, home, rows)
     assert found["name"] == "Turn off Reading lamp" and found["ids"] == ["light.x", "light.x_2"]
+
+
+def test_tips_are_the_same_in_any_order_of_the_devices():
+    on = {"light.x": ("", 5), "light.x_2": ("Den", 5.0005), "light.y": ("", 5.001), "light.hall": ("Hall", 5.001), "fan.x": ("Den", 5)}
+    home = [entity(i, room=room, since=TEN_PM - hours * HOUR) for i, (room, hours) in on.items()]
+    home += [entity(f"lock.{n}", "unlocked", since=TEN_PM - HOUR) for n in "ab"]
+    usually = {i: [HOUR] * 6 for i in on}
+    found = [for_now._tips(list(order), usually, 0, timezone.utc, TEN_PM) for order in itertools.permutations(home)]
+    assert all(tips == found[0] for tips in found)
+    assert [len(tip["ids"]) for tip in found[0]] == [1, 1, 3, 1, 1]
 
 
 async def test_an_outdoor_light_after_sunrise(monkeypatch):
