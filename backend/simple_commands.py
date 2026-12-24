@@ -71,7 +71,7 @@ async def answer(session: dict, message: str, *, is_admin: bool, stop: Optional[
 
     result = await devices.control(call, session, is_admin=is_admin)
     if session.get("pending_action"):
-        reply = question
+        reply = devices.CONFIRM_ON_HOME if session.get("spoken") else question
     else:
         try:
             outcome = json.loads(result)

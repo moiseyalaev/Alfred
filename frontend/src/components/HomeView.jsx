@@ -60,7 +60,7 @@ export default function HomeView({ home, isAdmin, talk, onCloseTalk, onOpenChat,
       <aside className={styles.side}>
         {talk && <Conversation talk={talk} onOpenChat={onOpenChat} onClose={onCloseTalk} />}
         {rooms && error && <p className={styles.error} role="alert">{error}</p>}
-        {asking && <ActionConfirm key={asking.id} actions={[asking.text]} onAnswer={answer} />}
+        {asking && <ActionConfirm key={asking.id} actions={[asking.text]} byVoiceAt={asking.by_voice_at} onAnswer={answer} />}
         {room && (
           <section>
             <div className={styles.roomHeader}>

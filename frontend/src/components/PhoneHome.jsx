@@ -131,7 +131,7 @@ export default function PhoneHome({ home, isAdmin, talk, onCloseTalk, onOpenChat
       </div>
 
       {rooms && error && <p className={styles.error} role="alert">{error}</p>}
-      {asking && <div className={styles.asking}><ActionConfirm key={asking.id} actions={[asking.text]} onAnswer={answer} /></div>}
+      {asking && <div className={styles.asking}><ActionConfirm key={asking.id} actions={[asking.text]} byVoiceAt={asking.by_voice_at} onAnswer={answer} /></div>}
       {talk && <Conversation talk={talk} onOpenChat={onOpenChat} onClose={onCloseTalk} />}
       {panel && (
         <section className={styles.panel} aria-label={panel.title}>

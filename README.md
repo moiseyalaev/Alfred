@@ -178,6 +178,12 @@ Rooms go on the floors you set in Home Assistant (Settings, Areas), in at most t
 
 The controls follow the same rules as the chat: locks, garage doors and the like ask you to confirm, and members only get what they may use.
 
+## Ideas from your own habits
+
+The Ideas tab of the workshop is an experiment. Once a day, Alfred looks at what happened at home and notes what you keep doing by hand, such as switching on the hallway light when the front door opens after dark. He also notes automations that people keep undoing, and motion sensors that miss people. Then he counts how often each idea would have been right on the days that follow, so you can judge it. He doesn't build or change anything, and Claude isn't used, so it costs nothing.
+
+For this he keeps 90 days of changes of lights, switches, doors, motion sensors and who is home, in `changes.db` next to the chats. He keeps when each person was home or away, but not where they were or who switched something. Only admins can see it, it isn't sent anywhere, and "Forget everything" deletes it and stops him. Backups you made earlier still hold a copy, and if you start him again he rereads the 10 days that Home Assistant has.
+
 ## The workshop
 
 The second tab, for admins, has two lists:
@@ -300,6 +306,10 @@ The app's microphone button does not work at `http://<address>:8000`. Browsers a
 
 Spoken replies don't use the microphone and are not affected by this limit.
 
+### On the power button
+
+Hold the phone's power button and talk to Alfred, through Home Assistant's own voice assistant. See [docs/assist.md](docs/assist.md) for the setup.
+
 ### Local speech recognition
 
 The browser's speech recognition doesn't know your device names, and Chrome sends the audio to Google. You can install a model that runs on the computer hosting the app instead, which is given your room and device names. It is a download of about 1 GB, and uses about 1.7 GB of memory while in use:
@@ -357,7 +367,7 @@ EXPERT_MODEL=claude-opus-5-6 just evals -k test_automations   # only the model t
 | `SPEECH_MODEL` | backend | Folder of the local speech model, default `speech/model` |
 | `SPEECH` | Docker Compose | `true` builds local speech recognition into the image, default `false` |
 | `SIMULATOR` | Docker Compose | `false` leaves the simulator out of the image, default `true` |
-| `VERSION_SYNC_SECONDS` | backend | How often to look for changes made outside the app, default `300`; `0` turns it off |
+| `VERSION_SYNC_SECONDS` | backend | How often to look for changes made outside the app, default `300`; `0` turns that and the daily look for ideas off |
 
 The entity domains included in context (lights, switches, climate, covers, media players, scenes, scripts and a few more) are set at the top of `backend/claude_client.py`.
 
@@ -383,6 +393,7 @@ backend/      FastAPI app: chat endpoint, agent loop, tools, validation, session
 ha-bridge/    Go service: Home Assistant REST and WebSocket clients, caches, HTTP API
 frontend/     React app: chat, split-pane YAML editor, voice, status and deploy banners
 speech/       optional local speech recognition, with its own Python environment
+custom_components/  small integration for Home Assistant, which lets its voice assistant ask Alfred
 homeassistant-app/  what only Home Assistant OS needs: its settings, docs and start script
 launch.py     starts the bridge and the backend, however the app is run
 extras.py     installs the simulator and local speech, wherever the app runs

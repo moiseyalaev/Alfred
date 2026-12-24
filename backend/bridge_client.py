@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import json
+from collections.abc import AsyncIterator
 from typing import Optional
 
 import httpx
@@ -247,6 +249,21 @@ async def get_logbook(entity_ids: list[str], hours: float) -> list[dict]:
     )
     r.raise_for_status()
     return r.json()
+
+
+async def assist_questions() -> AsyncIterator[dict]:
+    """What people say to Alfred through HA's voice assistant, until the bridge loses HA."""
+    timeout = httpx.Timeout(10, read=None)  # nobody may say anything for days
+    async with get_client().stream("GET", f"{settings.bridge_url}/assist/questions", timeout=timeout) as r:
+        r.raise_for_status()
+        async for line in r.aiter_lines():
+            yield json.loads(line)
+
+
+async def answer_assist(question_id: str, text: str, expects_reply: bool) -> None:
+    r = await get_client().post(f"{settings.bridge_url}/assist/answers", timeout=10, json={
+        "question_id": question_id, "text": text, "expects_reply": expects_reply})
+    r.raise_for_status()
 
 
 async def get_connections() -> dict:

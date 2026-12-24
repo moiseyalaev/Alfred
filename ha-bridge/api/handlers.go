@@ -316,7 +316,7 @@ func (h *Handler) Resolve(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, res)
 }
 
-const maxHistoryHours = 7 * 24
+const maxHistoryHours = 10 * 24 // as much as HA keeps by default
 
 // History proxies HA state history: GET /history?entity_id=a,b&hours=24
 func (h *Handler) History(w http.ResponseWriter, r *http.Request) {

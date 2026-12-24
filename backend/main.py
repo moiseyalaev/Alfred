@@ -17,8 +17,8 @@ from .access import AccessMiddleware
 from .auth import AuthMiddleware, Refused, current_user, invalid_response, refused_response
 from .auth import router as auth_router
 from . import (
-    activity, admin_only, connections, home, logs, page, questions, repairs, scenes, setup_forms, simple_commands,
-    speech, spending_alert, stopping, tools, usage, users, versions, workshop,
+    activity, admin_only, assist, connections, home, ideas, logs, page, questions, repairs, scenes, setup_forms,
+    simple_commands, speech, spending_alert, stopping, tools, usage, users, versions, workshop,
 )
 from .bridge_client import (
     close_client,
@@ -32,9 +32,11 @@ from .bridge_client import (
     list_scenes,
     list_scripts,
 )
-from .claude_client import CHAT, CONTEXT_DOMAINS, MEMBER, stream_chat
+from .claude_client import CHAT, CONTEXT_DOMAINS, MEMBER, SPOKEN, stream_chat
 from . import devices
-from .context_builder import build_chat_prompt, build_expert_prompt, build_member_prompt, build_turn_context
+from .context_builder import (
+    build_chat_prompt, build_expert_prompt, build_member_prompt, build_spoken_prompt, build_turn_context,
+)
 from .config import settings
 from .models import (
     AdminOnlyRequest,
@@ -52,6 +54,8 @@ from .models import (
     StartSetupRequest,
     StopRequest,
     ValidateRequest,
+    VerdictRequest,
+    WatchingRequest,
 )
 from .session import clear as clear_session
 from .session import get as get_session
@@ -86,12 +90,13 @@ async def lifespan(app: FastAPI):
     version = await get_ha_version()
     app.state.ha_version = version
     log.info("Home Assistant version detected: %s", version)
-    sync_task = None
+    tasks = [asyncio.create_task(assist.listen_forever(_reply_aloud))]
     if settings.version_sync_seconds > 0:
-        sync_task = asyncio.create_task(versions.sync_forever(settings.version_sync_seconds))
+        tasks += [asyncio.create_task(versions.sync_forever(settings.version_sync_seconds)),
+                  asyncio.create_task(ideas.look_forever())]
     yield
-    if sync_task:
-        sync_task.cancel()
+    for task in tasks:
+        task.cancel()
     spending_alert.stop()
     speech.stop()
     await close_client()
@@ -150,10 +155,10 @@ async def _stream_reply(session_id: str, text: str, events: Iterable[dict] = ())
         yield f"data: {json.dumps(event)}\n\n"
 
 
-async def _describe(user: dict) -> dict:
+async def _describe(user: dict, sees_all: bool) -> dict:
     """What the model is told about the person who is talking."""
     person = None
-    if user["ha_user_id"] and user["role"] == users.ADMIN:  # others may not see where people are
+    if user["ha_user_id"] and sees_all:  # others may not see where people are
         people, _ = await get_entities(domains="person")
         person = next((p["entity_id"] for p in people
                        if (p.get("attributes") or {}).get("user_id") == user["ha_user_id"]), None)
@@ -191,19 +196,37 @@ async def _stream_model(
 ) -> AsyncIterator[str]:
     """Read the home, then return the models' reply to the newest message as SSE events."""
     is_admin = user["role"] == users.ADMIN
-    entities, registry_available = await get_entities(domains=CONTEXT_DOMAINS if is_admin else None)
-    if not is_admin:
+    spoken = session.get("spoken", False)
+    sees_all = is_admin and not spoken
+    entities, registry_available = await get_entities(domains=CONTEXT_DOMAINS if sees_all else None)
+    if not sees_all:
         entities = [e for e in admin_only.visible(entities, registry_available)
                     if e["entity_id"].split(".", 1)[0] in CONTEXT_DOMAINS.split(",")]
-    expert = build_expert_prompt(entities, app.state.ha_version, registry_available) if is_admin else ""
-    prompts = {
-        "chat": build_chat_prompt(entities, registry_available), "expert": expert, "hard": expert,
-    } if is_admin else {"member": build_member_prompt(entities, registry_available)}
-    turn_context = build_turn_context(entities, session.get("pending_automation"), await _describe(user))
+    if sees_all:
+        role = CHAT
+        expert = build_expert_prompt(entities, app.state.ha_version, registry_available)
+        prompts = {"chat": build_chat_prompt(entities, registry_available), "expert": expert, "hard": expert}
+    elif is_admin:
+        role, prompts = SPOKEN, {"spoken": build_spoken_prompt(entities, registry_available)}
+    else:
+        role, prompts = MEMBER, {"member": build_member_prompt(entities, registry_available)}
+    turn_context = build_turn_context(entities, session.get("pending_automation"), await _describe(user, sees_all),
+                                      spoken=spoken)
     return _explain_key_problems(stream_chat(
         session, prompts, turn_context, confirmed=confirmed, save=lambda: save_session(session_id),
-        role=CHAT if is_admin else MEMBER, stop=stop,
+        role=role, stop=stop,
     ))
+
+
+async def _reply_aloud(session: dict, message: str, user: dict, stop: stopping.Stop) -> str:
+    """The whole reply to something said through Assist; see assist.py. The chat is not saved."""
+    done = await simple_commands.answer(session, message, is_admin=user["role"] == users.ADMIN, stop=stop)
+    devices.drain_events(session)  # there is no page to show them
+    if done is not None:
+        return done
+    session["history"].append({"role": "user", "content": message})
+    stream = await _stream_model("", session, user, stop)
+    return "".join([json.loads(event.removeprefix("data: ")).get("text", "") async for event in stream])
 
 
 @app.post("/api/chat")
@@ -536,7 +559,8 @@ async def home_now(user: dict = Depends(current_user)):
     except Exception as exc:
         log.warning("home: could not read the devices: %s", exc)
         return JSONResponse({"error": _CANT_READ_HOME}, status_code=502)
-    return home.describe(entities, registry_available, is_admin=user["role"] == users.ADMIN)
+    described = home.describe(entities, registry_available, is_admin=user["role"] == users.ADMIN)
+    return {**described, "asking": questions.for_home(user["id"])}
 
 
 @app.post("/api/devices")
@@ -554,11 +578,14 @@ async def press_device(req: DeviceRequest, user: dict = Depends(current_user)):
 
 @app.post("/api/confirm")
 async def confirm(req: ConfirmRequest, user: dict = Depends(current_user)):
-    """The person said yes to what a control asked."""
-    call = questions.confirmed(user["id"], req.id)
-    if call is None:
+    """The person said yes or no to what a control, or Assist, asked."""
+    calls = questions.settled(user["id"], req.id)
+    if not req.approve:
+        return {"problem": None}
+    if calls is None:
         return JSONResponse({"error": "That took too long, so nothing was changed. Try again."}, status_code=409)
-    return {"problem": await devices.run(call) or None}
+    problems = [await devices.run(call) for call in calls]
+    return {"problem": " ".join(filter(None, problems)) or None}
 
 
 @app.get("/api/activity")
@@ -597,6 +624,49 @@ async def workshop_connections():
         log.warning("connections: could not read them: %s", exc)
         return JSONResponse({"error": "Can't read the connections from Home Assistant right now."}, status_code=502)
     return {"connections": connections.overview(raw, entities)}
+
+
+@app.get("/api/ideas")
+async def workshop_ideas():
+    """Automations that the home's own history suggests. They are only noted, never built from here."""
+    try:
+        return await ideas.overview()
+    except Exception as exc:
+        log.warning("ideas: could not list them: %s", exc)
+        return JSONResponse({"error": _CANT_READ_HOME}, status_code=502)
+
+
+@app.post("/api/ideas/look")
+async def look_for_ideas():
+    """Look now instead of tonight."""
+    if not ideas.is_watching():
+        return JSONResponse({"error": "Looking for ideas is turned off."}, status_code=409)
+    try:
+        await ideas.look()
+    except Exception as exc:
+        log.warning("ideas: could not look: %s", exc)
+        return JSONResponse({"error": "Can't read the history from Home Assistant right now."}, status_code=502)
+    return {"ok": True}
+
+
+@app.put("/api/ideas/watching")
+async def turn_ideas(req: WatchingRequest):
+    ideas.set_watching(req.on)
+    return {"ok": True}
+
+
+@app.delete("/api/ideas")
+async def forget_ideas():
+    """Delete the ideas and everything that was kept to find them, and stop looking."""
+    await ideas.forget()
+    return {"ok": True}
+
+
+@app.put("/api/ideas/{idea_id}")
+async def judge_idea(idea_id: str, req: VerdictRequest):
+    if not ideas.judge(idea_id, req.verdict):
+        return JSONResponse({"error": "That idea is gone."}, status_code=404)
+    return {"ok": True}
 
 
 @app.post("/api/repairs")

@@ -23,6 +23,12 @@
   font-weight: 500;
 }
 
+.note {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--text-secondary);
+}
+
 .buttons {
   display: flex;
   gap: 8px;

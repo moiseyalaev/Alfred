@@ -90,12 +90,16 @@ FastAPI backend (:8000)          Python, .venv/
   ├── scenes.py                  scene checks, and the warning when one reaches a lock or similar
   ├── devices.py                 control_device: allowed services, confirmation gate, execution
   ├── simple_commands.py         plain commands that Home Assistant's Assist understands, without a model
-  ├── questions.py               what a press on the home screen still needs a yes for
+  ├── questions.py               what a press on the home screen, or a spoken request, still needs a yes for
+  ├── assist.py                  answers what people say through Home Assistant's voice assistant
   ├── home.py                    what the home screen shows: rooms, devices, scenes, recent changes
   ├── activity.py                the logbook for the home screen, read only from where it left off
   ├── workshop.py                the workshop: automations with their last runs and certain problems
   ├── plain_words.py             an automation as When / Only if / Then, without Claude
   ├── checks.py                  what would stop an automation from working, asked of Home Assistant
+  ├── changes.py                 what changed at home and who did it, kept for 90 days; the only store of it
+  ├── habits.py                  finds habits in those changes by counting, without a model
+  ├── ideas.py                   shadow mode: notes habits as ideas, and judges them on later days
   ├── connections.py             which integrations and devices aren't connected, for check_connections
   ├── repairs.py                 restarts of integrations, apps and Home Assistant, after a yes
   ├── setup_forms.py             Home Assistant's forms for connecting things, in terms the card can show
@@ -122,6 +126,8 @@ Home Assistant (:8123)
 **Stop:** the browser sends a `request_id` with each chat request, and `POST /api/chat/stop` presses `stopping.Stop` for it. `stream_chat` then cancels the request to Claude or the running tool, answers the calls that didn't run with `NOT_RUN`, and ends with what had already run. A tool that changes the home belongs in `CHANGES_HOME` in `tools.py`: it is finished once begun, never cancelled. The browser keeps reading until the reply ends, because closing the connection could cut a write in half.
 
 **Commands without a model:** `simple_commands.answer` runs before the models. The bridge's `POST /understand` asks Assist what the sentence means, with a command that carries nothing out; never let Assist execute it, because it unlocks doors without asking. What it understood runs through `devices.control` and joins the history as a normal tool call. Return None, so that the chat model answers, whenever it isn't certain which devices are meant. In `evals/`, no device is shared with Assist unless a test does it, or the cases for the model would never reach it.
+
+**Assist (the phone's power button):** Home Assistant's voice assistant asks Alfred through the integration in `custom_components/alfred`, the only code of ours that runs inside Home Assistant. Alfred connects to it, never the other way round: the bridge's `GET /assist/questions` holds a WebSocket with `alfred/listen`, `assist.listen_forever` reads it, and `POST /assist/answers` replies. Home Assistant's `user_id` says who is speaking (`auth.speaking`); no user, no answer. Such a session has `spoken` set: short replies, no `hand_off`, never saved. Whoever holds the phone may be anyone, so an admin gets the `SPOKEN` role with a member's tools and visibility, and `devices.control` holds whatever a member would be refused. A spoken yes must never confirm anything, because Assist opens on a locked phone; what is held goes to `questions.py`, and `GET /api/home` shows it as `asking`. The integration is installed apart from the app, so both must keep working with an older copy of the other; raise `version` in its `manifest.json` when it changes. Setup for people is in `docs/assist.md`.
 
 **Model routing:** `claude_client.py::stream_chat` starts every message with the `CHAT` role (cheap). Calling `hand_off` switches the rest of that reply to the `EXPERT` role; the next message starts with `CHAT` again. The split is enforced by tools, not the prompt: `_CHAT_TOOL_NAMES` in `tools.py` lists what the chat model gets, so a new tool is expert-only until it is added there. People who aren't admins get a third list, `_MEMBER_TOOL_NAMES`. The expert (`EXPERT_MODEL`) can call `get_help` to bring in the `HARD` role (`HARD_MODEL`), and so can the user by naming the model (`asks_for_hard_model`); hand-offs in that chat then go to `HARD` for half an hour.
 
@@ -213,6 +219,14 @@ Risky `control_device` calls (locks, alarms, garage doors, valves, sirens, and s
 - `connections.overview` says what helps: one of Home Assistant's forms (`SetupCard.jsx`, the same as in the chat) or a repair. `POST /api/repairs` always goes through `repairs.prepare` and `questions.ask`.
 - A message to the chat names an automation or connection only by its id (`idForChat.js`). A device or a shared automation can have a name that reads like an order, and Claude would take it for the person's own words.
 
+### Ideas
+
+The Ideas tab of the workshop is in shadow mode: `ideas.look` notes what an automation could do and changes nothing. It runs once a day from the lifespan handler, or with "Look now", and never calls Claude. Keep both true until Moisey ends the shadow mode.
+
+- `changes.py` is the only place that stores history of the home. It says when people are home and awake, so keep it small: who is home or away but never where, not who switched something, no device trackers, `KEEP_DAYS`, a file only the app can read, and admin-only routes. Anything new in it needs a reason, and "Forget everything" must delete it.
+- An idea is judged only on changes after it was noted (`habits.check`). Never judge it on the days it was found in.
+- `habits.find` compares with the same time on other days. After changing it, try homes without habits as well as homes with them.
+
 ### Frontend split-pane design
 
 When `pendingAutomation` state is non-null, `App.jsx` renders a draggable split pane (left/right or top/bottom). The automation YAML panel stays open during further chat — Claude always receives the current edited YAML via `edited_yaml` in every request body, which the backend syncs into `session["pending_automation"]` before building the live context.
@@ -247,7 +261,7 @@ Sessions are dicts in `backend/session.py`, cached in memory and written through
 | `SIMULATOR_PYTHON` | backend | Python of the simulator venv, default `.venv-sim/bin/python` |
 | `HELPER_UID` | backend | User id to run the simulator and speech as, so that they can't read the backend's secrets; needs root, set by the `Dockerfile` and `homeassistant-app/start.py` |
 | `SPEECH_PYTHON` / `SPEECH_MODEL` | backend | Local speech environment and model, default `.venv-speech/bin/python` and `speech/model` |
-| `VERSION_SYNC_SECONDS` | backend | Seconds between checks for outside edits, default `300`, `0` = off |
+| `VERSION_SYNC_SECONDS` | backend | Seconds between checks for outside edits, default `300`, `0` = off, and the daily look for ideas too |
 
 ### Models
 
