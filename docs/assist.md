@@ -10,10 +10,10 @@ It works the same whether Alfred runs on Home Assistant, on a computer or in Doc
 
 This is a small integration, separate from the Alfred app. It only passes on what you say.
 
-Your profile in Alfred shows which version you have. Open the **Terminal & SSH** app, put that version in the first line, and run
+Your profile in Alfred shows which version you have. It has to be newer than 1.8.0. Open the **Terminal & SSH** app and run this, with your version instead of `x.y.z`:
 
 ```bash
-VERSION=1.8.0
+VERSION=x.y.z
 cd /homeassistant 2>/dev/null || cd /config
 wget -qO- https://github.com/moiseyalaev/Alfred/archive/refs/tags/v$VERSION.tar.gz | tar xz --strip-components=1 Alfred-$VERSION/custom_components
 ```
