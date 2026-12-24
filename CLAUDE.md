@@ -218,6 +218,8 @@ Risky `control_device` calls (locks, alarms, garage doors, valves, sirens, and s
 The Ideas tab of the workshop is in shadow mode: `ideas.look` notes what an automation could do and changes nothing. It runs once a day from the lifespan handler, or with "Look now", and never calls Claude. Keep both true until Moisey ends the shadow mode.
 
 - `changes.py` is the only place that stores history of the home. It says when people are home and awake, so keep it small: who is home or away but never where, not who switched something, no device trackers, `KEEP_DAYS`, a file only the app can read, and admin-only routes. Anything new in it needs a reason, and "Forget everything" must delete it.
+- `changes.read_new` reads a day at a time and keeps each day at once, because ten days of a real home don't fit in one answer. What changes most often is left out (`_too_many`).
+- "Forget everything" can come in the middle of a look: whatever a look writes needs `changes.may_write` first, in the same transaction.
 - An idea is judged only on changes after it was noted (`habits.check`). Never judge it on the days it was found in.
 - `habits.find` compares with the same time on other days. After changing it, try homes without habits as well as homes with them.
 

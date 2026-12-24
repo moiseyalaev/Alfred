@@ -83,14 +83,14 @@ func TestFetchTraces_reportsHAError(t *testing.T) {
 
 func TestFetchLogbook_asksForTheWholeWindow(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Query().Get("entity") != "light.a,light.b" || r.URL.Query().Get("end_time") == "" {
+		if r.URL.Query().Get("entity") != "light.a,light.b" || r.URL.Query().Get("end_time") != "2026-12-24T01:00:00Z" {
 			t.Errorf("unexpected query %s", r.URL.RawQuery)
 		}
 		w.Write([]byte(`[]`))
 	}))
 	defer srv.Close()
 	c := NewClient(srv.URL, "token", NewCache())
-	if _, err := c.FetchLogbook([]string{"light.a", "light.b"}, time.Now().Add(-48*time.Hour)); err != nil {
+	if _, err := c.FetchLogbook([]string{"light.a", "light.b"}, time.Now().Add(-48*time.Hour), time.Date(2026, 12, 24, 1, 0, 0, 0, time.UTC)); err != nil {
 		t.Fatal(err)
 	}
 }

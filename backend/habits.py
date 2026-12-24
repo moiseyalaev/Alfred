@@ -65,7 +65,8 @@ class Home(NamedTuple):
 class Log:
     """The changes in order, by entity, with the home's own days and sun."""
 
-    def __init__(self, rows: list[dict], home: Home):
+    def __init__(self, rows: list[dict], home: Home, span: tuple[float, float] | None = None):
+        self._day = {}
         self.tz, self.lat, self.lon = ZoneInfo(home.time_zone), home.latitude, home.longitude
         self.timeline = defaultdict(list)   # id -> [(t, state, by)], real changes only
         last = {}
@@ -78,16 +79,18 @@ class Log:
             last[i] = state
             self.timeline[i].append((r["t"], state, r["by"]))
         times = [t for line in self.timeline.values() for t, _, _ in line] or [0]
-        self.start, self.end = min(times), max(times)
+        self.start, self.end = span or (min(times), max(times))
         self.days = sorted({self.day(self.start + n * 86400) for n in range(int((self.end - self.start) // 86400) + 1)}
                            | {self.day(self.end)})
-        self._sun = {}
+        self._sun, self._dark = {}, {}
 
     def local(self, t):
         return datetime.fromtimestamp(t, self.tz)
 
     def day(self, t):
-        return (self.local(t) - timedelta(hours=4)).date()  # a day ends at 4 in the morning
+        if t not in self._day:
+            self._day[t] = (self.local(t) - timedelta(hours=4)).date()  # a day ends at 4 in the morning
+        return self._day[t]
 
     def starts(self, day):
         return datetime(day.year, day.month, day.day, 4, tzinfo=self.tz).timestamp()
@@ -103,8 +106,10 @@ class Log:
         return self._sun[d]
 
     def dark(self, t):
-        rise, sets = self.sun(t)
-        return t < rise or t > sets
+        if t not in self._dark:
+            rise, sets = self.sun(t)
+            self._dark[t] = t < rise or t > sets
+        return self._dark[t]
 
     def state_at(self, i, t):
         line = self.timeline[i]
@@ -192,13 +197,18 @@ def _followers(log, actions, same_device, automated):
             if len(seen) < MIN_DAYS or trigger in ids or same_device(trigger, ids) or automated(trigger, ids):
                 continue
             chances = _chances(log, by_trigger[trigger, to], ids[0], state)
+            delay = {t: d for t in chances if (d := _delay(times, t)) is not None}
+            if len({log.day(t) for t in delay}) < MIN_DAYS:
+                continue
             for label, holds in WHEN.items():
                 here = [t for t in chances if holds(log, t)]
                 if len(here) < MIN_DAYS:
                     continue
                 tried += 1
-                delays = [d for t in here if (d := _delay(times, t)) is not None]
-                hits = {t for t in here if _delay(times, t) is not None}
+                delays = [delay[t] for t in here if t in delay]
+                if len(delays) < MIN_SHARE * len(here):
+                    continue
+                hits = delay.keys() & here
                 hit_days = {log.day(t) for t in hits}
                 share = len(delays) / len(here)
                 if len(hit_days) < MIN_DAYS or share < MIN_SHARE or not lasting(log, here, hits):
@@ -315,7 +325,9 @@ def check(habit: dict, rows: list[dict], home: Home, since: float) -> tuple[int,
     """How often an automation for this would have run after `since`, and how often people did the same themselves."""
     if not rows:
         return 0, 0
-    log = Log(rows, home)
+    # Only what this habit is about, because this runs for every idea
+    about = {habit["ids"][0], habit.get("trigger")}
+    log = Log([r for r in rows if r["id"] in about], home, (min(r["t"] for r in rows), max(r["t"] for r in rows)))
     first, state = habit["ids"][0], habit["state"]
     times = [t for t, s, by in log.timeline.get(first, []) if by not in NOT_BY_HAND and (s == state or first.startswith("scene."))]
     holds = WHEN[habit["only"]]

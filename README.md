@@ -182,7 +182,7 @@ The controls follow the same rules as the chat: locks, garage doors and the like
 
 The Ideas tab of the workshop is an experiment. Once a day, Alfred looks at what happened at home and notes what you keep doing by hand, such as switching on the hallway light when the front door opens after dark. He also notes automations that people keep undoing, and motion sensors that miss people. Then he counts how often each idea would have been right on the days that follow, so you can judge it. He doesn't build or change anything, and Claude isn't used, so it costs nothing.
 
-For this he keeps 90 days of changes of lights, switches, doors, motion sensors and who is home, in `changes.db` next to the chats. He keeps when each person was home or away, but not where they were or who switched something. Only admins can see it, it isn't sent anywhere, and "Forget everything" deletes it and stops him. Backups you made earlier still hold a copy, and if you start him again he rereads the 10 days that Home Assistant has.
+For this he keeps 90 days of changes of lights, switches, doors, motion sensors and who is home, in `changes.db` next to the chats. He keeps when each person was home or away, but not where they were or who switched something. Devices that change all the time are left out, and the Ideas tab says how many. Only admins can see it, it isn't sent anywhere, and "Forget everything" deletes it and stops him. Backups you made earlier still hold a copy, and if you start him again he rereads the 10 days that Home Assistant has.
 
 ## The workshop
 

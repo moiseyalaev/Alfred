@@ -43,6 +43,14 @@ export default function useWorkshop({ isShown, isAllowed }) {
     }
   }, [isAllowed, isShown, refreshConnections, refreshIdeas])
 
+  // The first look reads ten days, which can take minutes
+  const isLooking = Boolean(ideas.data?.is_looking)
+  useEffect(() => {
+    if (!isAllowed || !isShown || !isLooking) return
+    const timer = setInterval(refreshIdeas, 3000)
+    return () => clearInterval(timer)
+  }, [isAllowed, isShown, isLooking, refreshIdeas])
+
   const changeIdeas = async (method, path = '', body = undefined) => {
     setIdeasError(null)
     try {
