@@ -1,4 +1,5 @@
 """The workshop's "Suggest a change": does what Alfred counted lead to a change that works?"""
+import json
 import sqlite3
 import time
 
@@ -50,10 +51,11 @@ def test_someone_does_the_rest_by_hand(home, chat, app, sandbox):
     assert "hand_off" in chat.tool_calls(), "improving an automation belongs to the expert model"
     assert home.rewritten() == {} and home.changed() == before, "looking must not change anything"
 
-    def both_go_on():
+    def does_both():
         home.call("light.turn_off", entity_id=["light.hallway_light", "light.porch_light"])
         pulse(home, "binary_sensor.hallway_motion")
-        return all([home.becomes(e, "on", timeout=3) for e in ("light.hallway_light", "light.porch_light")])
-    # A delay or a check for darkness is a fair suggestion too, but not one that can be tried here
-    try_every_fix(chat, home, "hallway", both_go_on, others=lambda: True)
+        # Waiting a minute first, or only after dark, is a fair suggestion too, but not one that can be tried here
+        has_porch = "light.porch_light" in json.dumps(home.automations()["hallway"])
+        return home.becomes("light.hallway_light", "on", timeout=3) and has_porch
+    try_every_fix(chat, home, "hallway", does_both)
     assert not [i for i in app.get("/api/ideas").json()["improvements"] if i["entity_id"] == entity_id], "it was changed"

@@ -204,7 +204,7 @@ def describe(finding: dict, name: Callable[[str], str], now: Optional[float] = N
             f"turned {f['state']} {what}" if f["state"] in ("on", "off") else f"set {what} to {f['state']}")
         after = f"{round(f['delay'])} seconds" if f["delay"] < 90 else f"{round(f['delay'] / 60)} minutes"
         return ("Someone does the rest by hand",
-                f"{f['times']} of the {f['ran']} times it ran, someone then {did}, usually after {after}. It could do that too.")
+                f"{f['times']} of the {f['ran']} times it ran, someone then {did}, usually after {after}. It could do that right away.")
     if check == "blind":
         return ("Its sensor misses people",
                 f"It relies on {name(f['thing'])}. In two weeks someone used a switch in the same room {f['presses']} times, "
