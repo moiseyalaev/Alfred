@@ -7,6 +7,8 @@ differences:
 - Home Assistant says who is speaking. Without a signed-in person there is no answer.
 - Assist also opens on a locked phone, so a spoken "yes" confirms nothing. What needs a yes waits
   on that person's home screen, like after a press there.
+- For the same reason an admin gets a member's tools and sees what a member may see. Whatever a
+  member may not do waits for Confirm too.
 - The reply is read aloud, so it is short, and nothing is handed off to the slow, expensive models.
 """
 from __future__ import annotations
@@ -89,7 +91,7 @@ async def answer(question: dict, reply: Reply) -> str:
         # Never left in the session, where a later "yes" would run it
         held = session.pop("pending_action", None)
     if held:
-        questions.ask(user["id"], *held["calls"], show_on_home=True)
+        questions.ask(user["id"], *held["calls"], by_voice=True)
     return _speakable(text) or FAILED
 
 

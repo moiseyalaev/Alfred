@@ -55,7 +55,7 @@ Plain commands such as "turn off the desk lamp" are free and instant, because Ho
 | Way in | Who can use it | What stops everyone else |
 |---|---|---|
 | Sidebar | Home Assistant administrators | Home Assistant's login. The app gets the request only from the Supervisor's own address and refuses every other one, whatever its headers say. |
-| Home Assistant's voice assistant, if you add the Alfred integration | Home Assistant administrators | The app connects out to Home Assistant, which says who is speaking. A spoken yes confirms nothing: locks and the like wait for Confirm in the sidebar. A locked phone can still switch ordinary devices. |
+| Home Assistant's voice assistant, if you add the Alfred integration | Home Assistant administrators | The app connects out to Home Assistant, which says who is speaking. A spoken yes confirms nothing: whatever is more than an ordinary device waits for Confirm in the sidebar. A locked phone can still switch ordinary devices. A shared tablet that is signed in as an administrator counts as that administrator. |
 | The app's own accounts | Nobody | Passwords are off here. The app takes your identity from the Supervisor and asks Home Assistant whether you are an administrator. |
 | Home network, internet | Nobody | The app opens no port. |
 | Other apps on the device | Nobody | They share an internal network with this app, but have a different address, so they are refused. |

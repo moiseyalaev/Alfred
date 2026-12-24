@@ -14,12 +14,14 @@ from .devices import PENDING_TTL_SECONDS
 _waiting: dict[str, dict] = {}  # by user id: a newer question replaces the older one
 
 
-def ask(user_id: str, *calls: dict, show_on_home: bool = False) -> dict:
+def ask(user_id: str, *calls: dict, by_voice: bool = False) -> dict:
     """Keep calls, and return what the page needs to ask about them.
 
-    With `show_on_home`, nothing on a page asked for them, so the home screen has to find out by itself.
+    With `by_voice`, no page asked for them, so the home screen has to find out by itself, and says that a
+    voice did: it may have been someone else with their phone.
     """
-    question = {"id": uuid.uuid4().hex, "asked_at": time.monotonic(), "calls": calls, "show_on_home": show_on_home}
+    question = {"id": uuid.uuid4().hex, "asked_at": time.monotonic(), "calls": calls,
+                "by_voice_at": time.time() if by_voice else None}
     _waiting[user_id] = question
     return {"confirm": _for_page(question)}
 
@@ -35,7 +37,9 @@ def _is_open(question: dict) -> bool:
 def for_home(user_id: str) -> Optional[dict]:
     """The question that the home screen should show this person, if any."""
     question = _waiting.get(user_id)
-    return _for_page(question) if question and question["show_on_home"] and _is_open(question) else None
+    if not question or not question["by_voice_at"] or not _is_open(question):
+        return None
+    return {**_for_page(question), "by_voice_at": question["by_voice_at"]}
 
 
 def settled(user_id: str, question_id: str) -> Optional[tuple[dict, ...]]:

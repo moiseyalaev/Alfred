@@ -3,6 +3,8 @@
 The questions take the real way: Home Assistant's own Assist, the integration in custom_components,
 the bridge and the app.
 """
+import json
+
 import httpx
 import pytest
 
@@ -91,6 +93,88 @@ def test_a_spoken_yes_does_not_open_the_door(linked, home, chat):
     assert home.changed() == {}
     linked.app.post("/api/confirm", json={"id": asking(linked.app)["id"]}).raise_for_status()
     assert home.changed() == {"lock.front_door": "unlocked"}
+
+
+def add_automation(sandbox, automation_id, alias, action) -> str:
+    entity_id = sandbox.add_automation(automation_id, {
+        "alias": alias, "triggers": [{"trigger": "time", "at": "03:00:00"}], "actions": [action]})
+    sandbox.wait_for_bridge()
+    return entity_id
+
+
+def needs_confirm(sandbox, words) -> None:
+    """The home screen asks about it, says that a voice did, and Confirm does it."""
+    question = asking(sandbox.app)
+    assert words in question["text"] and question["by_voice_at"]
+    sandbox.app.post("/api/confirm", json={"id": question["id"]}).raise_for_status()
+
+
+def ask_and_look(sandbox, claude, text, tool_calls) -> tuple[str, str]:
+    """What the model was sent before and after it asked for these tools."""
+    if not isinstance(claude, FakeClaude):
+        pytest.skip("looks at what the model is sent")
+    seen = []
+
+    def turn(blocks):
+        return lambda request: seen.append(json.dumps(request)) or blocks
+
+    claude.errors = []
+    claude.script = [turn(tool_calls), turn(["Look in the Alfred app."])]
+    ask(sandbox, text)
+    assert not claude.errors
+    before, after = seen
+    return before, after
+
+
+def test_a_locked_phone_does_not_tell_a_code(linked, home, claude):
+    add_automation(linked, "leave_alarm", "Leave alarm", {
+        "action": "alarm_control_panel.alarm_disarm", "target": {"entity_id": "alarm_control_panel.x"},
+        "data": {"code": "739155"}})
+    before, after = ask_and_look(linked, claude, "what code does my leave alarm automation use", [
+        ("read_existing", {"kind": "automation", "id": "leave_alarm"})])
+    assert "read_existing" not in before and "automation.leave_alarm" not in before
+    assert "739155" not in after and "You don't have read_existing" in after
+
+
+def test_a_locked_phone_does_not_tell_who_is_home(linked, home, claude):
+    linked.ha.post("/api/states/person.kid", json={"state": "home", "attributes": {"friendly_name": "Kid"}})
+    linked.wait_for_bridge()
+    before, after = ask_and_look(linked, claude, "is anyone in the house", [
+        ("get_history", {"entity_ids": ["person.kid"], "hours": 24})])
+    assert "person.kid" not in before
+    assert "only an admin of this app may see it" in after
+
+
+@pytest.mark.scripted([("control_device", {"entity_ids": ["automation.burglar_warning"], "service": "turn_off"})], ["Confirm it."])
+def test_a_locked_phone_does_not_turn_off_a_warning(request, linked, home, chat):
+    if request.config.getoption("--live"):
+        pytest.skip("the real model isn't told about automations here")
+    warning = add_automation(linked, "burglar", "Burglar warning", {
+        "action": "notify.persistent_notification", "data": {"message": "Someone is in the house"}})
+    ask(linked, "stop warning me about burglars")
+    assert linked.state(warning)["state"] == "on"
+    needs_confirm(linked, "Burglar warning")
+    assert home.becomes(warning, "off")
+
+
+@pytest.mark.scripted([("control_device", {"entity_ids": ["light.reading_lamp"], "service": "turn_off"})], ["Confirm it."])
+@pytest.mark.parametrize("words", ["make it darker where I read", "turn off the reading lamp"])  # the second needs no model
+def test_a_locked_phone_respects_the_admin_only_mark(request, linked, home, claude, chat, words):
+    if request.config.getoption("--live"):
+        pytest.skip("the real model isn't told about this lamp here")
+    without_model = words.startswith("turn off")
+    linked.app.put("/api/admin-only/light.reading_lamp", json={"admin_only": True}).raise_for_status()
+    if without_model:
+        claude.script = []
+        linked.share_with_assist(["light.reading_lamp"])
+    try:
+        ask(linked, words)
+        assert home.changed() == {}
+        needs_confirm(linked, "Reading Lamp")
+    finally:
+        linked.share_with_assist(["light.reading_lamp"], False)
+        linked.app.put("/api/admin-only/light.reading_lamp", json={"admin_only": False}).raise_for_status()
+    assert home.changed() == {"light.reading_lamp": "off"}
 
 
 @pytest.mark.scripted([("hand_off", {"brief": "porch light at sunset"})], ["Ask me that in the Alfred app."])

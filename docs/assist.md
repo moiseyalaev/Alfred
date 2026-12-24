@@ -10,14 +10,15 @@ It works the same whether Alfred runs on Home Assistant, on a computer or in Doc
 
 This is a small integration, separate from the Alfred app. It only passes on what you say.
 
-With [HACS](https://hacs.xyz): open **HACS → ⋮ → Custom repositories**, add `https://github.com/moiseyalaev/Alfred` as an **Integration**, and download **Alfred**.
-
-Without HACS: open the **Terminal & SSH** app and run
+Your profile in Alfred shows which version you have. Open the **Terminal & SSH** app, put that version in the first line, and run
 
 ```bash
+VERSION=1.8.0
 cd /homeassistant 2>/dev/null || cd /config
-wget -qO- https://github.com/moiseyalaev/Alfred/archive/refs/heads/main.tar.gz | tar xz --strip-components=1 Alfred-main/custom_components
+wget -qO- https://github.com/moiseyalaev/Alfred/archive/refs/tags/v$VERSION.tar.gz | tar xz --strip-components=1 Alfred-$VERSION/custom_components
 ```
+
+This installs a release, not whatever is newest in the repository, because it runs inside Home Assistant. To update it later, run the same lines with the new version; the changelog says when that is needed.
 
 Then restart Home Assistant, go to **Settings → Devices & services → Add integration**, and pick **Alfred**. The Alfred app connects by itself within a minute.
 
@@ -41,9 +42,11 @@ Only one app can have the button. To give it back to Alexa or Google, choose tha
 
 ## What is different from the chat
 
-- **Locks, garage doors, alarms and the like need Confirm on Alfred's home screen**, within two minutes. A spoken "yes" is not enough, because Assist also opens on a locked phone.
+- **Locks, garage doors, alarms and the like need Confirm on Alfred's home screen**, within two minutes. So do thermostats, heaters, plugs that must stay on, automations, and devices you marked as admin-only. A spoken "yes" is not enough, because Assist also opens on a locked phone. The question says that it was asked by voice, and when.
+- For the same reason he doesn't tell where people are, what your automations do or anything about admin-only devices, even to an admin.
 - Alfred doesn't build or debug automations here. That takes longer than a voice assistant can wait, so he asks you to do it in the app.
 - Someone who picks up your locked phone can still switch lights and ask about the home, as with other voice assistants. If you don't want that, look in Android's settings for a way to turn off the assistant on the lock screen.
+- Whoever uses a shared device counts as the person who is signed in there. On a tablet on the wall, sign in to Home Assistant with an account that isn't an administrator.
 - He answers only where someone is signed in to Home Assistant, which a phone is and a voice speaker isn't.
 - These conversations are not saved in Alfred. Home Assistant forgets them after 5 minutes too.
 

@@ -247,6 +247,14 @@ async def _check_member(domain: str, ids: list[str], data: dict) -> None:
         raise _admins_only()
 
 
+async def _is_refused_to_members(call: dict) -> bool:
+    try:
+        await _check(call["entity_ids"], call["service"], call["data"], is_admin=False)
+    except NotAllowed:
+        return True
+    return False
+
+
 async def control(inp: dict, session: dict, *, is_admin: bool, always_confirm: bool = False) -> str:
     """Handle a control_device tool call: run it, or hold it for the user's confirmation."""
     try:
@@ -254,6 +262,8 @@ async def control(inp: dict, session: dict, *, is_admin: bool, always_confirm: b
             inp.get("entity_ids"), inp.get("service"), inp.get("data") or {}, is_admin=is_admin)
         if always_confirm and not is_admin:
             raise _admins_only()
+        # Whoever holds the locked phone may be anyone, so they get what a member may do
+        needs_yes = needs_yes or session.get("spoken", False) and await _is_refused_to_members(call)
     except NotAllowed as e:
         return e.for_model
     if always_confirm or needs_yes:

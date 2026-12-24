@@ -61,6 +61,8 @@ CACHE_FOR_AN_HOUR = {"type": "ephemeral", "ttl": "1h"}
 # Commands come minutes apart, and each should find the description of the home still cached
 CHAT = Role("chat", settings.chat_model, "low", 8000, tool_module.CHAT_TOOLS, CACHE_FOR_AN_HOUR)
 MEMBER = Role("member", settings.chat_model, "low", 8000, tool_module.MEMBER_TOOLS, CACHE_FOR_AN_HOUR)
+# An admin who talks through Assist, which opens on a locked phone: a member's tools, and no hand-off
+SPOKEN = Role("spoken", settings.chat_model, "low", 8000, tool_module.MEMBER_TOOLS, CACHE_FOR_AN_HOUR)
 # propose_solutions carries up to three complete automations
 HARD = Role("hard", settings.hard_model, "medium", 32000, tool_module.HARD_TOOLS, CACHE)
 # With one model for both, there is nobody to get help from
@@ -203,8 +205,7 @@ async def stream_chat(
     stop = stop or Stop()
     messages = _build_messages(session["history"], turn_context)
     is_admin = role is not MEMBER
-    spoken = session.get("spoken", False)  # through Assist, which can't wait for the slower models
-    if is_admin and not spoken and asks_for_hard_model(_newest_words(session["history"])):
+    if is_admin and role is not SPOKEN and asks_for_hard_model(_newest_words(session["history"])):
         session["hard_until"] = time.time() + HARD_FOR_SECONDS
         role = HARD
     said_something = False
@@ -270,9 +271,7 @@ async def stream_chat(
                 result_str = NOT_RUN
             elif block.name not in role.tool_names:
                 # It can see the other model's calls in the history and try the same
-                result_str = f"You don't have {block.name}." + (" Call hand_off if it is needed." if is_admin else "")
-            elif block.name == "hand_off" and spoken:
-                result_str = "Not possible here. Tell the user in one sentence to ask this in the Alfred app."
+                result_str = f"You don't have {block.name}." + (" Call hand_off if it is needed." if "hand_off" in role.tool_names else "")
             elif block.name == "hand_off":
                 next_role = HARD if session.get("hard_until", 0) > time.time() else EXPERT
                 result_str = "Handed off to the specialist, who continues from here."

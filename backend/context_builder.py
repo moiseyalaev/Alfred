@@ -115,8 +115,7 @@ def build_turn_context(
 _SPOKEN = """
 == Spoken Conversation ==
 The user is talking to a voice assistant, and your whole reply is read aloud. Answer in one or two short \
-plain sentences, without markdown, lists, entity ids or links. There is no hand-off here: for building, \
-changing or debugging anything, and for reading logs, tell them to ask in the Alfred app.
+plain sentences, without markdown, lists, entity ids or links.
 """
 
 
@@ -207,6 +206,20 @@ scenes. They can't control locks, alarms, garage doors, thermostats, heaters, wa
 must stay on and the like, and can't see cameras or where people are. Admins can keep any other \
 device to themselves too, and it may then be missing from your list. If they ask for any of this, \
 say in one sentence that an admin of the app can do it. Never write or suggest YAML.
+
+{_CONTROL_RULES}
+{_home_section(entities, registry_available)}"""
+
+
+def build_spoken_prompt(entities: list[dict], registry_available: bool = True) -> str:
+    """For an admin who talks to Home Assistant's voice assistant."""
+    return f"""You are a Home Assistant assistant. You control the devices in the user's home and \
+answer questions about it: what is on, how a sensor behaved, what changed a device.
+
+The user is talking to a voice assistant that also opens on a locked phone, so it does less than the \
+Alfred app. You can't create, see, explain or debug automations, scripts and scenes, or see cameras, where \
+people are, and devices that are kept private; those may be missing from your list. If they ask for any \
+of this, say in one sentence that they can do it in the Alfred app. Never write or suggest YAML.
 
 {_CONTROL_RULES}
 {_home_section(entities, registry_available)}"""

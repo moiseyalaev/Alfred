@@ -32,9 +32,11 @@ from .bridge_client import (
     list_scenes,
     list_scripts,
 )
-from .claude_client import CHAT, CONTEXT_DOMAINS, MEMBER, stream_chat
+from .claude_client import CHAT, CONTEXT_DOMAINS, MEMBER, SPOKEN, stream_chat
 from . import devices
-from .context_builder import build_chat_prompt, build_expert_prompt, build_member_prompt, build_turn_context
+from .context_builder import (
+    build_chat_prompt, build_expert_prompt, build_member_prompt, build_spoken_prompt, build_turn_context,
+)
 from .config import settings
 from .models import (
     AdminOnlyRequest,
@@ -150,10 +152,10 @@ async def _stream_reply(session_id: str, text: str, events: Iterable[dict] = ())
         yield f"data: {json.dumps(event)}\n\n"
 
 
-async def _describe(user: dict) -> dict:
+async def _describe(user: dict, sees_all: bool) -> dict:
     """What the model is told about the person who is talking."""
     person = None
-    if user["ha_user_id"] and user["role"] == users.ADMIN:  # others may not see where people are
+    if user["ha_user_id"] and sees_all:  # others may not see where people are
         people, _ = await get_entities(domains="person")
         person = next((p["entity_id"] for p in people
                        if (p.get("attributes") or {}).get("user_id") == user["ha_user_id"]), None)
@@ -191,19 +193,25 @@ async def _stream_model(
 ) -> AsyncIterator[str]:
     """Read the home, then return the models' reply to the newest message as SSE events."""
     is_admin = user["role"] == users.ADMIN
-    entities, registry_available = await get_entities(domains=CONTEXT_DOMAINS if is_admin else None)
-    if not is_admin:
+    spoken = session.get("spoken", False)
+    sees_all = is_admin and not spoken
+    entities, registry_available = await get_entities(domains=CONTEXT_DOMAINS if sees_all else None)
+    if not sees_all:
         entities = [e for e in admin_only.visible(entities, registry_available)
                     if e["entity_id"].split(".", 1)[0] in CONTEXT_DOMAINS.split(",")]
-    expert = build_expert_prompt(entities, app.state.ha_version, registry_available) if is_admin else ""
-    prompts = {
-        "chat": build_chat_prompt(entities, registry_available), "expert": expert, "hard": expert,
-    } if is_admin else {"member": build_member_prompt(entities, registry_available)}
-    turn_context = build_turn_context(entities, session.get("pending_automation"), await _describe(user),
-                                      spoken=session.get("spoken", False))
+    if sees_all:
+        role = CHAT
+        expert = build_expert_prompt(entities, app.state.ha_version, registry_available)
+        prompts = {"chat": build_chat_prompt(entities, registry_available), "expert": expert, "hard": expert}
+    elif is_admin:
+        role, prompts = SPOKEN, {"spoken": build_spoken_prompt(entities, registry_available)}
+    else:
+        role, prompts = MEMBER, {"member": build_member_prompt(entities, registry_available)}
+    turn_context = build_turn_context(entities, session.get("pending_automation"), await _describe(user, sees_all),
+                                      spoken=spoken)
     return _explain_key_problems(stream_chat(
         session, prompts, turn_context, confirmed=confirmed, save=lambda: save_session(session_id),
-        role=CHAT if is_admin else MEMBER, stop=stop,
+        role=role, stop=stop,
     ))
 
 
