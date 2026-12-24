@@ -168,7 +168,8 @@ def describe(entities: list[dict], registry_available: bool, *, is_admin: bool) 
         "rooms": sorted(rooms, key=lambda r: (not r["name"], r["name"].lower())),  # devices without a room last
         "scenes": sorted((
             {"id": e["entity_id"], "name": _name(e), "room": e.get("area_name") or ""} for e in seen
-            if e["entity_id"].startswith("scene.") and e["state"] != "unavailable" and not e.get("hidden") and may_use(e)
+            # Only those made in Home Assistant or here. Lamp apps such as Hue's add dozens that nobody asked for
+            if e["entity_id"].startswith("scene.") and _attributes(e).get("id") and e["state"] != "unavailable" and not e.get("hidden") and may_use(e)
         ), key=lambda s: s["name"].lower()),
         "weather": _weather(seen),
         "is_night": bool(sun) and sun["state"] == "below_horizon",

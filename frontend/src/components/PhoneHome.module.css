@@ -56,7 +56,6 @@
 .scene b { font-weight: 500; color: var(--text-soft); }
 .scene:active { background: var(--bg-hover); }
 .group { margin: 12px 0 6px; font-size: 13px; font-weight: 500; color: var(--text-soft); }
-.body > div:first-child > .group { margin-top: 0; }
 
 .shortcuts { flex: none; display: flex; border-top: 1px solid var(--border); background: var(--bg-secondary); }
 

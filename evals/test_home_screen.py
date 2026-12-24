@@ -1,4 +1,8 @@
 """The home screen: does it show the home as it is, and do its controls follow the chat's rules?"""
+import random
+import sqlite3
+import time
+
 import pytest
 
 from evals.sandbox import AREAS, wait_until
@@ -66,3 +70,31 @@ def test_says_who_changed_something(app):
     press(app, "light.hallway_light", "turn_on").raise_for_status()
     newer = wait_until(lambda: [c for c in times_turned_on() if c not in before], 10, "the change to be listed")
     assert newer[0]["by"] == "person"
+
+
+def test_offers_what_is_usual_now_and_does_it(app, home, sandbox, member):  # noqa: F811
+    """Two weeks in which someone turned the desk lamp off by hand at about this time."""
+    app.put("/api/ideas/watching", json={"on": True}).raise_for_status()
+    r, now = random.Random(1), time.time()
+    db = sqlite3.connect(sandbox.dir / "changes.db", timeout=30)
+    try:
+        with db:
+            for n in range(1, 15):
+                at = now - n * 86400 + r.uniform(-900, 900)
+                db.execute("INSERT INTO changes VALUES (?, 'light.desk_lamp', 'on', 'automation', NULL)", (at - 6 * 3600,))
+                db.execute("INSERT INTO changes VALUES (?, 'light.desk_lamp', 'off', 'unknown', NULL)", (at,))
+            db.execute("INSERT OR REPLACE INTO facts VALUES ('read_at', ?)", (now,))
+
+        def usual():
+            return [row for row in app.get("/api/for-now").raise_for_status().json()["rows"] if not row["is_tip"]]
+
+        [row] = usual()
+        assert (row["ids"], row["button"]) == (["light.desk_lamp"], "Turn off")
+        assert member.get("/api/for-now").status_code == 403  # it tells when people are home
+        assert press(app, row["ids"][0], row["service"]).json() == {"problem": None}
+        assert home.changed() == {"light.desk_lamp": "off"}
+        assert wait_until(lambda: not usual(), 10, "the row to go")
+    finally:
+        db.close()
+        app.request("DELETE", "/api/ideas").raise_for_status()
+    assert app.get("/api/for-now").json() == {"rows": []}

@@ -61,6 +61,7 @@ export function buttonOf(device) {
 export function expectedState(service, data) {
   if (service === 'turn_on') return { state: 'on', ...(data.brightness_pct && { level: data.brightness_pct }) }
   if (service === 'turn_off') return { state: 'off' }
+  if (service === 'lock') return { state: 'locked' }
   if (service === 'set_temperature') return { target: data.temperature }
   return {}
 }
@@ -100,36 +101,8 @@ export function roomOfScene(scene, rooms) {
   return found.sort((a, b) => b.name.length - a.name.length)[0]?.name ?? ''
 }
 
-const MANY = 3 // so many scenes with the same first words belong together, as a lamp app names them
-
-/**
- * Scenes in groups, those for the whole home first: [{ title, room, scenes }]. `title` is a room, the
- * words that several scenes start with, or ''.
- */
-export function groupScenes(scenes, rooms) {
-  const groups = new Map()
-  const add = (title, room, scene) => {
-    const key = title.toLowerCase()
-    if (!groups.has(key)) groups.set(key, { title, room, scenes: [] })
-    groups.get(key).scenes.push(scene)
-  }
-  const roomless = []
-  for (const scene of scenes) {
-    const room = roomOfScene(scene, rooms)
-    if (room) add(room, room, scene)
-    else roomless.push(scene)
-  }
-  const firstWord = (scene) => scene.name.split(' ')[0]
-  for (const scene of roomless) {
-    const alike = roomless.filter(s => firstWord(s) === firstWord(scene) && s.name.includes(' '))
-    if (alike.length < MANY || !alike.includes(scene)) {
-      add('', '', scene)
-      continue
-    }
-    // "Living Room Bright" and "Living Room Relax" share two words, but one word has to stay
-    const words = alike.map(s => s.name.split(' ').slice(0, -1))
-    const shared = words[0].filter((_, i) => words.every(w => w.slice(0, i + 1).join(' ') === words[0].slice(0, i + 1).join(' ')))
-    add(shared.join(' '), '', scene)
-  }
-  return [...groups.values()].sort((a, b) => a.title.localeCompare(b.title))
+/** The rows for now that a device still needs. Leaves out at once what someone just did. */
+export function stillToDo(rows, rooms) {
+  const states = Object.fromEntries(rooms.flatMap(r => r.devices).map(d => [d.id, d.state]))
+  return rows.filter(row => row.ids.some(id => states[id] !== row.state))
 }

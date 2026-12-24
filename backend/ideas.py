@@ -15,7 +15,7 @@ import time
 from typing import Any, Optional
 
 from . import bridge_client as bridge
-from . import admin_only, changes, devices, habits, improvements, plain_words, versions, workshop
+from . import admin_only, changes, devices, for_now, habits, improvements, plain_words, versions, workshop
 from .diagnose import find_references
 
 log = logging.getLogger(__name__)
@@ -51,6 +51,7 @@ def set_watching(on: bool) -> None:
             conn.execute("DELETE FROM facts WHERE name = 'look'")  # stops the one under way
     if not on:
         _running = None  # so that the next look doesn't join it
+        for_now.forget()
 
 
 def forget() -> None:
@@ -62,6 +63,7 @@ def forget() -> None:
             conn.execute(f"DELETE FROM {table}")
         conn.execute("INSERT INTO facts VALUES ('off', 1)")
     _running = None  # so that the next look doesn't join it
+    for_now.forget()
 
 
 def _group(idea_id: str, idea: dict, verdict: Optional[str]) -> tuple:

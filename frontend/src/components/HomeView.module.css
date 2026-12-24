@@ -66,6 +66,7 @@
 }
 
 .heading { font-size: 16px; font-weight: 600; }
+.now { display: grid; gap: 8px; }
 .note { font-size: 13px; color: var(--text-soft); }
 
 .roomHeader {
