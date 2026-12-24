@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.8.2
+
+- Ideas shows a much shorter list, with the best five first. What something else probably does already, such as the Hue app, is set aside, and blinds that move together count as one press. Ideas you haven't judged yet are found again.
+- The microphone works inside Home Assistant's phone app. Tap it, speak, tap stop, and edit the words before you send them. Alfred uses the speech-to-text of your Home Assistant voice assistant there, so with Home Assistant Cloud the recording goes to their service. It needs HTTPS; if the app uses a local http:// address, Alfred now says which settings to change.
+
 ## 1.8.1
 
 - Ideas now works in homes with a long history. In 1.8.0 the first look asked Home Assistant for too much at once and kept nothing. Alfred now reads one day at a time and leaves out devices that change all the time.
