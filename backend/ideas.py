@@ -24,7 +24,7 @@ _RETRY = 600
 # The first time, the last days are left out of the search, so that there is something to judge ideas by at once
 _JUDGED_DAYS = 3
 _PRESENCE = {"motion", "occupancy", "presence"}
-_RULES = 2  # raise it when `habits` finds other things, so that ideas from the old rules go
+_RULES = 3  # raise it when `habits` finds other things, so that ideas from the old rules go
 _BEST = 5
 _SEARCHED_DAYS = 45  # more finds hardly anything new and takes longer
 _look_lock = asyncio.Lock()
@@ -203,6 +203,8 @@ async def look_forever() -> None:
         try:
             if is_watching():
                 due = (changes.get_fact("looked_at") or 0) + _EVERY - time.time()
+                if changes.get_fact("rules") != _RULES:
+                    due = 0  # after an update, or the page would show ideas from the old rules for a day
                 if due <= 0:
                     await start_look()
                     due = _EVERY

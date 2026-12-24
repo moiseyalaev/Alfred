@@ -231,8 +231,9 @@ The Ideas tab of the workshop is in shadow mode: `ideas.look` notes what an auto
 - "Forget everything" can come in the middle of a look: whatever a look writes needs `changes.may_write` first, in the same transaction.
 - An idea is judged only on changes after it was noted (`habits.check`). Never judge it on the days it was found in.
 - An action that follows after nearly the same time each time is a machine's, often the lamps' own app: `steady` in `habits.py`, set aside on the page. Such things reach Home Assistant without a cause, just like a wall switch.
+- What happens at nearly the same moment by the clock or the sun is a schedule's, such as blinds that follow the sunset: `habits.scheduled` takes those presses out before the search, unless Home Assistant knows that a person made them.
 - Covers report late and one after another, so `Log` counts them from the moment they start to move, and those that move within a minute are one press.
-- Raise `_RULES` in `ideas.py` when `habits.py` finds different things: ideas nobody has judged are then found again. Ideas in one `_group` are one row with one verdict.
+- Raise `_RULES` in `ideas.py` when `habits.py` finds different things: ideas nobody has judged are then found again, as soon as the app starts. Ideas in one `_group` are one row with one verdict.
 - `habits.UNSURE` finds more with looser limits, for the end of "More ideas". Such an idea (`is_unsure`) becomes a normal one when the `SURE` limits find it too, and goes when it isn't seen any more.
 - `habits.find` compares with the same time on other days. After changing it, try homes without habits as well as homes with them.
 

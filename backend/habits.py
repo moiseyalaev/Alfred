@@ -27,7 +27,9 @@ TOGETHER = 4         # changes this close are one press: a room and its bulbs
 COVERS_TOGETHER = 60  # blinds that one button moves report it one after another
 MOVES = {"opening": "open", "closing": "closed"}  # a cover counts from the moment it starts to move
 SETTLES = 180        # what a cover reports this soon after that is where it came to rest, not another press
+MIN_DAYS = 5
 MAX_PER_DAY = 40     # nobody switches one thing more often; that is a fault or a program
+MIN_SHARE = 0.6      # of the chances, how often the person really did it
 MIN_LIFT = 2.0       # compared with the same time on other days
 CLOCK_WIDTH = 45 * 60
 NEAR_SUNSET = 2 * 3600  # further away, the clock says it better
@@ -35,6 +37,7 @@ MIN_EXPLAINED = 0.4  # of all the times it was done, how much one time of day ha
 EXACT = 20           # a spread of fewer seconds is a timer, not a person
 STEADY = 2           # so is something that follows after the same time, give or take these seconds,
 MIN_STEADY = 0.8     # this often
+ON_SCHEDULE = {"clock": 80, "sunrise": 180, "sunset": 180}  # seconds in which a schedule fits; `sun_times` is less exact
 
 
 class Limits(NamedTuple):
@@ -43,7 +46,7 @@ class Limits(NamedTuple):
     chance: float  # that it is luck, over everything that was tried
 
 
-SURE = Limits(5, 0.6, 0.01)
+SURE = Limits(MIN_DAYS, MIN_SHARE, 0.01)
 UNSURE = Limits(4, 0.5, 1)  # on made-up homes, 4 of 10 of what only these find turns out right
 
 
@@ -274,6 +277,30 @@ def _is_steady(delays):
     return sum(abs(d - middle) <= STEADY for d in delays) >= MIN_STEADY * len(delays)
 
 
+def scheduled(log, times):
+    """Those of `times` that a schedule made: at nearly the same moment by the clock or the sun, on at least half of the days."""
+    found = set()
+    kinds = {d: d.weekday() < 5 for d in log.days}
+    for kind, value in (("clock", log.clock), ("sunrise", lambda t: t - log.sun(t)[0]), ("sunset", lambda t: t - log.sun(t)[1])):
+        points, first = sorted((value(t), t) for t in times), 0
+        for last in range(len(points)):
+            while points[last][0] - points[first][0] > ON_SCHEDULE[kind]:
+                first += 1
+            if last - first + 1 < MIN_DAYS:
+                continue
+            middle = (points[first][0] + points[last][0]) / 2
+            around = bisect_right(points, (middle + 1800, math.inf)) - bisect_left(points, (middle - 1800,))
+            if last - first + 1 < MIN_SHARE * around:
+                continue  # people with a fixed routine are close to a time, but not all within a minute or three
+            here = {t for _, t in points[first:last + 1]}
+            days = {log.day(t) for t in here}
+            for only in (None, True, False):  # every day, weekdays, weekends
+                possible = [d for d, is_weekday in kinds.items() if only in (None, is_weekday)]
+                if len(hit := days.intersection(possible)) >= MIN_DAYS and len(hit) >= len(possible) / 2:
+                    found |= here
+    return found
+
+
 def near(times, t):
     return times[max(0, bisect_left(times, t - WINDOW)):bisect_right(times, t + WINDOW)]
 
@@ -337,6 +364,11 @@ def find(rows: list[dict], home: Home, *, never=frozenset(), same_device=lambda 
         return []
     log = Log(rows, home)
     actions = {key: times for key, times in presses(log).items() if not never.intersection(key[0])}
+    # What a schedule outside Home Assistant did, such as blinds that follow the sun. Home Assistant knows some presses were a person's
+    by_person = {(t, i) for i, line in log.timeline.items() for t, _, by in line if by == "person"}
+    for key, times in actions.items():
+        machine = {t for t in scheduled(log, times) if not any((t, i) in by_person for i in key[0])}
+        actions[key] = [t for t in times if t not in machine]
     tried_after, after = _followers(log, actions, same_device, automated, limits)
     tried_clock, clock = _by_clock(log, actions, limits)
     sure = [f for f in after + clock if f["luck"] * (tried_after + tried_clock) < limits.chance]

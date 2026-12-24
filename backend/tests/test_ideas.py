@@ -61,6 +61,20 @@ def test_finds_a_regular_time_but_not_a_timer():
     assert idea["ids"] == ("switch.coffee",) and idea["kind"] in ("clock", "sunset")
 
 
+@pytest.mark.parametrize("moment", ["clock", "sunrise", "sunset"])
+@pytest.mark.parametrize("limits", [habits.SURE, habits.UNSURE])
+def test_blinds_on_a_schedule_are_not_habits(moment, limits):
+    log = habits.Log([], PLACE)
+    at = {"clock": lambda t: t + 20 * HOUR, "sunrise": lambda t: log.sun(t + 12 * HOUR)[0], "sunset": lambda t: log.sun(t + 12 * HOUR)[1]}[moment]
+    rows = []
+    for start, r in days(10):
+        rows += [row(start + r.uniform(12, 14) * HOUR, "cover.blind", "open"), row(at(start) + r.gauss(0, 30), "cover.blind", "closed")]
+    assert not [f for f in habits.find(rows, PLACE, limits=limits) if f["state"] == "closed"]
+    for r in rows:
+        r["by"] = "person"  # Home Assistant knows that someone did it in the app
+    assert [f for f in habits.find(rows, PLACE, limits=limits) if f["state"] == "closed"]
+
+
 def test_lights_switched_whenever_are_no_habit():
     rows = []
     for start, r in days(20):
@@ -390,6 +404,18 @@ def test_ideas_from_older_rules_go_unless_someone_judged_them(client, bridge):
     noted(after("cover.a", "cover.d"))
     client.post("/api/ideas/look").raise_for_status()  # the same rules now, so nothing goes
     assert any("cover.d" in i["name"] for i in client.get("/api/ideas").json()["ideas"])
+
+
+@pytest.mark.parametrize("rules, looks", [(ideas._RULES, 0), (ideas._RULES - 1, 1)])
+async def test_looks_at_once_when_the_rules_are_new(monkeypatch, rules, looks):
+    with changes.open_db() as conn:
+        conn.execute("INSERT INTO facts VALUES ('looked_at', ?), ('rules', ?)", (time.time(), rules))
+    look, sleep = AsyncMock(), AsyncMock(side_effect=asyncio.CancelledError)
+    monkeypatch.setattr(ideas, "start_look", look)
+    monkeypatch.setattr(ideas.asyncio, "sleep", sleep)
+    with pytest.raises(asyncio.CancelledError):
+        await ideas.look_forever()
+    assert look.await_count == looks
 
 
 def test_never_suggests_a_lock_or_a_garage_door(client, bridge):
