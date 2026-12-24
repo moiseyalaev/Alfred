@@ -3,7 +3,7 @@ import { X } from 'lucide-react'
 import request from '../hooks/request'
 import styles from './SpendingPanel.module.css'
 
-const ROLES = { chat: 'Everyday chat', member: 'Everyday chat, members', expert: 'Building and debugging' }
+const ROLES = { chat: 'Everyday chat', member: 'Everyday chat, members', expert: 'Building and debugging', hard: 'Hard cases' }
 const DAYS = Array.from({ length: 31 }, (_, i) => i + 1)
 
 const formatDate = (iso) => new Date(iso).toLocaleString(undefined, {

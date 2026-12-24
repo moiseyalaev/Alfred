@@ -122,9 +122,9 @@ Home Assistant (:8123)
 
 **Commands without a model:** `simple_commands.answer` runs before the models. The bridge's `POST /understand` asks Assist what the sentence means, with a command that carries nothing out; never let Assist execute it, because it unlocks doors without asking. What it understood runs through `devices.control` and joins the history as a normal tool call. Return None, so that the chat model answers, whenever it isn't certain which devices are meant. In `evals/`, no device is shared with Assist unless a test does it, or the cases for the model would never reach it.
 
-**Model routing:** `claude_client.py::stream_chat` starts every message with the `CHAT` role (cheap). Calling `hand_off` switches the rest of that reply to the `EXPERT` role; the next message starts with `CHAT` again. The split is enforced by tools, not the prompt: `_CHAT_TOOL_NAMES` in `tools.py` lists what the chat model gets, so a new tool is expert-only until it is added there. People who aren't admins get a third list, `_MEMBER_TOOL_NAMES`.
+**Model routing:** `claude_client.py::stream_chat` starts every message with the `CHAT` role (cheap). Calling `hand_off` switches the rest of that reply to the `EXPERT` role; the next message starts with `CHAT` again. The split is enforced by tools, not the prompt: `_CHAT_TOOL_NAMES` in `tools.py` lists what the chat model gets, so a new tool is expert-only until it is added there. People who aren't admins get a third list, `_MEMBER_TOOL_NAMES`. The expert (`EXPERT_MODEL`) can call `get_help` to bring in the `HARD` role (`HARD_MODEL`), and so can the user by naming the model (`asks_for_hard_model`); hand-offs in that chat then go to `HARD` for half an hour.
 
-**Prompt caching:** `build_chat_prompt` and `build_expert_prompt` must return the same text for every message. Anything that changes (states, the draft, the time) belongs in `build_turn_context`, which goes into the newest user message and is never saved. Thinking blocks are replayed only within one reply and to the same model.
+**Prompt caching:** The list of the home leaves out hidden entities and settings of devices (`_is_listed`), because every request pays for it; `find_entities` finds them. `build_chat_prompt` and `build_expert_prompt` must return the same text for every message. Anything that changes (states, the draft, the time) belongs in `build_turn_context`, which goes into the newest user message and is never saved. Thinking blocks are replayed only within one reply and to the same model.
 
 **One request per command:** `control_device` takes a `reply`, what to tell the user if it works. `devices.finished_reply` ends the turn with it only when every call of that turn is confirmed by the states read back; in any other case the model gets the results and answers itself. The chat model's system prompt is cached for an hour, the expert's for 5 minutes. The backend logs `timing:` and `usage:` lines for every request.
 
@@ -159,6 +159,7 @@ Home Assistant (:8123)
 | Tool | When called | Backend action |
 |------|-------------|----------------|
 | `hand_off` | chat model only: building, debugging, "why did…" | switches the reply to the expert model |
+| `get_help` | expert only: tried and still stuck | switches the reply to the strongest model |
 | `get_entity_details` | needs device info | `GET /entities/{id}` |
 | `control_device` | user wants something changed now | `POST /services`, or held in `session["pending_action"]` if risky |
 | `find_entities` | needs a sensor; they are left out of the prompt to save tokens | bridge `GET /entities`, filtered by words, max 40 |
@@ -229,7 +230,8 @@ Sessions are dicts in `backend/session.py`, cached in memory and written through
 |----------|---------|-------------|
 | `ANTHROPIC_API_KEY` | backend | Claude API key |
 | `CHAT_MODEL` | backend | Model that answers first, default `claude-haiku-5-5` |
-| `EXPERT_MODEL` | backend | Model that builds and debugs, default `claude-opus-5-6` |
+| `EXPERT_MODEL` | backend | Model that builds and debugs, default `claude-sonnet-5-6` |
+| `HARD_MODEL` | backend | Model for what the expert can't solve, default `claude-opus-5-6` |
 | `HA_URL` | Go bridge | e.g. `http://homeassistant.local:8123` |
 | `HA_TOKEN` | Go bridge, backend | Long-lived HA access token; the backend only derives the bridge's key from it |
 | `SUPERVISOR_URL` | Go bridge | Where to read logs of apps; set by `homeassistant-app/start.py`, empty elsewhere |
@@ -246,4 +248,4 @@ Sessions are dicts in `backend/session.py`, cached in memory and written through
 
 ### Models
 
-Set by `CHAT_MODEL` and `EXPERT_MODEL`; effort and token limits per role are in `backend/claude_client.py`. When adding a model, add its price to `backend/usage.py`. Domains included in entity context are set in `CONTEXT_DOMAINS`.
+Set by `CHAT_MODEL`, `EXPERT_MODEL` and `HARD_MODEL`; effort and token limits per role are in `backend/claude_client.py`. When adding a model, add its price to `backend/usage.py`. Domains included in entity context are set in `CONTEXT_DOMAINS`.

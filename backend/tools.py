@@ -51,7 +51,7 @@ TOOLS = [
         "name": "find_entities",
         "description": (
             "Search every entity in the home by name, id or area, with its current state. The "
-            "entity list you were given has no sensors: use this to find them (motion, "
+            "entity list you were given has no sensors or settings of devices: use this to find them (motion, "
             "occupancy, temperature, doors, batteries...) before you use one in YAML or answer "
             "a question about one. Read-only."
         ),
@@ -543,6 +543,27 @@ HAND_OFF = {
     },
 }
 
+GET_HELP = {
+    "name": "get_help",
+    "description": (
+        "Bring in a stronger model that costs several times as much. It sees this conversation and finishes "
+        "the reply, so call this last and on its own. Only for what you tried and couldn't solve: you "
+        "diagnosed the problem and the evidence still doesn't show the cause, your fix failed its test "
+        "twice, or the user says that a fix from this conversation didn't work. Never for ordinary building, "
+        "or for something only the user can answer or do."
+    ),
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "brief": {
+                "type": "string",
+                "description": "What you checked, what you ruled out, and where you are stuck",
+            }
+        },
+        "required": ["brief"],
+    },
+}
+
 # The chat model can look things up, control devices and finish what the user confirmed.
 # Everything that drafts or diagnoses is left to the expert, and so is any tool added later
 # that isn't listed here.
@@ -552,7 +573,8 @@ _CHAT_TOOL_NAMES = {
     "create_scene",
 }
 CHAT_TOOLS = [t for t in TOOLS if t["name"] in _CHAT_TOOL_NAMES] + [HAND_OFF]
-EXPERT_TOOLS = TOOLS
+EXPERT_TOOLS = TOOLS + [GET_HELP]
+HARD_TOOLS = TOOLS
 # For people who aren't admins. Leave out whatever shows YAML: it can hold alarm codes.
 _MEMBER_TOOL_NAMES = {"control_device", "get_entity_details", "find_entities", "get_history", "get_activity"}
 MEMBER_TOOLS = [t for t in TOOLS if t["name"] in _MEMBER_TOOL_NAMES]

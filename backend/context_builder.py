@@ -7,6 +7,7 @@ message only.
 """
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from typing import Optional
 
@@ -29,9 +30,17 @@ def _group_entities(entities: list[dict]) -> dict[str, dict[str | None, list[dic
     return grouped
 
 
+def _is_listed(entity: dict) -> bool:
+    """Whether people would ask for it. Settings of a device, such as its status light, and what Home
+    Assistant hides can be half of a big home, and the models read the list for every reply."""
+    return not entity.get("category") and not entity.get("hidden")
+
+
 def _label(entity: dict) -> str:
-    """Entity id plus the name people use for it, which is often nothing like the id."""
-    name = (entity.get("attributes") or {}).get("friendly_name")
+    """Entity id plus the name people use for it, unless the id already says the same."""
+    name = (entity.get("attributes") or {}).get("friendly_name") or ""
+    if re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_") == entity["entity_id"].split(".", 1)[1]:
+        return entity["entity_id"]
     return f"{entity['entity_id']} ({name})" if name else entity["entity_id"]
 
 
@@ -41,25 +50,14 @@ def _render_grouped_entities(entities: list[dict]) -> str:
     for area in sorted(grouped.keys()):
         lines.append(f"{area}:")
         devices = grouped[area]
-        # Entities with no device first, then named devices sorted
+        # Entities with no device first, then named devices sorted. Only a device with several needs a heading
         for device_key in [None] + sorted(k for k in devices if k is not None):
             device_entities = devices[device_key]
-            if device_key is None:
-                for e in device_entities:
-                    lines.append(f"  - {_label(e)}")
-            else:
-                first = device_entities[0]
-                manufacturer = first.get("manufacturer", "")
-                model = first.get("model", "")
-                if manufacturer and model:
-                    subheading = f"  {device_key} ({manufacturer} {model}):"
-                elif manufacturer:
-                    subheading = f"  {device_key} ({manufacturer}):"
-                else:
-                    subheading = f"  {device_key}:"
-                lines.append(subheading)
-                for e in device_entities:
-                    lines.append(f"    - {_label(e)}")
+            indent = ""
+            if device_key is not None and len(device_entities) > 1:
+                lines.append(f"  {device_key}:")
+                indent = "  "
+            lines.extend(f"{indent}  - {_label(e)}" for e in device_entities)
         lines.append("")  # blank line between areas
     # Remove trailing blank line
     while lines and lines[-1] == "":
@@ -77,10 +75,10 @@ def _render_states(entities: list[dict]) -> str:
     for e in entities:
         domain = e["entity_id"].split(".")[0]
         usual = "on" if domain == "automation" else "off"
-        if domain not in _STATELESS_DOMAINS and e["state"] != usual:
+        if domain not in _STATELESS_DOMAINS and e["state"] != usual and _is_listed(e):
             by_state[str(e["state"])].append(e["entity_id"])
     lines = [f"{state}: {', '.join(sorted(ids))}" for state, ids in sorted(by_state.items())]
-    lines.append("Every other automation is on (enabled), and every other device or script is off.")
+    lines.append("Every other automation is on (enabled), and every other listed device or script is off.")
     return "\n".join(lines)
 
 
@@ -127,7 +125,7 @@ def _user_section(user: Optional[dict]) -> str:
 
 def _home_section(entities: list[dict], registry_available: bool) -> str:
     # The bridge returns entities in random order, and any difference would miss the cache.
-    entities = sorted(entities, key=lambda e: e["entity_id"])
+    entities = sorted(filter(_is_listed, entities), key=lambda e: e["entity_id"])
     if registry_available:
         header = f"Entities ({len(entities)} total, grouped by area and device):"
         body = _render_grouped_entities(entities)
@@ -144,7 +142,8 @@ def _home_section(entities: list[dict], registry_available: bool) -> str:
 {header}
 {body}
 {note}
-Sensors are not in this list: find them with `find_entities`, and never guess the id of one.
+Sensors, settings of devices (such as a status light) and hidden entities are not in this list: find \
+them with `find_entities`, and never guess the id of one.
 
 Each user message starts with a <current_state> block, added by this app and not written by \
 the user. It has the live device states, who is talking, and the draft the user has open, if any. Use \
@@ -280,7 +279,9 @@ the sensors involved with `get_history` if their behaviour matters. If it used t
 compare it with an earlier version using `list_versions` and `read_version`.
    c. If the evidence shows the cause, call `propose_solutions` with the best 2 or 3 fixes. \
 Base each on the current YAML and change only what the fix needs. If a fix means changing a \
-different automation, target that one.
+different automation, target that one. If the cause is a mistake in the YAML, such as a \
+wrong format or a missing entity, put first the fix that corrects only that and keeps the \
+rest as written. Another delay or behaviour is one of the other fixes.
    d. If the evidence doesn't show the cause, say what you checked and what is missing. \
 Never present a guess as the cause.
    The same goes for "how could this be better": diagnose first, then propose solutions. \

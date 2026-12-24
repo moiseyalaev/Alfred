@@ -32,12 +32,13 @@ A request goes like this:
 
 1. You type (or say) what you want.
 2. Home Assistant's own voice assistant reads the message first, without carrying anything out. If it is certain about a plain command, such as "turn off the desk lamp", the backend carries it out with the same checks as any other, and no AI is involved.
-3. For everything else, the backend builds a system prompt from the bridge's cached entities, grouped by area, and streams the reply of an inexpensive model. That model controls devices, answers questions and works out which device or automation you mean. For building or debugging it hands off to a stronger one.
+3. For everything else, the backend builds a system prompt from the bridge's cached entities, grouped by area, and streams the reply of an inexpensive model. That model controls devices, answers questions and works out which device or automation you mean. For building or debugging it hands off to a stronger one, which can call in the strongest for a hard case.
 4. The models can call these tools:
 
    | Tool | Purpose |
    |---|---|
    | `hand_off` | Bring in the stronger model, which finishes the reply |
+   | `get_help` | Bring in the strongest model for a problem that the stronger one couldn't solve |
    | `get_entity_details` | Look up the state and attributes of one device |
    | `find_entities` | Search all entities, including sensors, by name, id or area |
    | `list_existing` / `read_existing` | List your automations, scripts and scenes, and read one's full YAML |
@@ -330,6 +331,7 @@ A live run ends with the tokens and dollars each model used. To compare models o
 ```bash
 just evals --model claude-haiku-5-5
 just evals -k test_control
+EXPERT_MODEL=claude-opus-5-6 just evals -k test_automations   # only the model that builds and debugs
 ```
 
 ## Configuration
@@ -338,7 +340,8 @@ just evals -k test_control
 |---|---|---|
 | `ANTHROPIC_API_KEY` | backend | Claude API key |
 | `CHAT_MODEL` | backend | Answers every message first, default `claude-haiku-5-5` |
-| `EXPERT_MODEL` | backend | Builds and debugs, default `claude-opus-5-6` |
+| `EXPERT_MODEL` | backend | Builds and debugs, default `claude-sonnet-5-6` |
+| `HARD_MODEL` | backend | Takes over what the expert can't solve, default `claude-opus-5-6` |
 | `HA_URL` | bridge | For example `http://homeassistant.local:8123` |
 | `HA_TOKEN` | bridge, backend | Long-lived Home Assistant access token. The backend only derives the bridge's key from it |
 | `BRIDGE_PORT` | `launch.py` | Port of the bridge, default `8080`. It always listens on `127.0.0.1` only |
@@ -362,13 +365,13 @@ The entity domains included in context (lights, switches, climate, covers, media
 
 Plain commands cost nothing: Home Assistant understands them by itself, in a few milliseconds. That works for devices shared with Assist, under **Settings → Voice assistants → Expose** in Home Assistant. If a command could mean something else, or would reach only some of the lights in a room because the others aren't shared, Claude answers it instead.
 
-Two more things keep the Claude API bill low. Only building and debugging reach the expensive model: the inexpensive one has no tools for them, so it has to hand off. And the instructions, tools and device list stay identical between messages, so Claude caches them and charges a fraction for reading them again within an hour (five minutes for the expensive model). Reading from the cache is also faster.
+Two more things keep the Claude API bill low. Only building and debugging reach a more expensive model: the inexpensive one has no tools for them, so it has to hand off. That goes to Claude Sonnet. Claude Opus, at twice the price, takes over only when Sonnet is stuck or when you ask for it, as in "use Opus: why does the porch light come on?". It then stays on building and debugging in that chat for half an hour. And the instructions, tools and device list stay identical between messages, so Claude caches them and charges a fraction for reading them again within an hour (five minutes for the expensive model). Reading from the cache is also faster.
 
 If replies feel slow, look for the `timing:` lines the backend prints: how long each Claude request and each tool took.
 
 API spending, in the menu behind Alfred's face, shows what this app spent in the current billing cycle, per model, and when the cycle resets. It is an estimate: the app counts its own tokens and uses the price list in `backend/usage.py`. Other use of the same key is not included, because an ordinary API key can't read your real spending or billing dates. Your real bill and remaining credits are in the [Claude Console](https://platform.claude.com/spending/billing). The reset day is the 1st, when Anthropic's monthly spend limits reset, and you can change it on that screen.
 
-To spend less on building and debugging, set `EXPERT_MODEL=claude-sonnet-5-6`, which costs half as much per token. Both models must support the `effort` setting, so `claude-haiku-4-5` does not work. The default expert, Claude Opus 5.6, requires Anthropic to keep requests for 30 days; accounts with zero data retention need another model.
+To have Opus do all building and debugging, set `EXPERT_MODEL=claude-opus-5-6`. All models must support the `effort` setting, so `claude-haiku-4-5` does not work. Claude Opus 5.6 requires Anthropic to keep requests for 30 days; accounts with zero data retention need another `HARD_MODEL`.
 
 
 ## Project layout

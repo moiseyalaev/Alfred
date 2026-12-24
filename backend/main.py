@@ -193,9 +193,9 @@ async def _stream_model(
     if not is_admin:
         entities = [e for e in admin_only.visible(entities, registry_available)
                     if e["entity_id"].split(".", 1)[0] in CONTEXT_DOMAINS.split(",")]
+    expert = build_expert_prompt(entities, app.state.ha_version, registry_available) if is_admin else ""
     prompts = {
-        "chat": build_chat_prompt(entities, registry_available),
-        "expert": build_expert_prompt(entities, app.state.ha_version, registry_available),
+        "chat": build_chat_prompt(entities, registry_available), "expert": expert, "hard": expert,
     } if is_admin else {"member": build_member_prompt(entities, registry_available)}
     turn_context = build_turn_context(entities, session.get("pending_automation"), await _describe(user))
     return _explain_key_problems(stream_chat(
