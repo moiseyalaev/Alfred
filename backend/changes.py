@@ -3,15 +3,18 @@
 Home Assistant forgets after 10 days, too soon to learn someone's habits. This keeps one short row per
 change of what a habit can be made of: switches, doors, motion, and whether people are home. That says
 a lot about the people who live here, so only what is needed is kept, for `KEEP_DAYS`, in a file that
-only the app can read. It never says which person did something, and nothing here is sent to Claude.
+only the app can read. It says which person was home or away, but not where, and not who switched
+something. Nothing here is sent to Claude.
 """
 from __future__ import annotations
 
 import asyncio
 import logging
+import math
 import sqlite3
 import time
 from bisect import bisect_left
+from collections import Counter
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime
@@ -24,6 +27,8 @@ from .config import settings
 log = logging.getLogger(__name__)
 
 KEEP_DAYS = 90
+MAX_ROWS = 300_000  # the newest ones
+_MAX_PER_DAY = 500  # more is a fault, such as a switch that flaps, and would hide everything else
 _FIRST_HOURS = 240  # what Home Assistant keeps, unless someone changed that
 _OVERLAP_HOURS = 0.25  # Home Assistant writes changes down in batches
 _IDS_AT_ONCE = 25  # so that one answer stays small enough for a Raspberry Pi
@@ -89,7 +94,7 @@ def _rows(entries: list[dict]) -> list[tuple]:
     rows = []
     for t, e in found:
         who, source, domain = home._who(e, {})["by"], e.get("context_entity_id"), e.get("context_domain")
-        cause = source if source and source != e["entity_id"] else None
+        cause = source if who in ("automation", "script", "scene") else None  # else it could name a person
         if who == "person" and domain == "scene" and not e["entity_id"].startswith("scene."):
             # Home Assistant names the person here, not the scene, which was just before
             near = [s for s in scenes[:bisect_left(scenes, (t + 1,))] if t - s[0] < 5]
@@ -110,11 +115,14 @@ async def read_new(entities: list[dict]) -> int:
         ids, rows = followed(entities), []
         for i in range(0, len(ids), _IDS_AT_ONCE):  # one after another, to leave Home Assistant room for others
             rows += _rows(await bridge.get_logbook(ids[i:i + _IDS_AT_ONCE], hours))
+        often = {i for i, n in Counter(r[1] for r in rows).items() if n > _MAX_PER_DAY * math.ceil(hours / 24)}
+        rows = [r for r in rows if r[1] not in often]
         with open_db() as conn:
             before = conn.total_changes
             conn.executemany("INSERT OR IGNORE INTO changes VALUES (?, ?, ?, ?, ?)", rows)
             new = conn.total_changes - before
             conn.execute("DELETE FROM changes WHERE at < ?", (now - KEEP_DAYS * 86400,))
+            conn.execute("DELETE FROM changes WHERE at <= (SELECT at FROM changes ORDER BY at DESC LIMIT 1 OFFSET ?)", (MAX_ROWS,))
             conn.execute("INSERT OR REPLACE INTO facts VALUES ('read_at', ?)", (now,))
         return new
 

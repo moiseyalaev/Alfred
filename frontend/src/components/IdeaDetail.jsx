@@ -50,6 +50,7 @@ export function IdeaSettings({ is_watching: isWatching, looked_at: lookedAt, cha
         {lookedAt && ` Last looked ${at(lookedAt)}.`}
         {changes > 0 && ` He keeps ${changes.toLocaleString()} changes since ${at(first)}, for up to ${days} days, only here.`}
       </p>
+      {isSure && <p className={styles.note}>Backups you made earlier still hold a copy. If you start again, Alfred rereads the last 10 days from Home Assistant.</p>}
       <div className={styles.verdict}>
         {isWatching && <button type="button" className={styles.button} disabled={isBusy} onClick={() => run('POST', '/look')}>{isBusy ? 'Looking…' : 'Look now'}</button>}
         <button type="button" className={styles.button} disabled={isBusy} onClick={() => run('PUT', '/watching', { on: !isWatching })}>{isWatching ? 'Stop looking' : 'Start looking'}</button>

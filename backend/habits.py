@@ -25,6 +25,7 @@ NO_STATE = {"unavailable", "unknown", None, ""}
 WINDOW = 600         # an action this many seconds after a trigger may belong to it
 TOGETHER = 4         # changes this close are one press: a room and its bulbs
 MIN_DAYS = 5
+MAX_PER_DAY = 40     # nobody switches one thing more often; that is a fault or a program
 MIN_SHARE = 0.6      # of the chances, how often the person really did it
 MIN_LIFT = 2.0       # compared with the same time on other days
 MAX_CHANCE = 0.01    # over everything that was tried
@@ -159,7 +160,7 @@ def presses(log):
         times = out[group[i], "on" if i.startswith("scene.") else s]
         if not times or t - times[-1] > TOGETHER:
             times.append(t)
-    return out
+    return {key: times for key, times in out.items() if len(times) <= MAX_PER_DAY * len(log.days)}
 
 
 WHEN = {
@@ -256,9 +257,17 @@ def _by_clock(log, actions):
                 points = sorted((value(t), log.day(t)) for t in here)
                 if kind == "sunset":
                     points = [p for p in points if abs(p[0]) <= NEAR_SUNSET]
-                for a in range(len(points)):
-                    inside = [p for p in points[a:] if p[0] - points[a][0] <= CLOCK_WIDTH]
-                    hit = len({d for _, d in inside})
+                inside_days, b = defaultdict(int), 0
+                for a in range(len(points)):  # a window that slides over the day
+                    if a:
+                        inside_days[points[a - 1][1]] -= 1
+                    while b < len(points) and points[b][0] - points[a][0] <= CLOCK_WIDTH:
+                        inside_days[points[b][1]] += 1
+                        b += 1
+                    hit = sum(n > 0 for n in inside_days.values())
+                    if best and hit < best[0]:
+                        continue
+                    inside = points[a:b]
                     spread = pstdev([p[0] for p in inside])
                     if best is None or (hit, -spread) > (best[0], -best[1]):
                         best = (hit, spread, kind, median(p[0] for p in inside), {d for _, d in inside})

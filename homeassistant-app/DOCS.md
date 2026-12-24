@@ -63,7 +63,7 @@ To find out why something is offline, the app can read the logs of Home Assistan
 
 Simulated test runs and local speech recognition, if you turn them on, install software from the Python package index, and the speech model from GitHub. It runs as a separate user that can't read the token, your API key or your chats.
 
-To find ideas for automations, the app keeps 90 days of changes at home: lights, switches, doors, motion, and whether people are home. It stores neither who switched something nor where someone was, sends none of this anywhere, and shows it only to administrators. In the Workshop, under Ideas, you can stop it and delete what it kept.
+To find ideas for automations, the app keeps 90 days of changes at home: lights, switches, doors, motion, and when each person was home or away. It doesn't store who switched something or where someone was, sends none of this anywhere, and shows it only to administrators. In the Workshop, under Ideas, you can stop it and delete what it kept. Earlier backups still hold a copy, and Home Assistant keeps its own history of the last 10 days.
 
 Backups of the app contain your API key, chats, version history and those changes, so keep Home Assistant's backup encryption on.
 

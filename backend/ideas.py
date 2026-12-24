@@ -14,7 +14,7 @@ import time
 from typing import Any, Optional
 
 from . import bridge_client as bridge
-from . import changes, devices, habits, versions
+from . import admin_only, changes, devices, habits, versions
 from .diagnose import find_references
 
 log = logging.getLogger(__name__)
@@ -49,7 +49,7 @@ async def forget() -> None:
             _create_table(conn)
             for table in ("changes", "ideas", "facts"):
                 conn.execute(f"DELETE FROM {table}")
-        set_watching(False)
+            conn.execute("INSERT INTO facts VALUES ('off', 1)")
 
 
 def judge(idea_id: str, verdict: Optional[str]) -> bool:
@@ -82,7 +82,7 @@ def _think(entities: list[dict], place: habits.Home, automations: list[set[str]]
     known = {e["entity_id"]: e for e in entities}
     device = {i: e.get("device_name") for i, e in known.items()}
     options = {
-        "never": frozenset(i for i, e in known.items() if devices.is_risky_itself(e)) | ({r["id"] for r in rows} - known.keys()),
+        "never": frozenset(i for i, e in known.items() if any(map(devices.is_risky_itself, admin_only.reach(e, known)))) | ({r["id"] for r in rows} - known.keys()),
         "same_device": lambda a, ids: bool(device.get(a)) and any(device.get(i) == device[a] for i in ids),
         "automated": lambda trigger, ids: any(trigger in used and used.intersection(ids) for used in automations),
     }
@@ -99,8 +99,8 @@ def _think(entities: list[dict], place: habits.Home, automations: list[set[str]]
     noted: list[tuple[dict, float]] = []
     with changes.open_db() as conn:
         _create_table(conn)
-        is_first = conn.execute("SELECT COUNT(*) FROM ideas").fetchone()[0] == 0
-    if is_first:
+        earlier = {i: (json.loads(idea), at) for i, idea, at in conn.execute("SELECT id, idea, noted_at FROM ideas")}
+    if not earlier:
         until = now - _JUDGED_DAYS * 86400
         noted += [(i, until) for i in habits.find([r for r in rows if r["t"] < until], place, **options)]
     noted += [(i, now) for i in habits.find(rows, place, **options)]
@@ -112,23 +112,26 @@ def _think(entities: list[dict], place: habits.Home, automations: list[set[str]]
     if away := habits.away_but_active(recent, place, people, sensors):
         facts.append({"kind": "away", **away})
 
+    # All the counting comes before the writing, which others have to wait for
+    for idea, at in noted:
+        earlier.setdefault(_id(idea), (idea, at))
+    judged = [(*habits.check(idea, rows, place, at), i) for i, (idea, at) in earlier.items() if "ids" in idea]
+    stopped = [(i,) for i, (idea, _) in earlier.items() if "ids" not in idea and i not in {_id(f) for f in facts}]
     with changes.open_db() as conn:
         conn.executemany("INSERT OR IGNORE INTO ideas (id, idea, noted_at) VALUES (?, ?, ?)",
                          [(_id(i), json.dumps(i), at) for i, at in noted])
         conn.executemany("INSERT INTO ideas (id, idea, noted_at) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET idea = excluded.idea",
                          [(_id(f), json.dumps(f), now) for f in facts])
-        for idea_id, idea, at in conn.execute("SELECT id, idea, noted_at FROM ideas").fetchall():
-            idea = json.loads(idea)
-            if "ids" in idea:
-                conn.execute("UPDATE ideas SET ran = ?, right = ? WHERE id = ?", (*habits.check(idea, rows, place, at), idea_id))
-            elif idea_id not in {_id(f) for f in facts}:
-                conn.execute("DELETE FROM ideas WHERE id = ? AND verdict IS NULL", (idea_id,))  # it stopped
+        conn.executemany("UPDATE ideas SET ran = ?, right = ? WHERE id = ?", judged)
+        conn.executemany("DELETE FROM ideas WHERE id = ? AND verdict IS NULL", stopped)
         conn.execute("INSERT OR REPLACE INTO facts VALUES ('looked_at', ?)", (now,))
 
 
 async def look() -> None:
     """Read what is new, note new ideas and judge the earlier ones."""
     async with _look_lock:
+        if not is_watching():  # someone chose "Forget everything" while this was waiting
+            return
         started = time.monotonic()
         entities, registry_available = await bridge.get_entities()
         if not registry_available:
@@ -181,7 +184,7 @@ def _describe(idea: dict, name) -> tuple[str, str]:
     only = f" {idea['only']}" if idea["only"] else ""
     days = f"You did this on {idea['right']} of {idea['ran']} days."
     if idea["kind"] == "after":
-        to = {"on": "turns on", "off": "turns off"}.get(idea["to"], f"changes to {idea['to']}")
+        to = {"on": "turns on", "off": "turns off", "home": "comes home", "away": "leaves"}.get(idea["to"], f"changes to {idea['to']}")
         return (f"When {name(idea['trigger'])} {to}{only}, {then}",
                 f"You did this {idea['right']} of {idea['ran']} times, usually after {_duration(idea['delay'])}.")
     if idea["kind"] == "clock":

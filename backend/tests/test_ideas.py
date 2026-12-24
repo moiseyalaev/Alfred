@@ -1,4 +1,5 @@
 """Finding habits in what happened at home, and judging the ideas on later days."""
+import asyncio
 import random
 import time
 from datetime import datetime, timezone
@@ -163,6 +164,7 @@ async def test_keeps_who_did_it_but_not_which_person_or_where(bridge):
         entry(now, "scene.movie", "2026-12-23T20:00:00", context_user_id="u1", context_domain="scene"),
         entry(now + 1, "light.hallway", "off", context_user_id="u1", context_domain="scene"),
         entry(now + 2, "light.hallway", "on", context_user_id="u1", context_entity_id="automation.x"),
+        entry(now + 2.5, "binary_sensor.door", "on", context_entity_id="person.anna"),
         entry(now + 3, "light.hallway", "off", context_user_id="u1", context_domain="light"),
         entry(now + 4, "light.hallway", "on"),
         entry(now + 5, "person.anna", "Dr. Smith's office"),
@@ -172,7 +174,8 @@ async def test_keeps_who_did_it_but_not_which_person_or_where(bridge):
     kept = changes.since()
     assert [(r["id"], r["state"], r["by"], r["cause"]) for r in kept] == [
         ("scene.movie", "used", "person", None), ("light.hallway", "off", "scene", "scene.movie"),
-        ("light.hallway", "on", "automation", "automation.x"), ("light.hallway", "off", "person", None),
+        ("light.hallway", "on", "automation", "automation.x"), ("binary_sensor.door", "on", "device", None),
+        ("light.hallway", "off", "person", None),
         ("light.hallway", "on", "unknown", None), ("person.anna", "away", "unknown", None),
     ]
     file = Path(settings.session_db_path).with_name("changes.db")
@@ -224,6 +227,41 @@ def test_never_suggests_a_lock_or_a_garage_door(client, bridge):
     client.post("/api/ideas/look").raise_for_status()
     assert client.get("/api/ideas").json()["changes"] > 0
     assert not [i for i in client.get("/api/ideas").json()["ideas"] if "garage" in i["name"].lower()]
+
+
+def test_never_suggests_a_group_with_a_lock_in_it(client, bridge):
+    home = [entity("light.hallway", attributes={"entity_id": ["lock.front"]}) if e["entity_id"] == "light.hallway" else e for e in HOME]
+    bridge["get_entities"].return_value = ([*home, entity("lock.front")], True)
+    client.post("/api/ideas/look").raise_for_status()
+    assert not [i for i in client.get("/api/ideas").json()["ideas"] if "turn on Hallway" in i["name"]]
+
+
+@pytest.mark.asyncio
+async def test_a_look_that_was_waiting_does_not_undo_forgetting(bridge):
+    await ideas.look()
+    await ideas._look_lock.acquire()
+    forgetting, looking = asyncio.create_task(ideas.forget()), asyncio.create_task(ideas.look())
+    await asyncio.sleep(0)
+    ideas._look_lock.release()
+    await asyncio.gather(forgetting, looking)
+    assert changes.since() == [] and not ideas.is_watching()
+
+
+@pytest.mark.asyncio
+async def test_a_switch_that_flaps_is_left_out(bridge):
+    now = time.time()
+    bridge["get_logbook"].side_effect = None
+    bridge["get_logbook"].return_value = [entry(now - 60, "binary_sensor.door", "on")] + [
+        entry(now - n * 60, "light.hallway", "on" if n % 2 else "off") for n in range(10 * 1440)]
+    await changes.read_new(HOME)
+    assert [r["id"] for r in changes.since()] == ["binary_sensor.door"]
+
+
+def test_a_switch_that_flaps_does_not_hold_up_the_search():
+    rows = [row(MIDNIGHT - n * 60, "light.a", "on" if n % 2 else "off") for n in range(30 * 1440)]
+    started = time.monotonic()
+    assert habits.find(rows, PLACE) == []
+    assert time.monotonic() - started < 5
 
 
 def test_nothing_is_written_to_home_assistant_or_sent_to_claude(client, bridge, monkeypatch):
