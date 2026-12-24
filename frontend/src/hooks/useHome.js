@@ -1,17 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import request from './request'
 import useAsking from './useAsking'
-import { expectedState } from './deviceControls'
+import { expectedState, stillToDo } from './deviceControls'
 
 const EVERY_MS = 3000
+const FOR_NOW_MS = 60000 // what is usual changes with the time of day
 const LOGBOOK_MS = [1500, 7000] // Home Assistant writes changes down every 5 seconds, unless it is set to do so at once
 
 /** The home as Home Assistant has it now, and the way to change it. */
-export default function useHome({ isShown, withActivity }) {
+export default function useHome({ isShown, isAdmin }) {
   const [home, setHome] = useState(null)
   const [readError, setReadError] = useState(null)
   const [expected, setExpected] = useState({}) // by entity id, until Home Assistant answers
   const [changes, setChanges] = useState(null)
+  const [forNow, setForNow] = useState([])
   const latest = useRef(0)
 
   const refresh = useCallback(async () => {
@@ -48,7 +50,7 @@ export default function useHome({ isShown, withActivity }) {
   // Read what happened again whenever something did
   const states = home?.rooms.flatMap(r => r.devices.map(d => `${d.id}=${d.state}`)).join()
   useEffect(() => {
-    if (!withActivity || !isShown || states === undefined) return
+    if (!isAdmin || !isShown || states === undefined) return
     let stopped = false
     const read = () => request('api/activity')
       .then(data => { if (!stopped) setChanges(data.changes) })
@@ -58,7 +60,24 @@ export default function useHome({ isShown, withActivity }) {
       stopped = true
       timers.forEach(clearTimeout)
     }
-  }, [states, withActivity, isShown])
+  }, [states, isAdmin, isShown])
+
+  useEffect(() => {
+    if (!isAdmin || !isShown || states === undefined) return
+    let stopped = false
+    const read = () => {
+      if (document.hidden) return
+      request('api/for-now')
+        .then(data => { if (!stopped) setForNow(data.rows) })
+        .catch(err => console.warn('Could not read what to do now:', err))
+    }
+    read()
+    const timer = setInterval(read, FOR_NOW_MS)
+    return () => {
+      stopped = true
+      clearInterval(timer)
+    }
+  }, [states, isAdmin, isShown])
 
   const { asking, answer, send, error: pressError } = useAsking(refresh)
   // Something they asked for aloud, through Home Assistant's voice assistant
@@ -78,6 +97,7 @@ export default function useHome({ isShown, withActivity }) {
   })), [home, expected])
 
   return {
+    forNow: rooms ? stillToDo(forNow, rooms) : [],
     rooms, scenes: home?.scenes ?? [], isNight: home?.is_night ?? true, weather: home?.weather ?? null,
     readError, pressError, changes, press, refresh,
     asking: asking ?? askedAloud, answer: askedAloud ? answerAloud : answer,

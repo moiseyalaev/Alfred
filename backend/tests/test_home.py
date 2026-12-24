@@ -26,8 +26,8 @@ HOME = [
     entity("fan.loose", "off"),
     entity("light.dead", "unavailable", hidden=True, friendly_name="Secret lamp"),
     entity("person.ann", "home", "Hall"),
-    entity("scene.film", "2026-01-01", friendly_name="Film", entity_id=["light.desk"]),
-    entity("scene.leave", "2026-01-01", friendly_name="Leave", entity_id=["lock.front"]),
+    entity("scene.film", "2026-01-01", friendly_name="Film", id="1", entity_id=["light.desk"]),
+    entity("scene.leave", "2026-01-01", friendly_name="Leave", id="2", entity_id=["lock.front"]),
     entity("sun.sun", "below_horizon"),
 ]
 
@@ -49,8 +49,13 @@ def test_lists_rooms_with_what_people_use():
 
 
 def test_scenes_name_the_room_they_are_in():
-    seen = home.describe([entity("scene.relax", area="Office"), entity("scene.away")], True, is_admin=True)
+    seen = home.describe([entity("scene.relax", area="Office", id="1"), entity("scene.away", id="2")], True, is_admin=True)
     assert {s["id"]: s["room"] for s in seen["scenes"]} == {"scene.relax": "Office", "scene.away": ""}
+
+
+def test_leaves_out_the_scenes_of_a_lamp_app():
+    seen = home.describe([entity("scene.hall_relax", friendly_name="Hall Relax", group_name="Hall")], True, is_admin=True)
+    assert seen["scenes"] == []
 
 
 @pytest.mark.parametrize("color, expected", [([255, 0, 300], [255, 0, 255]), ((1, 2, 3), [1, 2, 3]), (None, None), ("red", None), ([1], None)])

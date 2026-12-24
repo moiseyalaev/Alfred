@@ -5,6 +5,7 @@ import ActionConfirm from './ActionConfirm'
 import Activity from './Activity'
 import Conversation from './Conversation'
 import DeviceRow from './DeviceRow'
+import ForNow from './ForNow'
 import House from './House'
 import styles from './HomeView.module.css'
 
@@ -17,7 +18,7 @@ function startingRoom(rooms) {
 
 /** The home screen on a computer: the house, the selected room's devices and what happened lately. */
 export default function HomeView({ home, isAdmin, talk, onCloseTalk, onOpenChat, problems, onOpenWorkshop, input }) {
-  const { rooms, scenes, asking, answer, press } = home
+  const { rooms, scenes, forNow, asking, answer, press } = home
 
   const [picked, setPicked] = useState(() => localStorage.getItem(ROOM_KEY))
   if (rooms?.length > 0 && !rooms.some(r => r.name === picked)) setPicked(startingRoom(rooms))
@@ -30,7 +31,7 @@ export default function HomeView({ home, isAdmin, talk, onCloseTalk, onOpenChat,
   const lit = room?.devices.filter(d => d.kind === 'light' && d.may_use && isActive(d)) ?? []
   const error = home.pressError || home.readError
 
-  // Lamps can bring dozens of scenes, so only the selected room's and those for the whole home
+  // Only the selected room's and those for the whole home
   const shownScenes = scenes.filter(scene => ['', room?.name].includes(roomOfScene(scene, rooms ?? [])))
 
   return (
@@ -61,6 +62,12 @@ export default function HomeView({ home, isAdmin, talk, onCloseTalk, onOpenChat,
         {talk && <Conversation talk={talk} onOpenChat={onOpenChat} onClose={onCloseTalk} />}
         {rooms && error && <p className={styles.error} role="alert">{error}</p>}
         {asking && <ActionConfirm key={asking.id} actions={[asking.text]} byVoiceAt={asking.by_voice_at} onAnswer={answer} />}
+        {isAdmin && forNow.length > 0 && (
+          <section className={styles.now}>
+            <h2 className={styles.heading}>For now</h2>
+            <ForNow rows={forNow} onPress={press} />
+          </section>
+        )}
         {room && (
           <section>
             <div className={styles.roomHeader}>

@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  groupScenes, buttonOf, isActive, nameIn, stateText, summarize } from './deviceControls.js'
+  buttonOf, isActive, nameIn, roomOfScene, stateText, stillToDo, summarize } from './deviceControls.js'
 
 const device = (kind, state, more = {}) => ({ id: `${kind}.x`, name: 'X', kind, state, level: null, device_class: null, ...more })
 
@@ -43,17 +43,15 @@ test('sums up the home', () => {
   assert.equal(summarize(rooms(device('cover', 'open', { device_class: 'blind' }))).doors, null)
 })
 
-test('scenes stand under their room, or under the words they share', () => {
+test('a scene belongs to the room its name starts with', () => {
   const rooms = [{ name: 'Office' }, { name: 'Office Nook' }]
-  const scenes = ['Bedroom Arctic aurora', 'Bedroom Bright', 'Bedroom Relax', 'Movie Time', 'Movie Night', 'Office Nook Read', 'Relax']
-    .map(name => ({ id: name, name, room: name === 'Relax' ? 'Office' : '' }))
-  const groups = groupScenes(scenes, rooms).map(g => [g.title, g.room, g.scenes.map(s => s.name)])
-  assert.deepEqual(groups, [
-    ['', '', ['Movie Time', 'Movie Night']],
-    ['Bedroom', '', ['Bedroom Arctic aurora', 'Bedroom Bright', 'Bedroom Relax']],
-    ['Office', 'Office', ['Relax']],
-    ['Office Nook', 'Office Nook', ['Office Nook Read']],
-  ])
-  const long = ['Bright', 'Relax', 'Read'].map(name => ({ id: name, name: `Living Room ${name}`, room: '' }))
-  assert.equal(groupScenes(long, [])[0].title, 'Living Room')
+  assert.equal(roomOfScene({ name: 'Office Nook Read', room: '' }, rooms), 'Office Nook')
+  assert.equal(roomOfScene({ name: 'Relax', room: 'Office' }, rooms), 'Office')
+  assert.equal(roomOfScene({ name: 'Movie Time', room: '' }, rooms), '')
+})
+
+test('a row for now goes as soon as every device in it is done', () => {
+  const rooms = [{ devices: [{ id: 'light.a', state: 'off' }, { id: 'light.b', state: 'on' }] }]
+  const row = (...ids) => ({ ids, state: 'off' })
+  assert.deepEqual(stillToDo([row('light.a'), row('light.a', 'light.b')], rooms), [row('light.a', 'light.b')])
 })

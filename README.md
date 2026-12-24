@@ -170,13 +170,17 @@ just dev
 
 ## The home screen
 
-The app opens on a drawing of your house with one room for each area in Home Assistant, furnished to suit its name. It shows what is really on: each lamp in its own color, TVs, fans, washers, blinds and the garage door. Outside it shows the time of day and, if Home Assistant has a weather integration, the weather and the temperature. Tap a room for its switches, dimmers, blinds, locks, thermostat, media players and scenes.
+The app opens on a drawing of your house with one room for each area in Home Assistant, furnished to suit its name. It shows what is really on: each lamp in its own color, TVs, fans, washers, blinds and the garage door. Outside it shows the time of day and, if Home Assistant has a weather integration, the weather and the temperature. Tap a room for its switches, dimmers, blinds, locks, thermostat, media players and the scenes you made yourself.
 
-On a phone the devices open below the house, and a row of shortcuts shows everything that is on, your locks and doors, the climate, all scenes and what just happened. On a computer they stand beside the house. "What just happened" lists the changes of the last 24 hours with the automation, person or device behind each one, and is for admins. Alfred's face at the top left opens the menu: your profile, spending, version history and reading replies aloud.
+On a phone the devices open below the house, and a row of shortcuts shows everything that is on, your locks and doors, the climate, what to do for now and what just happened. On a computer they stand beside the house. "What just happened" lists the changes of the last 24 hours with the automation, person or device behind each one, and is for admins. Alfred's face at the top left opens the menu: your profile, spending, version history and reading replies aloud.
 
 Rooms go on the floors you set in Home Assistant (Settings, Areas), in at most three stories. Without floors, the app guesses from the names: bedrooms and bathrooms upstairs, living room and kitchen on the ground floor. Devices without an area are in the attic. Settings, sensors and anything hidden in Home Assistant are left out.
 
 The controls follow the same rules as the chat: locks, garage doors and the like ask you to confirm, and members only get what they may use.
+
+"For now" is a short list, with one button for each thing, and is for admins. First comes what looks off: a door still unlocked or a garage still open after 10 PM, a light on much longer than usual, an outdoor light on after sunrise. Then comes what you usually do by hand around this time, once you have done it on at least half of the days and five times or more. It never offers to unlock or open a door. It costs nothing, because it only counts. The second part and "longer than usual" need the history that [Ideas](#ideas-from-your-own-habits) keeps, so they stop when you turn that off.
+
+Scenes that a lamp app such as Hue brings along aren't shown. You can still ask Alfred for them by name.
 
 ## Ideas from your own habits
 
