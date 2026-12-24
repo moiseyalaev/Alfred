@@ -4,6 +4,7 @@ import ActionConfirm from './ActionConfirm'
 import AutomationDetail from './AutomationDetail'
 import ConnectionDetail from './ConnectionDetail'
 import IdeaDetail, { IdeaSettings } from './IdeaDetail'
+import PagedList from './PagedList'
 import when from '../hooks/when'
 import styles from './WorkshopView.module.css'
 
@@ -29,24 +30,25 @@ const SECTIONS = [
   ['more', 'More ideas', true], ['automated', 'Probably automated already', true], ['judged', 'Judged by you', true],
 ]
 
-function ideaRow({ id, name, verdict, since }) {
+function ideaRow({ id, name, verdict, since, is_unsure: isUnsure }) {
   if (verdict) return { id, name, level: verdict === 'good' ? 'ok' : 'off', status: verdict === 'good' ? 'Good idea' : 'Not useful' }
-  return { id, name, level: 'idea', status: since?.ran ? `Right ${since.right} of ${since.ran} times since` : 'Noted' }
+  const right = since?.ran ? `Right ${since.right} of ${since.ran} times since` : 'Noted'
+  return { id, name, level: 'idea', status: isUnsure ? `Less certain. ${right}` : right }
 }
 
 /** Automations, connections and ideas: what each one does, whether it works, and the way to a fix. */
 export default function WorkshopView({ workshop, isPhone, tab, onTab, picked, onPick, onAsk, onEdit, input }) {
   const [onlyNeedy, setOnlyNeedy] = useState(false)
-  const [opened, setOpened] = useState({})  // outlives the visit to an idea on a phone
+  const [shown, setShown] = useState({})
   const isIdeas = tab === 'ideas'
   const { list: items, error: listError } = workshop[tab]
   const rows = items?.map({ automations: rowOf, connections: i => i, ideas: ideaRow }[tab]) ?? []
   const needy = rows.filter(r => r.level === 'problem' || r.level === 'new')
   const item = items?.find(i => i.id === picked) ?? (isPhone ? null : items?.[0])
 
-  const listOf = shown => (
+  const listOf = some => (
     <ul>
-      {shown.map(row => (
+      {some.map(row => (
         <li key={row.id}>
           <button type="button" className={styles.row} aria-current={row.id === item?.id || undefined} onClick={() => onPick(row.id)}>
             {ICONS[row.level]}
@@ -83,8 +85,7 @@ export default function WorkshopView({ workshop, isPhone, tab, onTab, picked, on
         const inside = items?.filter(i => i.section === id).map(ideaRow) ?? []
         if (inside.length === 0) return null
         return isClosed
-          ? <details key={id} className={styles.section} open={opened[id] ?? false}
-            onToggle={e => { const { open } = e.currentTarget; setOpened(was => ({ ...was, [id]: open })) }}><summary>{title} ({inside.length})</summary>{listOf(inside)}</details>
+          ? <PagedList key={id} title={title} items={inside} shown={shown[id]} onShow={now => setShown(was => ({ ...was, [id]: now }))}>{listOf}</PagedList>
           : <section key={id} className={styles.section}><h3>{title}</h3>{listOf(inside)}</section>
       })}
       {isIdeas && workshop.ideas.data && <IdeaSettings {...workshop.ideas.data} onChange={workshop.changeIdeas} />}

@@ -233,6 +233,7 @@ The Ideas tab of the workshop is in shadow mode: `ideas.look` notes what an auto
 - An action that follows after nearly the same time each time is a machine's, often the lamps' own app: `steady` in `habits.py`, set aside on the page. Such things reach Home Assistant without a cause, just like a wall switch.
 - Covers report late and one after another, so `Log` counts them from the moment they start to move, and those that move within a minute are one press.
 - Raise `_RULES` in `ideas.py` when `habits.py` finds different things: ideas nobody has judged are then found again. Ideas in one `_group` are one row with one verdict.
+- `habits.UNSURE` finds more with looser limits, for the end of "More ideas". Such an idea (`is_unsure`) becomes a normal one when the `SURE` limits find it too, and goes when it isn't seen any more.
 - `habits.find` compares with the same time on other days. After changing it, try homes without habits as well as homes with them.
 
 ### Frontend split-pane design
