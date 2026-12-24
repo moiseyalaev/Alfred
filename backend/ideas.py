@@ -89,8 +89,8 @@ def _id(idea: dict) -> str:
 
 
 async def _automations(entities: list[dict]) -> list[improvements.Automation]:
-    """Every automation that can be read, with the entities it mentions."""
-    configs, resolved = await workshop.read_configs(await bridge.list_automations())
+    """Every automation that can be read, now or from its last saved version, with the entities it mentions."""
+    configs, resolved = await workshop.read_configs(await bridge.list_automations(), or_saved=True)
     changed = _changed()
 
     def mentioned(part: Any) -> frozenset[str]:
@@ -167,7 +167,10 @@ def _think(entities: list[dict], place: habits.Home, automations: list[improveme
     judged = [(*habits.check(idea, rows, place, at), i) for i, (idea, at) in earlier.items() if "ids" in idea]
     # What isn't seen any more goes, unless it once was a clear habit
     seen = {_id(i) for i in facts + [i for i, _ in noted]}
-    stopped = [(i,) for i, (idea, _) in earlier.items() if ("ids" not in idea or idea.get("is_unsure")) and i not in seen]
+    # An automation that is there but couldn't be read says nothing about what was found earlier
+    unread = {i for i, e in known.items() if i.startswith("automation.") and e["state"] == "on"} - {a.id for a in automations}
+    stopped = [(i,) for i, (idea, _) in earlier.items() if ("ids" not in idea or idea.get("is_unsure"))
+               and i not in seen and idea.get("automation") not in unread]
     with changes.open_db() as conn:
         if not changes.may_write(conn, look):
             return
@@ -310,8 +313,7 @@ def _improvements(groups: dict[tuple, list], names: dict[str, str], changed: dic
             continue
         found.sort(key=lambda f: (-improvements.worth(f[1]), f[0]))
         said = [improvements.describe(f, lambda i: names.get(i, i), now) for _, f in found]
-        # Claude gets ids instead of names, which can read like an order
-        seen = " ".join(improvements.describe(f, str, now)[1] for _, f in found)
+        seen = " ".join(improvements.for_claude(f, now) for _, f in found)
         sections["judged" if verdict else "best"].append((-sum(improvements.worth(f) for _, f in found), names[automation], {
             "id": min(i for i, _ in found), "entity_id": automation, "name": names[automation], "verdict": verdict,
             "why": said[0][0] + (f", and {len(said) - 1} more" if len(said) > 1 else ""), "lines": [text for _, text in said],

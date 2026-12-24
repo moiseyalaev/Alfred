@@ -238,7 +238,7 @@ The Ideas tab of the workshop is in shadow mode: `ideas.look` notes what an auto
 - `habits.UNSURE` finds more with looser limits, for the end of "More ideas". Such an idea (`is_unsure`) becomes a normal one when the `SURE` limits find it too, and goes when it isn't seen any more.
 - "Improve existing" is the second list of the tab. `improvements.py` finds them in the same look, `ideas.py` keeps them with the ideas under the kind `better`, and `GET /api/ideas` returns them as `improvements`, one row for each automation.
 - An improvement counts only what happened after the automation was last edited, and is hidden as soon as it is edited (`ideas._changed`). Better miss one than show a false one, such as a timer or a lamp that is linked to another.
-- "Suggest a change" sends `ask` to the chat, with ids instead of names. A new kind of improvement needs a case in `test_improvements.py`, and `evals/test_improvements.py` tries a suggested change on the virtual home.
+- "Suggest a change" sends `ask` to the chat, with ids instead of names and only states from `PLAIN_STATES`, because either can read like an order (`improvements.for_claude`). A new kind of improvement needs a case in `test_improvements.py`, and `evals/test_improvements.py` tries a suggested change on the virtual home.
 - `habits.find` compares with the same time on other days. After changing it, try homes without habits as well as homes with them.
 
 ### Frontend split-pane design

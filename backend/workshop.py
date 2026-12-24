@@ -124,10 +124,11 @@ def describe(configs: dict[str, dict], entities: list[dict], resolved: dict[str,
     return sorted(found, key=lambda a: (not a["problem"], not a["is_on"], a["name"].lower()))
 
 
-async def read_configs(listed: list[dict]) -> tuple[dict[str, dict], dict[str, dict]]:
+async def read_configs(listed: list[dict], or_saved: bool = False) -> tuple[dict[str, dict], dict[str, dict]]:
     """(the config of each automation that can be read, what the bridge knows about the opaque ids in them).
 
-    An opaque id that nobody knows any more has an empty dict, and one that couldn't be looked up isn't there."""
+    An opaque id that nobody knows any more has an empty dict, and one that couldn't be looked up isn't there.
+    `or_saved`: take the last saved version of an automation that Home Assistant is too slow to give."""
     limit = asyncio.Semaphore(_AT_ONCE)
 
     async def read(automation: dict) -> Optional[dict]:
@@ -135,8 +136,9 @@ async def read_configs(listed: list[dict]) -> tuple[dict[str, dict], dict[str, d
             try:
                 return await versions.read_listed("automation", automation)
             except Exception as e:
-                log.warning("workshop: could not read automation %s: %s", automation["id"], e)
-                return None
+                log.warning("workshop: could not read automation %s: %r", automation["id"], e)
+                saved = versions.last_saved("automation", automation["id"]) if or_saved else None
+                return saved["config"] if saved else None
 
     async def resolve(opaque: str) -> Optional[dict]:
         async with limit:

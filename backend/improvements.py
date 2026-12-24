@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import time
 from collections import defaultdict
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from datetime import datetime
 from statistics import median
 from typing import Any, NamedTuple, Optional
@@ -23,8 +23,14 @@ SOON = 300         # undone within these seconds
 MIN_TIMES = 4
 MIN_DAYS = 3
 MIN_SHARE = 0.25   # of the times it switched something
-BY_HAND = 10       # what follows sooner than this is usually a device that is linked to the first
+BY_HAND = 10       # what follows sooner than this is usually another app, or a device that is linked to the first
+MAX_PER_DAY = 10   # what is switched more often than this follows anything sooner or later
 IDLE_DAYS = 30
+# States that Claude may read. An integration can put any text in a state, also one that reads like an order
+PLAIN_STATES = frozenset({
+    "on", "off", "open", "closed", "home", "away", "playing", "paused", "idle", "standby", "buffering",
+    "heat", "cool", "heat_cool", "auto", "dry", "fan_only",
+})
 
 
 class Automation(NamedTuple):
@@ -70,19 +76,27 @@ def _switched_back(log: habits.Log, causes: dict, automations: dict[str, Automat
         return (len(times) >= MIN_TIMES and len(times) >= MIN_SHARE * ran[key]
                 and len({log.day(t) for t, _ in times}) >= MIN_DAYS)
 
+    def grouped(found: dict[tuple, list]) -> Iterator[tuple]:
+        """(automation, thing, state, times, the other things) for each automation, or a room would be a line for every lamp."""
+        groups = defaultdict(list)
+        for key, times in found.items():
+            if is_often(key, times):
+                groups[key[0]].append((-len(times), key, times))
+        for automation, inside in groups.items():
+            inside.sort(key=lambda g: g[:2])
+            _, (_, thing, state), times = inside[0]
+            yield automation, thing, state, times, sorted({key[1] for _, key, _ in inside} - {thing})
+
     found = []
-    for key, times in undone.items():
-        if is_often(key, times):
-            automation, thing, state = key
-            found.append(_finding("undone", automations[automation], f"{thing} {state}", thing=thing, state=state, ran=ran[key],
-                                  times=len(times), days=len({log.day(t) for t, _ in times}),
-                                  steady=habits._is_steady([d for _, d in times])))
-    for key, times in returned.items():
-        if is_often(key, times):
-            automation, thing, state = key
-            others = [other for _, other in times]
-            found.append(_finding("returned", automations[automation], thing, thing=thing, ran=ran[key], times=len(times),
-                                  other=max(sorted(set(others)), key=others.count)))
+    for automation, thing, state, times, others in grouped(undone):
+        delays = [d for _, d in times]
+        found.append(_finding("undone", automations[automation], thing=thing, others=others, state=state, ran=ran[automation, thing, state],
+                              times=len(times), days=len({log.day(t) for t, _ in times}),
+                              is_machine=median(delays) < BY_HAND or habits._is_steady(delays)))
+    for automation, thing, state, times, others in grouped(returned):
+        by = [other for _, other in times]
+        found.append(_finding("returned", automations[automation], thing=thing, others=others, ran=ran[automation, thing, state],
+                              times=len(times), other=max(sorted(set(by)), key=by.count)))
     return found
 
 
@@ -96,7 +110,7 @@ def _finished_by_hand(log: habits.Log, rows: list[dict], automations: dict[str, 
             runs[automation.id].append(r["t"])
     presses = {}
     for key, times in habits.presses(log).items():
-        if not never.intersection(key[0]) and len(times) >= habits.MIN_DAYS:
+        if not never.intersection(key[0]) and habits.MIN_DAYS <= len(times) <= MAX_PER_DAY * len(log.days):
             machine = habits.scheduled(log, times)
             presses[key] = [t for t in times if t not in machine]
 
@@ -175,14 +189,14 @@ def describe(finding: dict, name: Callable[[str], str], now: Optional[float] = N
     if check == "undone":
         did = f"set {name(f['thing'])} to {f['state']}" if f["state"] not in ("on", "off") else f"turned {f['state']} {name(f['thing'])}"
         text = f"It {did} {f['ran']} times in {_days(f['span'])}. {f['times']} times that was undone within 5 minutes."
-        if f["steady"]:
-            text += " The time in between hardly varies, so another app may be doing that."
-        return f"Undone {f['times']} of {f['ran']} times", text
+        if f["is_machine"]:
+            text += " It came so soon, or so regularly, that another app or a linked device may be doing that."
+        return f"Undone {f['times']} of {f['ran']} times", text + _also(f, name)
     if check == "returned":
         other = "it" if f["other"] == f["automation"] else f"“{name(f['other'])}”"
         return (f"Came back on {f['times']} of {f['ran']} times",
                 f"It turned off {name(f['thing'])} {f['ran']} times in {_days(f['span'])}. {f['times']} times {other} turned it on again "
-                "within 5 minutes, so it may be turning it off too soon.")
+                "within 5 minutes, so it may be turning it off too soon." + _also(f, name))
     if check == "finished":
         things = [name(i) for i in f["things"]]
         what = " and ".join(things) if len(things) < 3 else f"{things[0]} and {len(things) - 1} more"
@@ -201,6 +215,18 @@ def describe(finding: dict, name: Callable[[str], str], now: Optional[float] = N
                 f"and {f['active']} of those times a sensor or switch still noticed someone.")
     days = _days(((now or time.time()) - f["last_ran"]) / 86400)
     return f"Hasn’t run for {days}", f"It hasn’t run for {days}. If you still want it, something may keep it from starting. If not, you can turn it off."
+
+
+def for_claude(finding: dict, now: Optional[float] = None) -> str:
+    """A finding in a sentence or two without any text from outside: ids instead of names, and only known states."""
+    state = finding.get("state")
+    return describe({**finding, "state": state if state in PLAIN_STATES else "another state"}, str, now)[1]
+
+
+def _also(finding: dict, name: Callable[[str], str]) -> str:
+    others = [name(i) for i in finding["others"]]
+    shown = others if len(others) < 4 else [*others[:2], f"{len(others) - 2} more"]
+    return f" The same goes for {' and '.join(filter(None, (', '.join(shown[:-1]), shown[-1])))}." if others else ""
 
 
 def _days(count: float) -> str:
