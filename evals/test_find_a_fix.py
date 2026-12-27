@@ -10,7 +10,7 @@ import pytest
 import yaml
 
 from evals.sandbox import wait_until
-from evals.test_automations import create_draft
+from evals.test_automations import create_draft, edited
 
 scripted = pytest.mark.scripted
 
@@ -242,8 +242,16 @@ def test_a_phone_that_was_replaced(home, chat):
     try_every_fix(chat, home, "garage", phone_hears)
 
 
-@scripted(look("warn_about_the_greenhouse"), [("check_connections", {"query": "greenhouse"})],
-          ["Your automation is fine. The Greenhouse Hub isn't connected, so check that it has power."])
+@scripted(
+    look("warn_about_the_greenhouse"), [("check_connections", {"query": "greenhouse"})],
+    [("propose_solutions", {"problem": "The Greenhouse Hub isn't connected.", "solutions": [
+        {"title": "Check the hub's power", "description": "Plug it in again.", "tradeoff": "You have to go there."},
+        {"title": "Warn when it is silent", "description": "Adds a trigger.", "tradeoff": "It stays offline.",
+         "kind": "automation", "existing_id": "greenhouse", "yaml": yaml.safe_dump(GREENHOUSE)}]})],
+    ["I recommend the first."],
+    [("choose_solution", {"number": 1})],
+    [("check_connections", {"query": "greenhouse"})], ["Unplug the hub, wait ten seconds and plug it in again."],
+)
 def test_a_device_that_is_offline(home, chat):
     home.connect_hub()
     entity_id = home.add_automation("greenhouse", GREENHOUSE)
@@ -254,6 +262,10 @@ def test_a_device_that_is_offline(home, chat):
     assert "check_connections" in chat.tool_calls(), "it should find out why the sensor is silent"
     if chat.solutions:
         assert not chat.solutions["solutions"][0].get("yaml"), "the hub needs the repair, not the automation"
+        # What the page sends for an option without a draft
+        assert chat.say("Let's do option 1."), "it should take them through it"
+        assert chat.tool_calls().count("hand_off") == 2, "guiding a repair belongs to the expert model"
+        assert home.rewritten() == {} and not chat.draft
 
 
 @scripted(look("washing_machine_is_done"), [("find_entities", {"query": "washing"})],
@@ -266,3 +278,38 @@ def test_a_sensor_without_a_replacement(home, chat):
     for _, text in drafts(chat, "washing") if chat.solutions else []:
         others = {"desk_occupancy", "hallway_motion", "living_room_motion", "tv_playing"}
         assert not any(name in text for name in others), "another sensor says nothing about the washing machine"
+
+
+ANY_LIGHT = {"conditions": []}
+BOTH_LAMPS = {"actions": [act("light.turn_off", ["light.desk_lamp", "light.bedside_lamp"])]}
+
+
+@scripted(
+    look("desk_lamp_off_when_away"),
+    [("propose_solutions", {"problem": "It only runs in the dark, and only knows the desk lamp.", "solutions": [
+        {"title": title, "description": "Fixes it.", "tradeoff": "None.", "kind": "automation",
+         "existing_id": "desk_lamp_away", "yaml": edited("desk_lamp_away", **changes)}
+        for title, changes in (("In daylight too", ANY_LIGHT), ("Bedside lamp too", BOTH_LAMPS))],
+        "together": {"numbers": [1, 2], "description": "Both lamps go off, at any time."}})],
+    ["I recommend both."],
+    [("propose_automation", {
+        "name": "Desk lamp off when away", "description": "Both.", "existing_id": "desk_lamp_away",
+        "yaml": edited("desk_lamp_away", **ANY_LIGHT, **BOTH_LAMPS)})],
+    ["Here are both changes."], create_draft, ["Done."],
+)
+def test_two_fixes_together(home, chat):
+    chat.say("My desk lamp stays on when I leave my desk during the day. I'd also like the same automation to switch "
+             "the bedside lamp off. Give me these as separate options, so that I can choose.")
+    assert chat.solutions, "no solutions were proposed"
+    together = chat.solutions.get("together")
+    assert together, "these two go together, so it should offer that"
+    numbers = " and ".join(map(str, together["numbers"]))
+    chat.say(f"Let's do options {numbers} together.")
+    assert home.rewritten() == {}, "nothing may be written before Confirm"
+    with home.reloading("desk_lamp_away"):
+        chat.confirm()
+    assert set(home.rewritten()) == {"desk_lamp_away"}
+    home.set_sensor("sensor.desk_illuminance", "300")
+    pulse(home, "binary_sensor.desk_occupancy", "off", rest="on")
+    assert home.becomes("light.desk_lamp", "off", timeout=5)
+    assert home.becomes("light.bedside_lamp", "off", timeout=3)

@@ -195,8 +195,8 @@ Home Assistant (:8123)
 | `read_logs` | why an integration fails | Home Assistant's errors (bridge `GET /errors`), app, Supervisor and host logs (`GET /logs`) or the app's own log, through `backend/logs.py` |
 | `repair_connection` | a restart can fix a connection | always held in `session["pending_action"]`; `backend/repairs.py` → `POST /repairs` |
 | `open_setup_form` | connecting something new, a new sign-in, an open repair | puts a card in the chat (`setup` SSE event); `SetupCard.jsx` ↔ `/api/setup` ↔ `backend/setup_forms.py`. What the user types never reaches Claude, our database or a log; keep it so |
-| `propose_solutions` | cause found | stores 2-3 options in session, SSE push `solutions` (cards in chat). `checks.what_would_fail` sends back a fix that uses something missing or that Home Assistant rejects |
-| `choose_solution` | user picks one in words | stages it as the pending draft; the card button uses `POST /api/solutions/choose` |
+| `propose_solutions` | cause found | stores 2-3 options in session, SSE push `solutions` (options in chat, `SolutionCards.jsx`). `together` offers doing several; a bad one is left out, not sent back. `checks.what_would_fail` sends back a fix that uses something missing or that Home Assistant rejects |
+| `choose_solution` | user picks one in words | stages it as the pending draft; an option with YAML uses `POST /api/solutions/choose`. The others send a message that names them only by number (`solutionOptions.js`), because titles are Claude's words and may come from a log |
 | `get_history` | judging how a sensor behaves | bridge `GET /history` → summarized by `backend/history.py` |
 
 Passing `existing_id` to `propose_*` targets an existing entry (checked to exist first), so confirming overwrites it instead of creating a duplicate.
@@ -259,7 +259,7 @@ At phone width (`PHONE_QUERY` in `hooks/useMediaQuery.js`) the split becomes Cha
 Sessions are dicts in `backend/session.py`, cached in memory and written through to SQLite. Callers mutate the dict in place, so call `save(session_id)` after every change. `confirmed` is per request and must never be stored. The browser keeps the session id in `localStorage` and restores the chat with `GET /api/session/{id}`. The structure is:
 ```python
 {"history": [...], "pending_automation": {"id", "name", "description", "yaml"} | None, "user_id": "...",
- "solutions": {"id", "problem", "solutions": [...]}}  # only after propose_solutions
+ "solutions": {"id", "problem", "solutions": [...], "together"?: {"numbers", "description"}}}  # only after propose_solutions
 ```
 
 ### Environment variables

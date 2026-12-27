@@ -54,7 +54,7 @@ A request goes like this:
    | `read_logs` | Read Home Assistant's warnings and errors, the log of an app (add-on), the Supervisor or the host, or this app's own log, with secrets removed |
    | `repair_connection` | Reconnect or turn on an integration, restart an app or restart Home Assistant, each after you confirm |
    | `open_setup_form` | Show the form that connects something new, signs in again or fixes a repair. You fill it in, not the agent |
-   | `propose_solutions` / `choose_solution` | Show the best 2-3 fixes as cards, and open the picked one as a draft |
+   | `propose_solutions` / `choose_solution` | Show the best 2-3 fixes as options, with one for doing several together when that makes sense, and open the picked one as a draft |
    | `propose_automation` / `propose_script` / `propose_scene` | Show a named YAML draft in the side panel, new or as an edit of an existing entry |
    | `create_automation` / `create_script` / `create_scene` | Write the confirmed draft to Home Assistant |
 
@@ -75,7 +75,7 @@ Saving a scene never turns it on. If a scene draft includes one of those devices
 
 ## Fixing an automation
 
-Say what is going wrong, for example "my room light stays on when I leave". The agent finds the automation involved, reads its last runs (what triggered each one, which condition blocked it and with what value, which action failed), and shows the cause with 2-3 ways to fix it. Picking one opens it in the YAML panel, where it still needs Confirm.
+Say what is going wrong, for example "my room light stays on when I leave". The agent finds the automation involved, reads its last runs (what triggered each one, which condition blocked it and with what value, which action failed), and shows the cause with 2-3 ways to fix it. Pick one with a tap, or with the arrow or number keys and Enter. One that changes an automation opens in the YAML panel, where it still needs Confirm. For one that is done by hand, or several together, the agent takes you through it. If none of them fits, write what you want instead in the last field.
 
 Home Assistant keeps the last 5 runs of each automation by default, so report a problem soon after it happens, or raise [`stored_traces`](https://www.home-assistant.io/docs/automation/yaml/) on a busy automation. Reading runs needs a token from an admin user.
 
