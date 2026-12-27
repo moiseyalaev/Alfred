@@ -188,8 +188,9 @@ type Area struct {
 // Device represents a Home Assistant device.
 type Device struct {
 	ID           string
-	Name         string
-	AreaID       string
+	Name         string // the user's own name for it, if they gave it one
+	AreaID       string // Set fills in the parent's if it has none
+	ParentID     string // of a part of a bigger device, such as one outlet of a power strip
 	Manufacturer string
 	Model        string
 }
@@ -248,6 +249,12 @@ func (rc *RegistryCache) Set(areas []Area, devices []Device, entities []EntityMe
 	deviceMap := make(map[string]Device, len(devices))
 	for _, d := range devices {
 		deviceMap[d.ID] = d
+	}
+	for id, d := range deviceMap {
+		if d.AreaID == "" && d.ParentID != "" { // a parent has no parent itself
+			d.AreaID = deviceMap[d.ParentID].AreaID
+			deviceMap[id] = d
+		}
 	}
 
 	entityMap := make(map[string]EntityMeta, len(entities))

@@ -7,6 +7,7 @@ const BY_TOOL = {
   get_entity_details: 'Checking the device',
   find_entities: 'Looking around the house',
   control_device: 'Seeing to it',
+  organize_home: 'Putting things in their place',
   propose_automation: 'Writing the automation',
   propose_script: 'Writing the script',
   propose_scene: 'Setting the scene',

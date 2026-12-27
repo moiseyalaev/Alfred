@@ -59,6 +59,9 @@ type wsMessage struct {
 	ID      int             `json:"id,omitempty"`
 	Success bool            `json:"success,omitempty"`
 	Result  json.RawMessage `json:"result,omitempty"`
+	Error   struct {
+		Message string `json:"message"`
+	} `json:"error"`
 }
 
 // connect performs one full connection cycle: authenticate + fetch registries,
@@ -80,24 +83,9 @@ func (rc *RegistryClient) connect() (loaded bool, err error) {
 		}
 	}
 
-	areas, err := session.fetchAreas()
-	if err != nil {
-		return false, fmt.Errorf("fetch areas: %w", err)
+	if err := session.load(rc.cache); err != nil {
+		return false, err
 	}
-
-	devices, err := session.fetchDevices()
-	if err != nil {
-		return false, fmt.Errorf("fetch devices: %w", err)
-	}
-
-	entities, err := session.fetchEntities()
-	if err != nil {
-		return false, fmt.Errorf("fetch entities: %w", err)
-	}
-
-	rc.cache.Set(areas, devices, entities)
-	log.Printf("registry client: registry loaded — %d areas, %d devices, %d entities",
-		len(areas), len(devices), len(entities))
 
 	// Hold the connection open until it drops or something is renamed or moved.
 	// Reconnecting then reads everything again.
@@ -124,10 +112,19 @@ func (s *registrySession) read() (wsMessage, error) {
 }
 
 func (s *registrySession) request(typ, eventType string) (json.RawMessage, error) {
+	var fields map[string]any
+	if eventType != "" {
+		fields = map[string]any{"event_type": eventType}
+	}
+	return s.command(typ, fields)
+}
+
+// command sends one command and returns its result, or HA's reason for refusing it.
+func (s *registrySession) command(typ string, fields map[string]any) (json.RawMessage, error) {
 	s.lastID++
 	command := map[string]any{"id": s.lastID, "type": typ}
-	if eventType != "" {
-		command["event_type"] = eventType
+	for name, value := range fields {
+		command[name] = value
 	}
 	if err := s.conn.WriteJSON(command); err != nil {
 		return nil, err
@@ -141,10 +138,30 @@ func (s *registrySession) request(typ, eventType string) (json.RawMessage, error
 			continue
 		}
 		if !msg.Success {
-			return nil, fmt.Errorf("%s returned success=false", typ)
+			return nil, fmt.Errorf("%s failed: %s", typ, msg.Error.Message)
 		}
 		return msg.Result, nil
 	}
+}
+
+// load reads all registries into the cache.
+func (s *registrySession) load(cache *RegistryCache) error {
+	areas, err := s.fetchAreas()
+	if err != nil {
+		return fmt.Errorf("fetch areas: %w", err)
+	}
+	devices, err := s.fetchDevices()
+	if err != nil {
+		return fmt.Errorf("fetch devices: %w", err)
+	}
+	entities, err := s.fetchEntities()
+	if err != nil {
+		return fmt.Errorf("fetch entities: %w", err)
+	}
+	cache.Set(areas, devices, entities)
+	log.Printf("registry client: registry loaded — %d areas, %d devices, %d entities",
+		len(areas), len(devices), len(entities))
+	return nil
 }
 
 // handshakeTimeout bounds each wait for HA during authentication.
@@ -261,7 +278,9 @@ func (s *registrySession) fetchDevices() ([]Device, error) {
 	var raw []struct {
 		ID           string  `json:"id"`
 		Name         *string `json:"name"`
+		NameByUser   *string `json:"name_by_user"`
 		AreaID       *string `json:"area_id"`
+		ParentID     *string `json:"parent_device_id"`
 		Manufacturer *string `json:"manufacturer"`
 		Model        *string `json:"model"`
 	}
@@ -274,6 +293,12 @@ func (s *registrySession) fetchDevices() ([]Device, error) {
 		d := Device{ID: r.ID}
 		if r.Name != nil {
 			d.Name = *r.Name
+		}
+		if r.NameByUser != nil && *r.NameByUser != "" {
+			d.Name = *r.NameByUser
+		}
+		if r.ParentID != nil {
+			d.ParentID = *r.ParentID
 		}
 		if r.AreaID != nil {
 			d.AreaID = *r.AreaID

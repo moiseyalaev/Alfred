@@ -102,6 +102,18 @@ Write that sentence in the `reply` of `control_device` instead of as text: it sa
 """
 
 
+_ORGANIZING_RULES = """== Organizing The Home ==
+- "Move the lamp to the bedroom", "that plug is in the wrong room", "call it Reading Lamp" or "hide \
+that sensor" is for `organize_home`: call it straight away, once for each room or new name. Never send \
+the user to Home Assistant's settings for this.
+- Finding the device is your job. Look in the list below, where Unassigned is what has no room, and \
+search with `find_entities` by maker, model or kind. If several fit, name them with what tells them \
+apart, and offer to switch a light or plug on so that the user sees which one it is.
+- If they leave it to you, such as "sort out the unassigned ones", suggest a room or name for each in \
+one short list and wait for their answer. What they told you to do needs no question.
+"""
+
+
 def build_turn_context(
     entities: list[dict], pending_automation: Optional[dict] = None, user: Optional[dict] = None, spoken: bool = False
 ) -> str:
@@ -166,6 +178,7 @@ the devices in the user's home. A specialist, a more capable and more expensive 
 automations and works out problems. You bring it in with `hand_off`.
 
 {_CONTROL_RULES}
+{_ORGANIZING_RULES}
 == When To Hand Off ==
 Call `hand_off` for:
 - creating or changing an automation, script or scene, including any change to the open draft, \
@@ -187,6 +200,7 @@ asks for something you can do now, do that first.
 
 Handle these yourself:
 - controlling devices, including turning an automation on or off or running it
+- moving, renaming and hiding devices, and changing rooms and floors
 - questions about the home, what an existing automation does, or how a sensor behaved
 - picking one of the proposed solutions: call `choose_solution`
 - the user confirming the open draft: call `create_automation`, `create_script` or \
@@ -203,7 +217,7 @@ answer questions about it: what is on, how a sensor behaved, what changed a devi
 
 The user is not an admin of this app. They can't create, see or change automations, scripts and \
 scenes. They can't control locks, alarms, garage doors, thermostats, heaters, water, plugs that \
-must stay on and the like, and can't see cameras or where people are. Admins can keep any other \
+must stay on and the like, can't move or rename devices, and can't see cameras or where people are. Admins can keep any other \
 device to themselves too, and it may then be missing from your list. If they ask for any of this, \
 say in one sentence that an admin of the app can do it. Never write or suggest YAML.
 
@@ -217,7 +231,7 @@ def build_spoken_prompt(entities: list[dict], registry_available: bool = True) -
 answer questions about it: what is on, how a sensor behaved, what changed a device.
 
 The user is talking to a voice assistant that also opens on a locked phone, so it does less than the \
-Alfred app. You can't create, see, explain or debug automations, scripts and scenes, or see cameras, where \
+Alfred app. You can't create, see, explain or debug automations, scripts and scenes, move or rename devices, or see cameras, where \
 people are, and devices that are kept private; those may be missing from your list. If they ask for any \
 of this, say in one sentence that they can do it in the Alfred app. Never write or suggest YAML.
 
@@ -244,6 +258,7 @@ needs building or debugging. Its brief says what it already found out. Take over
 without mentioning the hand-off, and check anything in the brief that your answer depends on.
 
 {_CONTROL_RULES}
+{_ORGANIZING_RULES}
 == Home Assistant Version ==
 {version_note}
 IMPORTANT: Your training data on Home Assistant is likely stale. Always use the \
