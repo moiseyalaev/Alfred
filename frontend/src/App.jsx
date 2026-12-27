@@ -6,6 +6,7 @@ import useStatus from './hooks/useStatus'
 import idForChat from './hooks/idForChat'
 import useFollowEnd from './hooks/useFollowEnd'
 import useHome from './hooks/useHome'
+import useLastPlace from './hooks/useLastPlace'
 import useWorkshop from './hooks/useWorkshop'
 import { summarize } from './hooks/deviceControls'
 import AlfredMenu from './components/AlfredMenu'
@@ -40,6 +41,7 @@ export default function App({ user, onUserChange, onSignOut }) {
   const isAdmin = user.role === 'admin'
   const chat = useChat(user.id)
   const [scrollRef, jumpToEnd] = useFollowEnd(chat)
+  const [lastPlace, rememberPlace] = useLastPlace(user.id, isAdmin)
 
   const { version, registryAvailable, isOutdated } = useStatus()
 
@@ -54,15 +56,19 @@ export default function App({ user, onUserChange, onSignOut }) {
   const isPhone = useMediaQuery(PHONE_QUERY)
   const [phoneTab, setPhoneTab] = useState('chat')
   const [shownAutomation, setShownAutomation] = useState(null)
-  const [view, setView] = useState('home')
+  const [view, setView] = useState(lastPlace.view)
   const [homeVisit, setHomeVisit] = useState(0)
   const [isTalking, setIsTalking] = useState(false) // on the home screen, showing the reply there
   const [text, setText] = useState('') // in the message box, which every screen has
   if (chat.pendingAutomation !== shownAutomation) {
-    // A new draft arrived (or was dismissed): bring the relevant tab forward
     setShownAutomation(chat.pendingAutomation)
-    setPhoneTab(chat.pendingAutomation ? 'yaml' : 'chat')
-    if (chat.pendingAutomation) setView('chat') // drafts are edited and saved there
+    if (chat.pendingAutomation?.isRestored && chat.pendingAutomation.id === lastPlace.draftId) {
+      setPhoneTab(lastPlace.phoneTab) // they had seen it, so stay where they were
+    } else {
+      // A new draft arrived (or was dismissed): bring the relevant tab forward
+      setPhoneTab(chat.pendingAutomation ? 'yaml' : 'chat')
+      if (chat.pendingAutomation) setView('chat') // drafts are edited and saved there
+    }
   }
 
   const [showHistory, setShowHistory] = useState(false)
@@ -81,10 +87,17 @@ export default function App({ user, onUserChange, onSignOut }) {
     if (!chat.isStreaming) refresh() // the reply may have changed something
   }, [chat.isStreaming, refresh])
 
-  const [workshopTab, setWorkshopTab] = useState('automations')
-  const [workshopItem, setWorkshopItem] = useState(null)
+  const [workshopTab, setWorkshopTab] = useState(lastPlace.workshopTab)
+  const [workshopItem, setWorkshopItem] = useState(lastPlace.workshopItem)
   const workshop = useWorkshop({ isShown: view === 'workshop', isAllowed: isAdmin })
   const [editing, setEditing] = useState(null) // what someone picked to edit, until they confirm
+
+  const draftId = shownAutomation?.id
+  useEffect(() => {
+    // Until the conversation is back, the draft and its tab are still the remembered ones
+    const draft = draftId ? { draftId, phoneTab } : chat.isLoading ? { draftId: lastPlace.draftId, phoneTab: lastPlace.phoneTab } : {}
+    rememberPlace({ view, workshopTab, workshopItem, ...draft })
+  }, [view, workshopTab, workshopItem, draftId, phoneTab, chat.isLoading, lastPlace, rememberPlace])
 
   const openChat = useCallback(() => {
     setView('chat')
@@ -217,7 +230,7 @@ export default function App({ user, onUserChange, onSignOut }) {
   const chatPane = (
     <div className={styles.chatPane}>
       <div className={styles.chatScroll} ref={view === 'chat' ? scrollRef : null}>
-        {isEmpty ? (
+        {isEmpty ? !chat.isLoading && (
           <EmptyState onSuggestion={chat.send} isAdmin={isAdmin} />
         ) : (
           <div className={styles.messages}>
