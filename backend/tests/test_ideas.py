@@ -327,7 +327,8 @@ def test_notes_judges_and_forgets(client, bridge):
     assert client.post("/api/ideas/look").json() == {"ok": True, "is_done": True}
     listed = client.get("/api/ideas").json()
     [idea] = [i for i in listed["ideas"] if i["name"] == "When Door turns on, turn on Hallway"]
-    assert idea["since"]["ran"] >= 9 and idea["since"]["right"] >= 0.6 * idea["since"]["ran"]  # judged on the last days at once
+    # Judged on the last three days at once. Nothing happened today, so late in the evening that is two days of four times
+    assert idea["since"]["ran"] >= 8 and idea["since"]["right"] >= 0.6 * idea["since"]["ran"]
     assert client.put(f"/api/ideas/{idea['id']}", json={"verdict": "good"}).status_code == 200
     assert client.put("/api/ideas/nothing", json={"verdict": "good"}).status_code == 404
     client.post("/api/ideas/look")
