@@ -11,7 +11,7 @@ from backend import claude_client, devices, session, stopping, tools, usage
 from backend.claude_client import EXPERT
 from backend.stopping import Stop
 from backend.tests.test_devices import bridge  # noqa: F401
-from backend.tests.test_session import FakeClaude, FakeStream, text, tool_use
+from backend.tests.test_session import FakeClaude, FakeStream, note, text, tool_use
 
 
 class SlowStream(FakeStream):
@@ -68,6 +68,12 @@ def lamp(entity_id="light.desk", id="toolu_1", **fields):
 def results(chat):
     return [b["content"] for m in chat["history"] if isinstance(m["content"], list)
             for b in m["content"] if b["type"] == "tool_result"]
+
+
+def test_stop_keeps_a_note_apart_from_the_text_after_it(reply):
+    said, chat, _ = reply(SlowStream("end_turn", note("The sensor drops out."), text("So I")), on_event=press_on("text", "So I"))
+    assert said == "The sensor drops out.\n\nSo I\n\nStopped. Nothing in your home was changed."
+    assert chat["history"][-1]["content"][0]["text"] == said
 
 
 def test_stop_ends_the_request_to_claude_and_keeps_what_was_said(reply, monkeypatch):
