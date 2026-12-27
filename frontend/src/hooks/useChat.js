@@ -137,7 +137,7 @@ export default function useChat(userId) {
       }
     }
     // From now on the history is enough, and a reload doesn't bring its cards back
-    if (!signal.aborted && running.sessionId) fetch(url(), { method: 'DELETE' }).catch(() => {})
+    if (!signal.aborted && running.sessionId) reach(url(), { method: 'DELETE' }).catch(() => {})
   }, [listen])
 
   // The backend ends the reply and says in it what had already happened, so keep listening

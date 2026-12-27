@@ -2,6 +2,8 @@
 
 ## 1.10.1
 
+- Alfred keeps working when you open another part of Home Assistant. When you come back you see what he has done so far, or the finished answer with its draft or suggested fixes, and Stop still works. A reply you leave now runs, and costs, until it is done. To end it early, press Stop, send another message or clear the chat.
+- If your phone or computer loses the connection for a moment, the page picks up the reply again by itself.
 - Alfred no longer asks for a username and password inside Home Assistant after your computer or phone was asleep. No password could work there. He now waits a few seconds for Home Assistant to renew its own sign-in, and keeps what you were writing.
 
 ## 1.10.0
