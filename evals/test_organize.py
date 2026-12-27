@@ -40,8 +40,15 @@ def test_moves_a_device(home, chat, changes):
     assert chat.model_turns() == 1
 
 
+def lamp_starts_in_living_room(request):
+    """What an earlier test moved is back where it was, also in what the model reads."""
+    bedroom = request["system"][0]["text"].split("Bedroom:\n")[1].split("\n\n")[0]
+    assert "light.reading_lamp" not in bedroom
+    return [organize("move", entity_ids=["light.reading_lamp"], room="Bedroom")]
+
+
 @scripted(
-    [organize("move", entity_ids=["light.reading_lamp"], room="Bedroom")], ["Moved."],
+    lamp_starts_in_living_room, ["Moved."],
     lambda request: ["yes" if "Bedroom:\n  - cover.bedroom_blinds\n  - light.bedside_lamp\n  - light.reading_lamp"
                      in request["system"][0]["text"] else "no"],
 )

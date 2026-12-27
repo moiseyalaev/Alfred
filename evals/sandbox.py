@@ -383,9 +383,13 @@ class Sandbox:
             self.call(f"{entity_id.split('.')[0]}.{SERVICE_FOR[value]}", entity_id=entity_id, **data)
 
     def wait_for_bridge(self) -> None:
-        """Wait until the bridge has caught up, so the model isn't told about old states."""
+        """Wait until the bridge has caught up, so the model isn't told about old states or rooms."""
+        rooms = {e: room or "" for e, (room, _, _) in self.organized()["entities"].items() if e in DEVICES or e in SENSORS}
+
         def caught_up():
             entities = self.bridge.get("/entities").json()["entities"]
+            if not {e["entity_id"]: e.get("area_name", "") for e in entities}.items() >= rooms.items():
+                return False
             return {e["entity_id"]: e["state"] for e in entities}.items() >= {
                 k: v for k, v in self.states().items() if k in DEVICES or k in SENSORS
             }.items()
