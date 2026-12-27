@@ -156,11 +156,13 @@ export default function App({ user, onUserChange, onSignOut }) {
   const isWaiting = chat.isLoading && !chat.isConfirming && !visibleMessages.at(-1)?.isStreaming
   const rows = isWaiting ? [...visibleMessages, WAITING_REPLY] : visibleMessages
 
+  const currentSolutions = visibleMessages.findLast(m => m.solutions)?.solutions.id
   const renderRow = (msg, i) => (
     <ChatMessage
       key={i}
       {...msg}
-      onChooseSolution={chat.chooseSolution}
+      onPickSolution={chat.pickSolution}
+      areSolutionsOld={!!msg.solutions && msg.solutions.id !== currentSolutions}
       disabled={chat.isLoading || chat.isStreaming}
     />
   )

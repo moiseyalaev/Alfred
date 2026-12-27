@@ -119,10 +119,10 @@ def solution(**overrides):
     return {"title": "T", "description": "D", "tradeoff": "X", "yaml": "alias: Fixed\n", "existing_id": "1001", **overrides}
 
 
-async def propose(session, *solutions, config=AsyncMock(return_value=CONFIG)):
+async def propose(session, *solutions, config=AsyncMock(return_value=CONFIG), **more):
     with patch.object(tools.bridge, "get_automation_config", new=config):
         return await tools.dispatch(
-            block("propose_solutions", {"problem": "P", "solutions": list(solutions)}), session, False, is_admin=True)
+            block("propose_solutions", {"problem": "P", "solutions": list(solutions), **more}), session, False, is_admin=True)
 
 
 async def test_solutions_are_shown_without_staging_a_draft():
@@ -178,6 +178,24 @@ async def test_choosing_a_manual_or_missing_solution_leaves_the_draft_alone():
     await propose(session, solution(), solution(yaml=None))
     for number in (0, 2, 3):
         await tools.dispatch(block("choose_solution", {"number": number}), session, False, is_admin=True)
+    assert session["pending_automation"] is None
+
+
+@pytest.mark.parametrize("numbers, offered", [([2, 1], [1, 2]), ([1], None), ([1, 1], None), ([1, 7], None)])
+async def test_doing_several_together_is_offered_only_if_they_exist(numbers, offered):
+    session = {"pending_automation": None}
+    told = await propose(session, solution(), solution(), together={"numbers": numbers, "description": "Both"})
+    assert len(session["solutions"]["solutions"]) == 2, "a bad combination must not cost the other options"
+    assert session["solutions"].get("together", {}).get("numbers") == offered
+    assert ("option 3" in told) == bool(offered)
+
+
+async def test_what_has_no_draft_goes_to_the_specialist():
+    session = {"pending_automation": None}
+    await propose(session, solution(yaml=None), solution(), together={"numbers": [1, 2], "description": "Both"})
+    for number, why in ((1, "by hand"), (3, "1 and 2 together")):
+        told = await tools.dispatch(block("choose_solution", {"number": number}), session, False, is_admin=True)
+        assert why in told and "hand_off" in told
     assert session["pending_automation"] is None
 
 

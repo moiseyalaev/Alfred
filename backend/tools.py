@@ -453,6 +453,22 @@ TOOLS = [
                         "required": ["title", "description", "tradeoff"],
                     },
                 },
+                "together": {
+                    "type": "object",
+                    "description": (
+                        "Offers doing several of the solutions, as one more option. Give it when they don't get in "
+                        "each other's way and the user gains from doing them all, e.g. one repairs a device and one "
+                        "tidies the automation. Leave it out when they are alternatives for the same thing."
+                    ),
+                    "properties": {
+                        "numbers": {
+                            "type": "array", "items": {"type": "integer"}, "minItems": 2, "maxItems": 3,
+                            "description": "Which solutions, 1 for the first",
+                        },
+                        "description": {"type": "string", "description": "What doing them together gives, in one sentence"},
+                    },
+                    "required": ["numbers", "description"],
+                },
             },
             "required": ["problem", "solutions"],
         },
@@ -739,7 +755,7 @@ async def dispatch(block, session: dict, confirmed: bool, *, is_admin: bool, rea
         try:
             pending = choose_solution(session, inp["number"])
         except ValueError as e:
-            return str(e)
+            return f"{e} The specialist takes it from here: call hand_off if you have it."
         return (
             f"Opened as a draft (id={pending['id']}). The user now sees a preview with "
             "Confirm/Cancel. Nothing has been written yet."
@@ -916,15 +932,29 @@ async def _propose_solutions(inp: dict, session: dict) -> str:
                     "needs something the user has to do first. Nothing was shown to the user.")
     # A new id each time, so a click on an old card can't open a newer card's solution.
     session["solutions"] = {"id": str(uuid.uuid4())[:8], "problem": inp["problem"], "solutions": solutions}
+    if together := _together(inp.get("together"), len(solutions)):
+        session["solutions"]["together"] = together
     return (
-        "The user now sees the problem and the solutions as cards. Don't repeat them. "
+        "The user now sees the problem and the solutions as options to pick from"
+        f"{f', and option {len(solutions) + 1} for doing them together' if together else ''}, "
+        "with a field for something else. Don't repeat them. "
         "Say in one sentence which you recommend and why, and ask which they want."
     )
 
 
+def _together(together: dict | None, count: int) -> dict | None:
+    """The option to do several solutions. A bad one is left out: that isn't worth writing every YAML again."""
+    numbers = sorted({n for n in (together or {}).get("numbers", []) if 1 <= n <= count})
+    return {"numbers": numbers, "description": together.get("description", "")} if len(numbers) > 1 else None
+
+
 def choose_solution(session: dict, number: int) -> dict:
     """Stage one of the last proposed solutions as the pending draft, unconfirmed."""
-    solutions = (session.get("solutions") or {}).get("solutions") or []
+    proposed = session.get("solutions") or {}
+    solutions = proposed.get("solutions") or []
+    if proposed.get("together") and number == len(solutions) + 1:
+        numbers = " and ".join(map(str, proposed["together"]["numbers"]))
+        raise ValueError(f"Option {number} is doing {numbers} together, which has no draft yet.")
     if not 1 <= number <= len(solutions):
         raise ValueError(f"There is no solution {number} to open.")
     chosen = solutions[number - 1]

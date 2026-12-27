@@ -10,7 +10,7 @@ import WorkingLine from './WorkingLine'
 import styles from './ChatMessage.module.css'
 
 function ChatMessage({
-  role, content, isStreaming, working, actions, solutions, tests, setup, onChooseSolution, disabled,
+  role, content, isStreaming, working, actions, solutions, tests, setup, onPickSolution, areSolutionsOld, disabled,
 }) {
   const isUser = role === 'user'
   // Busy with something other than writing its answer
@@ -37,7 +37,7 @@ function ChatMessage({
               </ul>
             )}
             {solutions && (
-              <SolutionCards {...solutions} onChoose={onChooseSolution} disabled={disabled} />
+              <SolutionCards {...solutions} onPick={onPickSolution} isOld={areSolutionsOld} disabled={disabled} />
             )}
             {tests?.map((t, i) => <TestResults key={i} {...t} />)}
             <ReactMarkdown remarkPlugins={[remarkGfm]}>{content}</ReactMarkdown>

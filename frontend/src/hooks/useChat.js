@@ -380,22 +380,34 @@ export default function useChat(userId) {
     }
   }, [rememberSession, showAutomation, startRequest, endRequest, abandon])
 
-  // Opens a proposed solution in the YAML panel. Nothing is written until Confirm.
-  const chooseSolution = useCallback(async (solutionsId, number) => {
+  /**
+   * Picks one of the options after a diagnosis, by its place in the list. One with a draft opens in the
+   * YAML panel, where nothing is written until Confirm; any other is sent as a message.
+   */
+  const pickSolution = useCallback(async (solutionsId, picked, { opens, says }) => {
+    // Kept with the message, because opening the YAML panel builds the chat anew
+    const markPicked = () => setMessages(prev => prev.map(m => (
+      m.solutions?.id === solutionsId ? { ...m, solutions: { ...m.solutions, picked } } : m)))
+    if (!opens) {
+      markPicked()
+      send(says)
+      return
+    }
     setError(null)
     try {
       const resp = await reach('api/solutions/choose', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ session_id: sessionIdRef.current, solutions_id: solutionsId, number }),
+        body: JSON.stringify({ session_id: sessionIdRef.current, solutions_id: solutionsId, number: opens }),
       })
       const data = await resp.json()
       if (!resp.ok) throw new Error(data.error || `Server error ${resp.status}`)
+      markPicked()
       showAutomation(data.automation)
     } catch (err) {
       setError(err.message)
     }
-  }, [showAutomation])
+  }, [showAutomation, send])
 
   const confirm = useCallback(() => {
     send('', true)
@@ -440,7 +452,7 @@ export default function useChat(userId) {
     stop,
     confirm,
     answerAction,
-    chooseSolution,
+    pickSolution,
     dismissAutomation,
     updateEditedYaml,
     reset,
