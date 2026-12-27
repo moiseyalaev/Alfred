@@ -215,6 +215,7 @@ Risky `control_device` calls (locks, alarms, garage doors, valves, sirens, and s
 - `habits.without_machines` leaves out what follows something else after a steady delay, nearly every time, and what runs on a schedule by the clock or the sun (`habits.scheduled`). Without it, "usual" fills with what the lamps' and blinds' own apps do.
 - `home.describe` lists only scenes with an `id`, those made in Home Assistant or here. Lamp apps add dozens of others; the chat still knows them.
 - `GET /api/activity` is for admins, because the logbook names people. `activity.py` keeps what it read and asks Home Assistant only for what came after.
+- Home Assistant throws the page away whenever another part of it is opened. `useLastPlace.js` keeps the view, the workshop's tab and item and the draft's tab in `sessionStorage`, so coming back shows the same place and a fresh start shows Home. A new tab or view needs to be listed in `lastPlace.js`.
 - What someone asks from Home is answered there (`talk` in `App.jsx`); a new draft switches to Chat. The message box's text lives in `App.jsx`, so it survives switching.
 
 ### Workshop

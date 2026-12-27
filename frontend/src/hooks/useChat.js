@@ -81,7 +81,9 @@ export default function useChat(userId) {
         const data = await resp.json()
         if (sessionIdRef.current !== id) return
         setMessages(prev => prev.length ? prev : data.messages)
-        if (!localStorage.getItem(DISMISSED_KEY)) setPendingAutomation(data.automation)
+        if (data.automation && !localStorage.getItem(DISMISSED_KEY)) {
+          setPendingAutomation({ ...data.automation, isRestored: true })
+        }
       } catch (err) {
         // Keep the id: the backend may only be restarting
         if (err.name !== 'AbortError') console.warn('Could not restore the conversation:', err)
