@@ -41,9 +41,9 @@ export function cameraOf(view, { width, height }) {
 }
 
 /** The view that shows an area as large as fits between the edges, and not larger than `most` pixels for a meter. */
-export function viewOf({ x, y, w, h }, angle, size, { top, right, bottom, left, most }) {
+export function viewOf({ x, y, w, h }, { angle, tilt }, size, { top, right, bottom, left, most }) {
   const corners = [[x, y], [x + w, y], [x, y + h], [x + w, y + h]]
-  let view = { x: x + w / 2, y: y + h / 2, scale: Math.min(most, 40), angle, tilt: STEEP }
+  let view = { x: x + w / 2, y: y + h / 2, scale: Math.min(most, 40), angle, tilt }
   // What is near looks larger, so come closer to it in steps
   for (let i = 0; i < 6; i++) {
     const seen = cameraOf(view, size)

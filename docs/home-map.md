@@ -19,7 +19,11 @@ Then open **Map** on the home screen, paste the text and press **Use this map**.
 
 ## Look around
 
-Tap a room to look inside, and a device in it to see its state or switch it. Drag to move the map, and pinch or scroll to zoom. Two fingers or the right mouse button turn it. Lamps that are on light up their room.
+Tap a room to look inside, and a device in it to see its state or switch it. Lamps that are on light up their room.
+
+- **Turn and tilt:** drag with one finger or the mouse. The walls between you and the rooms get lower, so that they never hide anything.
+- **Zoom and move:** pinch or scroll to zoom, and drag with two fingers or the right mouse button to move.
+- **Buttons:** turn left or right, look from above as on a floor plan, and **Reset view** to get back to the start.
 
 The map needs a browser with WebGL, which every current one has. It loads only when you open it and draws only when something changes.
 

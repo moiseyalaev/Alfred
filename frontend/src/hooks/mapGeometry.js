@@ -1,7 +1,9 @@
 // The map of the home, in meters: x grows to the right, y down, z up. backend/house_map.py has the format.
 const WALL = 0.14
 const SILL = 0.75
-const TOP = 1.3
+const GLASS_TOP = 1.75
+export const TOP = 1.3 // of a wall that is seen from the side
+const LOWEST = 0.3, HIGHEST = 1.9
 
 const isNear = (a, b) => Math.abs(a - b) < 0.006
 const cm = (value) => Math.round(value * 100) / 100
@@ -37,32 +39,52 @@ export function wallsOf(map, floor) {
   return walls
 }
 
-/** The boxes of the walls. They are cut off at `TOP`, so that the rooms stay in view. */
-export function wallBoxes(map, floor, walls) {
+/**
+ * How high to draw each wall, so that none hides a room: low between the viewer and the rooms, high behind them.
+ * `view` has the angle and tilt of the camera. Between two rooms, only what hides one of `chosen` gets lower.
+ */
+export function wallTops(map, floor, walls, { angle, tilt }, chosen = []) {
+  const slant = Math.min(1, Math.cos(tilt) / 0.58) // from straight above, no wall hides anything
+  const open = map.rooms.filter(r => r.floor === floor && chosen.includes(r.name))
+  return walls.map(({ along, at, from, to, out }) => {
+    const toViewer = (along === 'x' ? Math.cos(angle) : Math.sin(angle)) * slant
+    let top = TOP - toViewer * out * 1.5
+    if (!out) {
+      const [p, pl, q, ql] = along === 'x' ? ['x', 'w', 'y', 'h'] : ['y', 'h', 'x', 'w']
+      const hides = open.some(r => r[p] < to - 0.01 && r[p] + r[pl] > from + 0.01 && isNear(toViewer > 0 ? r[q] + r[ql] : r[q], at))
+      top = 1.15 - (hides ? Math.abs(toViewer) * 1.3 : 0)
+    }
+    return Math.round(Math.max(LOWEST, Math.min(HIGHEST, top)) * 20) / 20 // in steps, to draw them anew less often
+  })
+}
+
+/** The boxes of the walls. `tops` are the heights from `wallTops`; without them, all are the same. */
+export function wallBoxes(map, floor, walls, tops) {
   const boxes = []
-  for (const wall of walls) {
-    const { along, at } = wall
+  for (const [i, wall] of walls.entries()) {
+    const { along, at } = wall, top = tops?.[i] ?? TOP, isLow = top < TOP - 0.1
     // Walls along x fill the corners, so that no two boxes share a face there
     const end = along === 'x' ? WALL / 2 : -WALL / 2
     const from = wall.from - end, to = wall.to + end
     const add = (a, b, z0, z1, kind) => {
       if (b - a < 0.01 || z1 - z0 < 0.01) return
       const t = kind === 'wall' ? WALL / 2 : 0.04
-      boxes.push(along === 'x' ? { x0: a, x1: b, y0: at - t, y1: at + t, z0, z1, kind } : { x0: at - t, x1: at + t, y0: a, y1: b, z0, z1, kind })
+      boxes.push(along === 'x' ? { x0: a, x1: b, y0: at - t, y1: at + t, z0, z1, kind, along, isLow } : { x0: at - t, x1: at + t, y0: a, y1: b, z0, z1, kind, along, isLow })
     }
     const holes = map.openings.filter(o => o.floor === floor && o.along === along && isNear(o.at, at) && o.start >= wall.from - 0.006 && o.end <= wall.to + 0.006)
       .sort((a, b) => a.start - b.start)
     let start = from
     for (const hole of holes) {
-      add(start, hole.start, 0, TOP, 'wall')
+      add(start, hole.start, 0, top, 'wall')
       if (hole.kind === 'window') {
-        add(hole.start, hole.end, 0, SILL, 'wall')
-        add(hole.start, hole.end, SILL, TOP, 'glass')
-      } else if (hole.kind === 'counter') add(hole.start, hole.end, 0, 0.5, 'wall')
-      else if (hole.kind !== 'door') add(hole.start, hole.end, 0, TOP, hole.kind === 'glass_door' ? 'glass' : 'door')
+        add(hole.start, hole.end, 0, Math.min(SILL, top), 'wall')
+        add(hole.start, hole.end, SILL, Math.min(GLASS_TOP, top), 'glass')
+        add(hole.start, hole.end, GLASS_TOP, top, 'wall')
+      } else if (hole.kind === 'counter') add(hole.start, hole.end, 0, Math.min(0.9, top), 'wall')
+      else if (hole.kind !== 'door') add(hole.start, hole.end, 0, top, hole.kind === 'glass_door' ? 'glass' : 'door')
       start = hole.end
     }
-    add(start, to, 0, TOP, 'wall')
+    add(start, to, 0, top, 'wall')
   }
   return boxes
 }

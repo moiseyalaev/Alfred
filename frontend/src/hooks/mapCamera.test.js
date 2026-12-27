@@ -19,7 +19,7 @@ test('a view shows the whole area between the edges, about as large as it can', 
   const area = areaOf([{ x: 0, y: 0, w: 12, h: 4 }, { x: 3, y: 4, w: 5, h: 5 }])
   assert.deepEqual(area, { x: 0, y: 0, w: 12, h: 9 })
   for (const angle of [-0.3, 1.4, 3, 4.5]) {
-    const camera = cameraOf(viewOf(area, angle, SCREEN, { top: 80, right: 20, bottom: 60, left: 40, most: 500 }), SCREEN)
+    const camera = cameraOf(viewOf(area, { angle, tilt: STEEP }, SCREEN, { top: 80, right: 20, bottom: 60, left: 40, most: 500 }), SCREEN)
     const points = [[0, 0], [12, 0], [0, 9], [12, 9]].flatMap(([x, y]) => [camera.project(x, y), camera.project(x, y, 1.3)])
     const xs = points.map(p => p[0]), ys = points.map(p => p[1])
     assert.ok(Math.min(...xs) > 38 && Math.max(...xs) < 782 && Math.min(...ys) > 78 && Math.max(...ys) < 542, `${angle}: ${xs} ${ys}`)

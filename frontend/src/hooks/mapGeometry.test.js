@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { inFeet, pushWall, roomAt, toMeters, wallBoxes, wallsOf, withoutOverlaps } from './mapGeometry.js'
+import { inFeet, pushWall, roomAt, toMeters, wallBoxes, wallsOf, wallTops, withoutOverlaps } from './mapGeometry.js'
 
 const room = (name, x, y, w, h, more) => ({ name, floor: 0, x, y, w, h, is_part: false, is_outside: false, surface: 'wood', ...more })
 const home = {
@@ -25,6 +25,19 @@ test('a door is a gap in the wall, a window is glass', () => {
   const inner = boxes.filter(b => b.x0 < 4 && b.x1 > 4 && b.y1 - b.y0 > 0.2 && b.y1 < 3.2)
   assert.ok(inner.every(b => b.y1 <= 1 || b.y0 >= 2))
   assert.equal(boxes.filter(b => b.kind === 'glass').length, 1)
+})
+
+test('walls in front of the rooms are low, and those behind them high, from every side', () => {
+  const walls = wallsOf(home, 0)
+  const topOf = (angle, tilt, find, chosen) => wallTops(home, 0, walls, { angle, tilt }, chosen)[walls.findIndex(find)]
+  const back = w => w.along === 'x' && w.at === 0, inner = w => w.along === 'y' && w.at === 4 && !w.out
+  assert.ok(topOf(0, 0.9, back) > 1.7)
+  assert.ok(topOf(Math.PI, 0.9, back) < 0.4)
+  assert.ok(topOf(Math.PI, 1.5, back) > 1, 'from above it hides nothing')
+  // The viewer is on the right, so the wall between the rooms hides the kitchen
+  assert.ok(topOf(Math.PI / 2, 0.9, inner, ['Kitchen']) < 0.4)
+  assert.ok(topOf(Math.PI / 2, 0.9, inner, ['Bedroom']) > 1)
+  assert.ok(topOf(Math.PI / 2, 0.9, inner) > 1)
 })
 
 test('pushing a wall changes both rooms and takes along what stands at it', () => {

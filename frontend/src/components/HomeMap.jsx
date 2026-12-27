@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Check, Maximize2, MoveHorizontal, Pencil, RotateCcw, RotateCw, Undo2 } from 'lucide-react'
-import { areaOf, cameraOf, viewOf } from '../hooks/mapCamera'
+import { Box, Check, Map as FloorPlan, Maximize2, MoveHorizontal, Pencil, RotateCcw, RotateCw, Undo2 } from 'lucide-react'
+import { areaOf, cameraOf, STEEP, viewOf } from '../hooks/mapCamera'
 import { isSameName, namePlace, roomAt, sidesOf, withoutOverlaps } from '../hooks/mapGeometry'
 import { isActive, isEntry, isOffline, isSwitch, nameIn, powerService, stateText } from '../hooks/deviceControls'
 import useGlide from '../hooks/useGlide'
@@ -14,7 +14,8 @@ import styles from './HomeMap.module.css'
 const PIN = 0.5 // meters above the floor
 const HINT_KEY = 'home_map_known' // whether someone has looked into a room here before
 const CLOSEST = 170 // pixels for a meter
-const FLATTEST = 0.45, STEEPEST = 1.5 // how far someone can tilt the map, in radians
+const FLATTEST = 0.4, FROM_ABOVE = 1.5 // how far someone can tilt the map, in radians
+const EIGHTH = Math.PI / 4
 
 const isOn = (device) => !['binary_sensor', 'sensor'].includes(device.kind) && isActive(device)
 /** Whether it needs a look from across the room: open to the outside. */
@@ -51,7 +52,12 @@ function Drawing({ size, home, rooms, selected, onSelect, onPress, isNarrow, isN
   const adding = isEditing && picked && !spots[picked] ? devices.find(d => d.id === picked) : null
   const here = map.rooms.filter(r => r.floor === floor)
   // On a phone, a long home fits better standing up
-  const [turn, setTurn] = useState(() => { const { w, h } = areaOf(here); return isNarrow && w > h ? 1 : 0 })
+  const aside = isNarrow ? 0.16 : 0.26 // a little from the side shows depth
+  const [start] = useState(() => {
+    const { w, h } = areaOf(here)
+    return { angle: (isNarrow && w > h ? Math.PI / 2 : 0) - aside, tilt: STEEP, step: 0 }
+  })
+  const [pose, setPose] = useState(start) // from where someone looks; a new `step` glides there
   const [opened, setOpened] = useState(null) // the room someone looked into
   const [moved, setMoved] = useState(null) // { key, view }: where someone dragged or zoomed the map to
   const [dragged, setDragged] = useState(null)
@@ -71,14 +77,14 @@ function Drawing({ size, home, rooms, selected, onSelect, onPress, isNarrow, isN
   const chosen = note ? null : looksAt[0]
   const framed = (held ?? map).rooms.filter(r => r.floor === floor)
   const edges = isNarrow ? { left: 14, right: 14, top: 60, bottom: isSmall ? 14 : 62 } : { left: 56, right: 56, top: 74, bottom: 76 }
-  const angle = turn * Math.PI / 2 - (isNarrow ? 0.16 : 0.26) // a little from the side, which shows depth
-  const whole = viewOf(areaOf(framed), angle, size, { ...edges, most: 90 })
+  const whole = viewOf(areaOf(framed), pose, size, { ...edges, most: 90 })
   const about = framed.filter(r => looksAt.includes(r.name))
-  const wanted = about.length === 0 ? whole : viewOf(areaOf(about), angle, size, {
+  const wanted = about.length === 0 ? whole : viewOf(areaOf(about), pose, size, {
     ...Object.fromEntries(Object.entries(edges).map(([side, space]) => [side, space + (isNarrow ? 14 : 50)])), most: isNarrow ? 95 : 125,
   })
-  const key = [turn, floor, isEditing, note?.id, ...looksAt].join('|')
-  const shown = useGlide(moved?.key === key ? moved.view : wanted, moved?.key === key ? moved.glide ?? key : key)
+  const key = [floor, isEditing, note?.id, ...looksAt].join('|')
+  const own = moved?.key === key ? moved : null
+  const shown = useGlide(own ? { ...own.view, angle: pose.angle, tilt: pose.tilt } : wanted, `${own?.glide ?? key}|${pose.step}`)
   const camera = useMemo(() => cameraOf(shown, size), [shown, size])
   const { project } = camera
   const move = (view, glide) => {
@@ -106,6 +112,16 @@ function Drawing({ size, home, rooms, selected, onSelect, onPress, isNarrow, isN
     setOpened(isOpen ? null : name)
     if (own && (isNarrow || !isOpen)) onSelect(own) // on a phone, a second tap closes its panel, too
     else if (isNarrow && selected && !isOpen) onSelect(selected)
+  }
+  /** Around the middle of the screen. A map that nobody moved keeps filling the screen meanwhile. */
+  const orbit = (angle, tilt) => setPose(p => ({ ...p, angle, tilt: clamp(tilt, FLATTEST, FROM_ABOVE) }))
+  const glideTo = (next) => setPose(p => ({ ...p, ...next, step: p.step + 1 }))
+  const isAbove = pose.tilt > 1.35
+  const changeTilt = () => glideTo(isAbove ? { tilt: STEEP, angle: pose.angle - aside }
+    : { tilt: FROM_ABOVE, angle: Math.round(pose.angle / (Math.PI / 2)) * Math.PI / 2 }) // as straight as a floor plan
+  const goToStart = () => {
+    showAll()
+    glideTo(start)
   }
   const showAll = () => {
     if (note) home.openNote(note.id)
@@ -144,16 +160,15 @@ function Drawing({ size, home, rooms, selected, onSelect, onPress, isNarrow, isN
     return { middle: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], apart: Math.hypot(a[0] - b[0], a[1] - b[1]), way: Math.atan2(b[1] - a[1], b[0] - a[0]) }
   }
   const take = (e, what) => {
-    const isTurn = e.button === 2
-    if (e.button && !isTurn) return
+    if (e.button === 1) return
     e.stopPropagation()
     svg.current.setPointerCapture(e.pointerId)
     fingers.current.set(e.pointerId, at(e))
     if (fingers.current.size === 2) {
       const { middle, apart, way } = pinch()
-      drag.current = { way, angle: shown.angle, floor: camera.floorAt(...middle), apart, scale: camera.scale, isMoved: true, isPinch: true }
+      drag.current = { way, angle: pose.angle, floor: camera.floorAt(...middle), apart, scale: camera.scale, isMoved: true, isPinch: true }
     } else if (fingers.current.size === 1) {
-      drag.current = { ...what, isTurn, view: shown, from: at(e), floor: camera.floorAt(...at(e)), isMoved: false }
+      drag.current = { ...what, isPan: e.button === 2 || e.shiftKey, pose, from: at(e), floor: camera.floorAt(...at(e)), isMoved: false }
     }
   }
   const onDown = (e, id) => {
@@ -176,17 +191,19 @@ function Drawing({ size, home, rooms, selected, onSelect, onPress, isNarrow, isN
     if (d.isPinch) {
       if (fingers.current.size < 2) return
       const { middle, apart, way } = pinch()
-      return move(camera.holding(d.floor, middle, { scale: clamp(d.scale * apart / d.apart, whole.scale * 0.8, CLOSEST), angle: d.angle + way - d.way }))
+      const angle = d.angle + Math.atan2(Math.sin(way - d.way), Math.cos(way - d.way))
+      orbit(angle, pose.tilt)
+      return move(camera.holding(d.floor, middle, { scale: clamp(d.scale * apart / d.apart, whole.scale * 0.8, CLOSEST), angle }))
     }
     const dx = point[0] - d.from[0], dy = point[1] - d.from[1]
     if (!d.isMoved) {
       if (Math.hypot(dx, dy) < 6) return
       d.isMoved = true
-      if (!d.isTurn && (d.wall || (d.id && isEditing))) home.remember()
-      if (!d.isTurn && d.wall) setHeld(d.start)
+      if (!d.isPan && (d.wall || (d.id && isEditing))) home.remember()
+      if (!d.isPan && d.wall) setHeld(d.start)
     }
-    if (d.isTurn) return move({ ...d.view, angle: d.view.angle - dx * 0.006, tilt: clamp(d.view.tilt + dy * 0.004, FLATTEST, STEEPEST) })
-    if (!d.wall && !(d.id && isEditing)) return move(camera.holding(d.floor, point))
+    if (d.isPan) return move(camera.holding(d.floor, point))
+    if (!d.wall && !(d.id && isEditing)) return orbit(d.pose.angle - dx * 0.007, d.pose.tilt + dy * 0.005)
     const [x, y] = camera.floorAt(...point), mx = x - d.floor[0], my = y - d.floor[1]
     if (d.wall) return home.push(d.start, d.wall, d.wall.along === 'x' ? my : mx)
     setDragged(d.id)
@@ -199,7 +216,8 @@ function Drawing({ size, home, rooms, selected, onSelect, onPress, isNarrow, isN
     drag.current = null
     setDragged(null)
     setHeld(null)
-    if (!d || d.isMoved || d.isTurn || d.wall || e.type === 'pointercancel') return
+    if (!d || d.isMoved || d.isPan || d.wall || e.type === 'pointercancel') return
+    if (d.room) return look(d.room)
     if (d.id) {
       if (isEditing) return
       home.setPicked(d.id === picked ? null : d.id)
@@ -245,11 +263,12 @@ function Drawing({ size, home, rooms, selected, onSelect, onPress, isNarrow, isN
     [...names.map(n => ({ ...n, isName: true })), ...icons.filter(p => p !== named).map(p => ({ id: p.d.id, text: nameIn(roomOf(p.d) ?? '', p.d.name), x: p.base[0], y: p.base[1] + 13 }))], letter,
   ).filter(l => !l.isName)
   const north = compass(map.north, project)
-  const isWhole = looksAt.length === 0 && moved?.key !== key
+  const isWhole = looksAt.length === 0 && !own
+  const isStart = isWhole && Math.abs(pose.angle - start.angle) < 0.01 && Math.abs(pose.tilt - start.tilt) < 0.01
 
   return (
     <>
-      <MapScene size={size} map={map} floor={floor} camera={camera} lamps={lit} isNight={isNight} />
+      <MapScene size={size} map={map} floor={floor} camera={camera} lamps={lit} chosen={looksAt} view={shown} isNight={isNight} />
       <svg
         ref={svg} width={size.width} height={size.height} className={`${styles.map} ${adding ? styles.placing : ''}`} onContextMenu={e => e.preventDefault()}
         onPointerDown={e => onDown(e)} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}
@@ -288,26 +307,28 @@ function Drawing({ size, home, rooms, selected, onSelect, onPress, isNarrow, isN
       </svg>
 
       {!dragged && names.map(({ room, x, y }) => (
-        <button key={room.name} type="button" className={`${styles.name} ${room.name === chosen ? styles.nameOn : ''} ${looksAt.length && !looksAt.includes(room.name) ? styles.nameAway : ''}`} style={{ left: x, top: y }} disabled={Boolean(adding)} onClick={() => look(room.name)}>
+        <button key={room.name} type="button" className={`${styles.name} ${room.name === chosen ? styles.nameOn : ''} ${looksAt.length && !looksAt.includes(room.name) ? styles.nameAway : ''}`} style={{ left: x, top: y }} disabled={Boolean(adding)}
+          onPointerDown={e => take(e, { room: room.name })} onClick={e => { if (!e.detail) look(room.name) } /* the keyboard; the map takes pointers, so that a drag can start here */}>
           {room.name}
         </button>
       ))}
       {!dragged && labels.map(l => <span key={l.id} className={styles.label} style={{ left: l.x, top: l.y }}>{l.text}</span>)}
       {named && !dragged && <Bubble device={named.d} room={roomOf(named.d)} x={named.at[0]} y={named.at[1]} width={size.width} onPress={onPress} />}
-      {!knows && isWhole && !isEditing && !isSmall && <p className={styles.hint}>Tap a room to look inside</p>}
+      {!knows && isStart && !isEditing && !isSmall && <p className={styles.hint}>Drag to turn, tap a room to look inside</p>}
 
       {(!isSmall || moved) && <div className={styles.tools}>
-        {!isWhole && <div className={styles.group}><button type="button" onClick={showAll}><Maximize2 size={15} aria-hidden="true" /> Whole home</button></div>}
+        {!isStart && <div className={styles.group}><button type="button" aria-label="Back to the start" onClick={goToStart}><Maximize2 size={15} aria-hidden="true" /> {isNarrow ? 'Reset' : 'Reset view'}</button></div>}
         {!isSmall && <>
           {map.floors.length > 1 && <div className={styles.group} role="group" aria-label="Floor">
             {[...map.floors.keys()].reverse().map(i => (
               <button key={i} type="button" aria-pressed={floor === i} onClick={() => { home.setFloor(i); setOpened(null) }}>{map.floors[i]}</button>
             ))}
           </div>}
-          {isWhole && <div className={styles.group}>
-            <button type="button" aria-label="Turn left" onClick={() => setTurn(t => t + 1)}><RotateCcw size={17} aria-hidden="true" /></button>
-            <button type="button" aria-label="Turn right" onClick={() => setTurn(t => t - 1)}><RotateCw size={17} aria-hidden="true" /></button>
-          </div>}
+          <div className={styles.group}>
+            <button type="button" aria-label="Turn left" onClick={() => glideTo({ angle: pose.angle + EIGHTH })}><RotateCcw size={17} aria-hidden="true" /></button>
+            <button type="button" aria-label="Turn right" onClick={() => glideTo({ angle: pose.angle - EIGHTH })}><RotateCw size={17} aria-hidden="true" /></button>
+            <button type="button" aria-label={isAbove ? 'Look from the side' : 'Look from above'} onClick={changeTilt}>{isAbove ? <Box size={17} aria-hidden="true" /> : <FloorPlan size={17} aria-hidden="true" />}{!isNarrow && (isAbove ? 'From the side' : 'From above')}</button>
+          </div>
           {isEditing && <div className={styles.group}><button type="button" disabled={!home.undo} onClick={home.undo} aria-label="Undo"><Undo2 size={17} aria-hidden="true" /></button></div>}
           <div className={`${styles.group} ${styles.edit}`}>
             <button type="button" aria-pressed={isEditing} onClick={() => home.edit(!isEditing)}>

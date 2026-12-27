@@ -1,7 +1,7 @@
 // Which models from furniture.glb stand for a piece of furniture on the map, and where. models/README.md says
 // how the models are made. A model is stretched to the size on the map, so the closest one is taken.
 
-const WOOD = '#a37a55', DARK_WOOD = '#6b4d3a'
+const WOOD = '#b98f68', DARK_WOOD = '#86644c'
 
 // For each kind: its models by their width in meters, its usual color, and how wide one piece of a row is
 const KINDS = {
