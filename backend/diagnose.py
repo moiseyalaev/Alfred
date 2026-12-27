@@ -8,12 +8,15 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Optional
+
+from .redact import is_secret, redact
 
 MAX_STEPS = 40
 MAX_RESULT_CHARS = 240
 MAX_ACTIVITY = 60
+MAX_CALLS = 40
 
 # HA's script_execution values, spelled out so the model doesn't have to guess.
 OUTCOMES = {
@@ -238,3 +241,59 @@ def summarize_activity(entries: list[dict]) -> dict:
     ]
     omitted = max(0, len(changes) - MAX_ACTIVITY)
     return {"changes": changes[omitted:], "older_changes_omitted": omitted}
+
+
+_INDIRECT = ("area_id", "device_id", "floor_id", "label_id")
+
+
+def _containers(entity_id: str, entities: list[dict]) -> set[str]:
+    """The entity and every group and scene that includes it, also inside another group."""
+    found, new = set(), {entity_id}
+    while new:
+        found |= new
+        new = {e["entity_id"] for e in entities
+               if new & set(_listed((e.get("attributes") or {}).get("entity_id")))} - found
+    return found
+
+
+def _listed(value: Any) -> list[str]:
+    values = value.split(",") if isinstance(value, str) else value if isinstance(value, list) else []
+    return [v.strip() for v in values if isinstance(v, str)]
+
+
+def _may_reach(call: dict, entity_id: str, names: set[str]) -> bool:
+    data = call.get("service_data") or {}
+    targets = _listed(data.get("entity_id"))
+    if names & {*targets, *(data["entities"] if isinstance(data.get("entities"), dict) else ())}:
+        return True
+    return (call.get("domain") in (entity_id.split(".")[0], "homeassistant")
+            and ("all" in targets or any(data.get(k) for k in _INDIRECT)))
+
+
+def _without_secrets(value: Any, key: str = "") -> Any:
+    if key and is_secret(key):
+        return "[secret]"
+    if isinstance(value, dict):
+        return {k: _without_secrets(v, str(k)) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_without_secrets(v) for v in value]
+    return redact(value) if isinstance(value, str) else value
+
+
+def summarize_action_calls(calls: list[dict], entities: list[dict], entity_id: str = "", action: str = "") -> dict:
+    """`calls` is HA's action history, oldest first."""
+    if entity_id:
+        names = _containers(entity_id, entities)
+        calls = [c for c in calls if _may_reach(c, entity_id, names)]
+    if action:
+        calls = [c for c in calls if action in (c.get("domain"), f"{c.get('domain')}.{c.get('service')}")]
+    shown = [
+        {
+            "at": local_time(datetime.fromtimestamp(c["when"], timezone.utc).isoformat()),
+            "action": f"{c.get('domain')}.{c.get('service')}",
+            "data": _short(_without_secrets(c.get("service_data") or {})),
+            "caused_by": redact(_cause(c)),
+        }
+        for c in calls[-MAX_CALLS:]
+    ]
+    return {"calls": shown, "older_calls_omitted": len(calls) - len(shown)}

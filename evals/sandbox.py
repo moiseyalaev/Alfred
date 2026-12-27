@@ -38,7 +38,7 @@ AREAS = {
     ],
     "Hallway": ["light.hallway_light", "binary_sensor.hallway_motion", "lock.front_door"],
     "Kitchen": ["switch.coffee_machine"],
-    "Outside": ["light.porch_light", "cover.garage_door"],
+    "Outside": ["light.porch_light", "light.shed_lamp", "cover.garage_door"],
 }
 
 # Every case starts from here.

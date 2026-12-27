@@ -25,6 +25,7 @@ def ha():
         "check_config": AsyncMock(return_value={"actions": {"valid": True, "error": None}}),
         "get_automation_config": AsyncMock(return_value=CONFIG),
         "get_traces": AsyncMock(return_value=[]),
+        "render_templates": AsyncMock(side_effect=lambda ts, variables=None: [{"result": True}] * len(ts)),
     }
     with patch.multiple(checks.bridge, **answers):
         yield answers
@@ -61,9 +62,9 @@ async def test_says_why_home_assistant_rejects_it(ha):
 
 
 async def test_a_check_that_can_not_run_is_not_a_problem(ha):
-    for name in ("get_entities", "get_services", "check_config"):
+    for name in ("get_entities", "get_services", "check_config", "render_templates"):
         ha[name].side_effect = OSError
-    assert await checks.what_would_fail(CONFIG) == []
+    assert await checks.what_would_fail({**CONFIG, "variables": {"x": "{{ now() }}"}}) == []
 
 
 async def dispatch(name, inp, session):
@@ -89,3 +90,66 @@ async def test_a_card_keeps_the_id_the_entry_is_saved_under(ha):
     named = solution(existing_id="automation.lights")
     await dispatch("propose_solutions", {"problem": "P", "solutions": [named, solution()]}, session)
     assert session["solutions"]["solutions"][0]["existing_id"] == "1001"
+
+
+def lamp(**data):
+    return {"alias": "A", "actions": [{"action": "light.turn_on", "target": {"entity_id": "light.room"}, "data": data}]}
+
+
+def draft(config, **more):
+    return {"name": "A", "description": "D", "yaml": json.dumps(config), **more}
+
+
+async def test_a_draft_that_would_not_work_is_not_shown(ha):
+    session = {}
+    ha["render_templates"].side_effect = [[{"error": "no such filter"}]]
+    told = await dispatch("propose_automation", draft(lamp(brightness="{{ 1 | nope }}")), session)
+    assert "no such filter" in told and "Nothing was proposed" in told and session == {}
+
+    ha["check_config"].return_value = {"actions": {"valid": False, "error": "extra keys"}}
+    told = await dispatch("propose_script", draft(lamp()), session)
+    assert "rejects the actions: extra keys" in told and session == {}
+
+
+async def test_a_draft_may_need_what_is_not_there_yet(ha):
+    session = {}
+    told = await dispatch("propose_automation", draft({"actions": [{"action": "notify.mobile_app_later"}]}), session)
+    assert session["pending_automation"] and "notify.mobile_app_later does not exist" in told
+
+
+async def test_a_draft_shows_the_model_what_its_templates_give(ha):
+    told = await dispatch("propose_automation", draft(lamp(brightness="{{ 5 }}", effect="{{ trigger.id }}")), {})
+    ha["render_templates"].assert_awaited_once_with(["{{ 5 }}"])
+    assert '{"{{ 5 }}": true}' in told and '["{{ trigger.id }}"]' in told
+
+
+async def test_an_edit_is_not_held_up_by_a_template_that_was_there(ha):
+    ha["get_automation_config"].return_value = lamp(brightness="{{ old }}")
+    ha["render_templates"].side_effect = AssertionError
+    session = {}
+    await dispatch("propose_automation", draft(lamp(brightness="{{ old }}", transition=2), existing_id="1001"), session)
+    assert session["pending_automation"]["is_existing"]
+
+
+@pytest.mark.parametrize("config, tried", [
+    ({"variables": {"lux": "{{ 5 }}"}, "actions": ["{{ lux }}"]}, ["{{ 5 }}"]),
+    ({"actions": [{"action": "weather.get_forecasts", "response_variable": "rain"}, "{% if rain %}1{% endif %}"]}, []),
+    ({"variables": {"lux": 1}, "actions": ["{{ states('sensor.lux') }}", "the trigger {{ 1 }}"]},
+     ["{{ states('sensor.lux') }}", "the trigger {{ 1 }}"]),
+    ({"use_blueprint": {"input": {"x": "{{ y }}"}}}, []),
+])
+async def test_tries_only_templates_that_need_nothing_from_a_run(ha, config, tried):
+    assert list((await checks.try_templates(config)).results) == tried
+
+
+async def test_a_name_that_nothing_sets_is_a_problem(ha):
+    ha["render_templates"].side_effect = [[{"result": "", "warnings": ["'lxu' is undefined"]}]]
+    [problem] = (await checks.try_templates({"actions": ["{{ lxu }}"]})).problems
+    assert "'lxu' is undefined" in problem
+
+
+async def test_try_template_leaves_out_secrets(ha):
+    ha["render_templates"].side_effect = [[{"result": "password: hunter2"}]]
+    told = await dispatch("try_template", {"template": "{{ x }}", "variables": {"x": 1}}, {})
+    ha["render_templates"].assert_awaited_with(["{{ x }}"], {"x": 1})
+    assert "hunter2" not in told

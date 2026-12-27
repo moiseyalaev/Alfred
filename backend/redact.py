@@ -81,6 +81,14 @@ def _public_address(match: re.Match) -> str:
         return match[0]
 
 
+_SECRET_NAME = re.compile(rf"{_LABEL}|^(?:code|pin|key|auth)$|usercode", re.IGNORECASE)
+
+
+def is_secret(name: str) -> bool:
+    """Whether a field with this name holds a secret, whatever its value looks like."""
+    return bool(_SECRET_NAME.search(name))
+
+
 def redact(text: str) -> str:
     text = _INVISIBLE.sub("", text)
     for pattern, replacement in _RULES:

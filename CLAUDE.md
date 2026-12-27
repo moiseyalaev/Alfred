@@ -188,6 +188,8 @@ Home Assistant (:8123)
 | `test_automation` | trying a draft, reproducing a problem or checking a fix | `backend/simulator.py`; results go to the UI as a `tests` SSE event |
 | `diagnose` | something misbehaves | config, states and `GET /traces`, summarized by `backend/diagnose.py`; missing actions and why it won't load from `backend/checks.py` |
 | `get_activity` | what changed a device | bridge `GET /logbook` → each change with its cause |
+| `get_action_history` | did the automation ask, or did the device not listen? | bridge `GET /action-calls` (HA 2026.11+) → `diagnose.summarize_action_calls`. Data can hold messages and codes, so it is outside text and `_without_secrets` |
+| `try_template` | before a template goes into YAML | bridge `POST /templates` → rendered on the current states |
 | `check_connections` | something is offline or won't connect | bridge `GET /connections` → summarized by `backend/connections.py` |
 | `read_logs` | why an integration fails | Home Assistant's errors (bridge `GET /errors`), app, Supervisor and host logs (`GET /logs`) or the app's own log, through `backend/logs.py` |
 | `repair_connection` | a restart can fix a connection | always held in `session["pending_action"]`; `backend/repairs.py` → `POST /repairs` |
@@ -195,6 +197,8 @@ Home Assistant (:8123)
 | `propose_solutions` | cause found | stores 2-3 options in session, SSE push `solutions` (cards in chat). `checks.what_would_fail` sends back a fix that uses something missing or that Home Assistant rejects |
 | `choose_solution` | user picks one in words | stages it as the pending draft; the card button uses `POST /api/solutions/choose` |
 | `get_history` | judging how a sensor behaves | bridge `GET /history` → summarized by `backend/history.py` |
+
+`propose_automation` and `propose_script` run `checks.py` first: a draft that Home Assistant rejects, or with a new template that fails, goes back to the model and never reaches the user. Missing entities and actions are only reported, because the user may still have to add them.
 
 Passing `existing_id` to `propose_*` targets an existing entry (checked to exist first), so confirming overwrites it instead of creating a duplicate.
 

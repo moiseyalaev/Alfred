@@ -113,3 +113,18 @@ func (c *Client) FetchLogbook(entityIDs []string, since, until time.Time) (json.
 	}
 	return body, nil
 }
+
+// FetchActionCalls returns every action HA was asked to do since then, with its data and what
+// asked for it. HA offers this since 2026.11, and only to administrators.
+func (c *Client) FetchActionCalls(since time.Time) (json.RawMessage, error) {
+	request := command("logbook/get_action_calls")
+	request["start_time"] = since.UTC().Format(time.RFC3339)
+	answers, err := c.commands(request)
+	if err != nil {
+		return nil, err
+	}
+	if answers[0] == nil {
+		return nil, fmt.Errorf("HA has no action history; it needs version 2026.11 or later and an administrator's token")
+	}
+	return answers[0], nil
+}

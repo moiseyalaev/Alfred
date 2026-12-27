@@ -21,6 +21,8 @@ const BY_TOOL = {
   test_automation: 'Giving it a trial run',
   diagnose: 'Investigating',
   get_activity: 'Retracing what happened',
+  get_action_history: 'Checking who asked for what',
+  try_template: 'Doing the sums',
   get_history: 'Reading the history',
   propose_solutions: 'Weighing the options',
   check_connections: 'Checking every connection',

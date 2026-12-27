@@ -47,6 +47,8 @@ func main() {
 	mux.HandleFunc("/history", h.History)
 	mux.HandleFunc("/services", h.CallService)
 	mux.HandleFunc("/check", h.Check)
+	mux.HandleFunc("/templates", h.Templates)
+	mux.HandleFunc("/action-calls", h.ActionCalls)
 	mux.HandleFunc("/understand", h.Understand)
 	mux.HandleFunc("/assist/questions", h.AssistQuestions)
 	mux.HandleFunc("/assist/answers", h.AssistAnswer)

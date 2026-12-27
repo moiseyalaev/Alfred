@@ -19,8 +19,8 @@ from . import scenes
 from . import setup_forms
 from . import simulator
 from . import versions
-from .checks import find_mistakes, missing_actions, what_would_fail
-from .diagnose import build_report, find_references, summarize_activity
+from .checks import find_mistakes, in_short, missing, missing_actions, rejections, templates, try_templates, what_would_fail
+from .diagnose import build_report, find_references, summarize_action_calls, summarize_activity
 from .history import summarize
 
 log = logging.getLogger(__name__)
@@ -410,6 +410,45 @@ TOOLS = [
         },
     },
     {
+        "name": "get_action_history",
+        "description": (
+            "List the actions Home Assistant was asked to do, such as light.turn_off, with the data sent "
+            "and what asked for it, also when nothing changed. Use it to tell apart an automation that never "
+            "asked from a device that didn't listen: a call here without a change in get_activity means the "
+            "device ignored it. Also shows which data a call had, or what a notification said. Read-only."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "entity_id": {
+                    "type": "string",
+                    "description": "Only calls that may reach this device, also through a group, scene or area",
+                },
+                "action": {"type": "string", "description": "Only this action or domain, e.g. light.turn_on or notify"},
+                "hours": {"type": "number", "description": "Look-back window, up to 72. Default 24."},
+            },
+        },
+    },
+    {
+        "name": "try_template",
+        "description": (
+            "See what a template gives on the home's current states, or why it fails. Changes nothing. Do "
+            "this for every template before you put it in YAML, also with the values that matter: a "
+            "sensor can be 'unavailable'. Pass what exists only during a run, such as `trigger`, as variables."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "template": {"type": "string", "description": "e.g. {{ states('sensor.desk_lux') | float(0) < 50 }}"},
+                "variables": {
+                    "type": "object",
+                    "description": "Made-up values by name, e.g. {\"trigger\": {\"to_state\": {\"state\": \"on\"}}}",
+                },
+            },
+            "required": ["template"],
+        },
+    },
+    {
         "name": "propose_solutions",
         "description": (
             "Show the user the best 2 or 3 ways to fix a problem, as cards they can pick from. "
@@ -579,6 +618,7 @@ HARD_TOOLS = TOOLS
 _MEMBER_TOOL_NAMES = {"control_device", "get_entity_details", "find_entities", "get_history", "get_activity"}
 MEMBER_TOOLS = [t for t in TOOLS if t["name"] in _MEMBER_TOOL_NAMES]
 
+MAX_ACTION_HOURS = 72  # a busy home does thousands of actions a day
 MAX_FOUND = 40  # keeps one lookup cheap in a home with hundreds of sensors
 
 # Tools that change the draft in the side panel, so the frontend needs the new one.
@@ -589,7 +629,7 @@ CHANGES_HOME = CREATE_TOOLS | {"control_device"}  # once begun, Stop waits for t
 
 # What these return can hold sentences written by a stranger, to make the model do something. Once
 # it has read one, every device change waits for the user's yes, and later replies don't get the text.
-OUTSIDE_TEXT_TOOLS = {"check_connections", "read_logs"}
+OUTSIDE_TEXT_TOOLS = {"check_connections", "read_logs", "get_action_history"}
 OUTSIDE_TEXT_GONE = ("You read this result when you answered, and what you said about it stands. "
                      "It is no longer shown; call the tool again if you need it.")
 
@@ -703,6 +743,23 @@ async def dispatch(block, session: dict, confirmed: bool, *, is_admin: bool, rea
         if not sees_all:  # what set it off could be someone coming home, or a camera
             entries = [{k: v for k, v in e.items() if not k.startswith("context_")} for e in entries]
         return json.dumps({"window_hours": hours, **summarize_activity(entries)})
+
+    if name == "get_action_history":
+        hours = max(0.1, min(float(inp.get("hours") or 24), MAX_ACTION_HOURS))
+        try:
+            calls, (entities, _) = await asyncio.gather(bridge.get_action_calls(hours), bridge.get_entities())
+        except httpx.HTTPError as e:
+            return f"Error reading the action history: {_reason(e)}"
+        found = await asyncio.to_thread(
+            summarize_action_calls, calls, entities, inp.get("entity_id") or "", inp.get("action") or "")
+        return json.dumps({"note": logs.NOTE, "window_hours": hours, **found})
+
+    if name == "try_template":
+        try:
+            [answer] = await bridge.render_templates([inp["template"]], inp.get("variables"))
+        except httpx.HTTPError as e:
+            return f"Error trying the template: {_reason(e)}"
+        return json.dumps({k: [in_short(w) for w in v] if k == "warnings" else in_short(v) for k, v in answer.items()})
 
     if name == "check_connections":
         try:
@@ -954,19 +1011,36 @@ async def _propose(kind: str, inp: dict, session: dict) -> str:
     # Only an explicit existing_id targets an existing entry. Never infer it from the
     # session: a request for something new mid-edit would silently overwrite the old one.
     existing_id = inp.get("existing_id")
+    current = {}
     if existing_id:
         try:
-            await versions.read_config(kind, existing_id)
+            current = await versions.read_config(kind, existing_id)
         except Exception as e:
             return (f"Could not find existing {kind} '{existing_id}' ({e}). "
                     f"Call list_existing to get valid ids. Nothing was proposed.")
 
-    warning = None
-    if kind == "scene":
-        try:
-            config = yaml.safe_load(inp["yaml"])
-        except yaml.YAMLError as e:
-            return f"Invalid YAML: {e}. Nothing was proposed."
+    try:
+        config = yaml.safe_load(inp["yaml"])
+    except yaml.YAMLError as e:
+        return f"Invalid YAML: {e}. Nothing was proposed."
+    warning, checked = None, ""
+    if kind != "scene":
+        if not isinstance(config, dict):
+            return "The YAML must be a mapping. Nothing was proposed."
+        # A template that was there before may fail for a reason the user didn't ask about
+        rejected, tried, gone = await asyncio.gather(
+            rejections(config), try_templates(config, known=templates(current)), missing(config))
+        if problems := rejected + tried.problems:
+            return (f"This would not work: {' '.join(problems)} Correct it and propose it again. "
+                    "Nothing was proposed.")
+        if gone:
+            checked += f" Correct this, or tell the user what is still needed: {' '.join(gone)}"
+        if tried.results:
+            checked += f" Its templates on the current states: {json.dumps(tried.results)}. Check that this is what they should give."
+        if tried.not_tried:
+            checked += (" Not tried, as they need values from a run: "
+                        f"{json.dumps(tried.not_tried)}. If you haven't tried them with try_template and variables, do it now.")
+    else:
         if errors := scenes.find_errors(config):
             return f"{'; '.join(errors)}. Nothing was proposed."
         warning = await scenes.risk_warning(config)
@@ -981,4 +1055,5 @@ async def _propose(kind: str, inp: dict, session: dict) -> str:
         "The user now sees a preview with Confirm/Cancel. "
         "Nothing has been written yet. Tell them to confirm if it looks correct."
         + (f" The preview also warns them: {warning}" if warning else "")
+        + checked
     )
