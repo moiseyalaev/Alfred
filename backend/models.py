@@ -49,6 +49,10 @@ class ResetDayRequest(BaseModel):
     day: int = Field(ge=1, le=31)  # shorter months use their last day
 
 
+class MessageLimitRequest(BaseModel):
+    cents: int = Field(ge=0, le=10_000)  # 0 turns it off
+
+
 class SpendingAlertRequest(BaseModel):
     """What to change. Anything left out stays as it is."""
     every: Optional[int] = Field(default=None, ge=0, le=1000)  # dollars; 0 turns it off

@@ -47,6 +47,7 @@ from .models import (
     DeviceRequest,
     DiffRequest,
     LoadForEditRequest,
+    MessageLimitRequest,
     RepairRequest,
     ResetDayRequest,
     RestoreVersionRequest,
@@ -566,6 +567,13 @@ async def model_usage():
 @app.put("/api/usage/reset-day")
 async def set_usage_reset_day(req: ResetDayRequest):
     usage.set_reset_day(req.day)
+    return JSONResponse(usage.current_cycle())
+
+
+@app.put("/api/usage/message-limit")
+async def set_message_limit(req: MessageLimitRequest):
+    """What one message may cost at most. Replies that are already running keep the old limit."""
+    usage.set_message_limit(req.cents)
     return JSONResponse(usage.current_cycle())
 
 

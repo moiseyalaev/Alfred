@@ -396,6 +396,8 @@ API spending, in the menu behind Alfred's face, shows what this app spent in the
 
 Alfred also alerts you each time another $5 is spent in a billing cycle, on all models together. The alert comes from Home Assistant: to your phone if it is the only one with the Home Assistant app, and otherwise to the notifications in Home Assistant's sidebar, which everyone who signs in there can see. On the spending screen you can choose another amount or phone, turn it off, or send a test. It uses no model, so it costs nothing. It only tells you; it doesn't stop Alfred.
 
+What does stop him is the limit for one message, $1 unless you choose another on the spending screen. It covers everything a reply takes, on all models together, also when the page is closed. Alfred ends the reply before it would cost more, says what he had already changed, and continues if you say "go on". The limit goes by the same estimated prices, so a reply can end a few cents over it, and it can't hold for a model that isn't in the price list.
+
 To have Opus do all building and debugging, set `EXPERT_MODEL=claude-opus-5-6`. All models must support the `effort` setting, so `claude-haiku-4-5` does not work. Claude Opus 5.6 requires Anthropic to keep requests for 30 days; accounts with zero data retention need another `HARD_MODEL`.
 
 
