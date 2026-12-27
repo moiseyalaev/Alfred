@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.10.1
+
+- Alfred no longer asks for a username and password inside Home Assistant after your computer or phone was asleep. No password could work there. He now waits a few seconds for Home Assistant to renew its own sign-in, and keeps what you were writing.
+
 ## 1.10.0
 
 - Alfred can organize your devices. Ask him to move, rename, hide or show one, to add, rename or remove a room, or to put rooms on a floor. He changes Home Assistant only, not the rooms in a maker's own app such as Hue. Only administrators can do this, and removing a room waits for your yes.
