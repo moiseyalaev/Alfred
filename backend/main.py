@@ -9,7 +9,7 @@ from typing import Literal
 import anthropic
 import httpx
 import yaml as pyyaml
-from fastapi import Depends, FastAPI, Request
+from fastapi import Depends, FastAPI, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -18,7 +18,7 @@ from .access import AccessMiddleware
 from .auth import AuthMiddleware, Refused, current_user, invalid_response, refused_response
 from .auth import router as auth_router
 from . import (
-    activity, admin_only, assist, connections, for_now, home, ideas, logs, page, questions, repairs, scenes, setup_forms,
+    activity, admin_only, assist, connections, for_now, home, ideas, logs, page, questions, repairs, replies, scenes, setup_forms,
     simple_commands, speech, spending_alert, stopping, tools, usage, users, versions, workshop,
 )
 from .bridge_client import (
@@ -246,6 +246,7 @@ async def _reply_aloud(session: dict, message: str, user: dict, stop: stopping.S
 async def chat(req: ChatRequest, user: dict = Depends(current_user)):
     stop = stopping.start(user["id"], req.request_id)
     session_id, session = get_or_create(req.session_id, user["id"])
+    await replies.make_way(session_id)
     if user["role"] != users.ADMIN:
         # Left over from when they were an admin
         session["pending_automation"] = None
@@ -293,9 +294,9 @@ async def chat(req: ChatRequest, user: dict = Depends(current_user)):
         yield f"data: {json.dumps({'session_id': session_id})}\n\n"
         async for chunk in reply_stream:
             yield chunk
-        yield "data: {\"done\": true}\n\n"
 
-    return StreamingResponse(event_stream(), media_type="text/event-stream")
+    running = replies.start(session_id, session, event_stream(), stop, req.request_id)
+    return StreamingResponse(running.follow(), media_type="text/event-stream")
 
 
 @app.post("/api/chat/stop")
@@ -338,18 +339,48 @@ async def _setup(step):
 
 @app.get("/api/session/{session_id}")
 async def restore_session(session_id: str, user: dict = Depends(current_user)):
-    """Return the visible chat and pending draft so the page can restore them on load."""
+    """Return the visible chat and pending draft so the page can restore them on load.
+
+    `reply` is one that no page has shown to its end, running or not. `messages` stops before it.
+    """
     session = get_session(session_id, user["id"])
     if session is None:
         return JSONResponse({"error": "session not found"}, status_code=404)
+    reply = replies.newest(session_id)
     return JSONResponse({
-        "messages": visible_messages(session),
+        "messages": visible_messages({"history": session["history"][:reply.asked]} if reply else session),
         "automation": session["pending_automation"],
+        "reply": {"id": reply.id, "events": reply.events} if reply else None,
     })
+
+
+@app.get("/api/session/{session_id}/reply/{reply_id}")
+async def follow_reply(
+    session_id: str, reply_id: str, after: int = Query(0, ge=0), user: dict = Depends(current_user)
+):
+    """Go on with a reply after its first `after` events, for a page that was away."""
+    reply = replies.newest(session_id, reply_id) if get_session(session_id, user["id"]) else None
+    if reply is None:
+        return JSONResponse({"error": "reply not found"}, status_code=404)
+    return StreamingResponse(reply.follow(after), media_type="text/event-stream")
+
+
+@app.delete("/api/session/{session_id}/reply/{reply_id}", status_code=204)
+async def reply_was_shown(session_id: str, reply_id: str, user: dict = Depends(current_user)):
+    """A page has shown all of it, so the history is enough from now on."""
+    reply = replies.newest(session_id, reply_id) if get_session(session_id, user["id"]) else None
+    if reply and reply.is_finished:
+        replies.forget(session_id)
+
+
+def _forget_reply(session_id: str, user: dict) -> None:
+    if get_session(session_id, user["id"]):
+        replies.forget(session_id)
 
 
 @app.delete("/api/session/{session_id}", status_code=204)
 async def delete_session(session_id: str, user: dict = Depends(current_user)):
+    _forget_reply(session_id, user)
     clear_session(session_id, user["id"])
 
 
@@ -478,6 +509,7 @@ async def load_for_edit(req: LoadForEditRequest, user: dict = Depends(current_us
 
     # Start a fresh session (the frontend already confirmed); drop the old one.
     if req.session_id:
+        _forget_reply(req.session_id, user)
         clear_session(req.session_id, user["id"])
     session_id, session = get_or_create(None, user["id"])
     session["history"].append({
@@ -503,9 +535,9 @@ async def load_for_edit(req: LoadForEditRequest, user: dict = Depends(current_us
         yield f"data: {json.dumps({'automation': session['pending_automation']})}\n\n"
         async for chunk in reply_stream:
             yield chunk
-        yield "data: {\"done\": true}\n\n"
 
-    return StreamingResponse(event_stream(), media_type="text/event-stream")
+    running = replies.start(session_id, session, event_stream(), stop, req.request_id)
+    return StreamingResponse(running.follow(), media_type="text/event-stream")
 
 
 @app.post("/api/solutions/choose")

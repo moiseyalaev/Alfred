@@ -1,9 +1,17 @@
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
-import request, { reach } from './request.js'
+import request, { reach, SIGNED_OUT } from './request.js'
 
-const realFetch = globalThis.fetch
-afterEach(() => { globalThis.fetch = realFetch })
+const { fetch: realFetch, setTimeout: realSetTimeout } = globalThis
+let events = []
+globalThis.window = { dispatchEvent: event => events.push(event.type) }
+afterEach(() => {
+  Object.assign(globalThis, { fetch: realFetch, setTimeout: realSetTimeout })
+  events = []
+})
+
+const withoutWaiting = () => { globalThis.setTimeout = run => realSetTimeout(run, 0) }
+const expiredInHomeAssistant = () => new Response('401: Unauthorized', { status: 401 })
 
 test('says the computer is unreachable when the connection fails', async () => {
   globalThis.fetch = async () => { throw new TypeError('Failed to fetch') }
@@ -23,4 +31,29 @@ test("keeps the backend's own 502 message", async () => {
 test('passes a cancelled request through', async () => {
   globalThis.fetch = async () => { throw new DOMException('stopped', 'AbortError') }
   await assert.rejects(reach('api/chat'), { name: 'AbortError' })
+})
+
+test("sends a request again once Home Assistant has renewed the page's sign-in", async () => {
+  withoutWaiting()
+  const answers = [expiredInHomeAssistant(), expiredInHomeAssistant(), Response.json({ rooms: [] })]
+  const sent = []
+  globalThis.fetch = async (url, options) => { sent.push([url, options.body]); return answers.shift() }
+  assert.deepEqual(await request('api/chat', { body: 'hello' }), { rooms: [] })
+  assert.deepEqual(sent, Array(3).fill(['api/chat', 'hello']))
+  assert.deepEqual(events, [])
+})
+
+test("never asks for a password when Home Assistant's sign-in stays expired", async () => {
+  withoutWaiting()
+  globalThis.fetch = async () => expiredInHomeAssistant()
+  await assert.rejects(request('api/home'), /reload the page/)
+  assert.deepEqual(events, [])
+})
+
+test("shows the sign-in form when Alfred's own login has ended", async () => {
+  let count = 0
+  globalThis.fetch = async () => { count++; return Response.json({ error: 'Sign in first.' }, { status: 401 }) }
+  await assert.rejects(request('api/home'), /Sign in first/)
+  assert.equal(count, 1)
+  assert.deepEqual(events, [SIGNED_OUT])
 })
