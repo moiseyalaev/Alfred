@@ -1,10 +1,7 @@
 // The map of the home, in meters: x grows to the right, y down, z up. backend/house_map.py has the format.
-// Turns it into boxes, puts them in order from back to front, and projects them on the screen.
-
-const TILT = { floor: 0.74, up: 0.67 } // sine and cosine of how far the camera looks down
 const WALL = 0.14
-const SILL = 0.8
-const GLASS_TOP = 1.75
+const SILL = 0.75
+const TOP = 1.3
 
 const isNear = (a, b) => Math.abs(a - b) < 0.006
 const cm = (value) => Math.round(value * 100) / 100
@@ -12,27 +9,6 @@ export const isSameName = (a, b) => (a ?? '').toLowerCase() === (b ?? '').toLowe
 
 export const roomAt = (map, floor, x, y) =>
   map.rooms.find(r => r.floor === floor && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h)
-
-export function cameraFor(map, floor, turn, { width, height }, { zoomOn, isNarrow, hasTools = true } = {}) {
-  const cos = Math.cos(turn), sin = Math.sin(turn)
-  const flat = (x, y) => [x * cos - y * sin, (x * sin + y * cos) * TILT.floor]
-  const rooms = zoomOn ? [zoomOn] : map.rooms.filter(r => r.floor === floor)
-  const corners = rooms.flatMap(r => [[r.x, r.y], [r.x + r.w, r.y], [r.x, r.y + r.h], [r.x + r.w, r.y + r.h]].map(c => flat(...c)))
-  const [x0, x1] = [Math.min(...corners.map(c => c[0])), Math.max(...corners.map(c => c[0]))]
-  const [y0, y1] = [Math.min(...corners.map(c => c[1])), Math.max(...corners.map(c => c[1]))]
-  const side = isNarrow ? 12 : 60
-  const top = isNarrow ? (zoomOn ? 48 : 66) : 80, bottom = isNarrow ? (hasTools ? 58 : 12) : 76
-  const scale = Math.max(8, Math.min((width - side * 2) / (x1 - x0), (height - top - bottom) / (y1 - y0 + 1.3), zoomOn ? 62 : 74))
-  const ox = width / 2 - (x0 + x1) / 2 * scale
-  const oy = top + (height - top - bottom) / 2 - (y0 + y1 - 1.1) / 2 * scale
-  return {
-    scale, toViewer: [sin, cos],
-    matrix: [cos * scale, sin * TILT.floor * scale, -sin * scale, cos * TILT.floor * scale, ox, oy].join(' '),
-    project: (x, y, z = 0) => { const [a, b] = flat(x, y); return [a * scale + ox, (b - z * TILT.up) * scale + oy] },
-    // How far to move on the floor for a move on the screen
-    unproject: (dx, dy) => { const a = dx / scale, b = dy / scale / TILT.floor; return [a * cos + b * sin, -a * sin + b * cos] },
-  }
-}
 
 /** Every straight piece of wall: { along: 'x' | 'y', at, from, to, out: which way is outside, 0 for inner walls }. */
 export function wallsOf(map, floor) {
@@ -61,14 +37,13 @@ export function wallsOf(map, floor) {
   return walls
 }
 
-/** The boxes of the walls as this camera sees them: the ones in front are low, so that the rooms stay in view. */
-export function wallBoxes(map, floor, walls, [vx, vy]) {
+/** The boxes of the walls. They are cut off at `TOP`, so that the rooms stay in view. */
+export function wallBoxes(map, floor, walls) {
   const boxes = []
   for (const wall of walls) {
-    const { along, at, out } = wall
-    const facing = (along === 'x' ? vy : vx) * out // 1: between the viewer and the rooms
-    const top = out ? Math.max(0.28, Math.min(2.1, 1.05 - facing * 1.7)) : 0.72
-    const end = out && along === 'x' ? WALL / 2 : -WALL / 2
+    const { along, at } = wall
+    // Walls along x fill the corners, so that no two boxes share a face there
+    const end = along === 'x' ? WALL / 2 : -WALL / 2
     const from = wall.from - end, to = wall.to + end
     const add = (a, b, z0, z1, kind) => {
       if (b - a < 0.01 || z1 - z0 < 0.01) return
@@ -79,71 +54,17 @@ export function wallBoxes(map, floor, walls, [vx, vy]) {
       .sort((a, b) => a.start - b.start)
     let start = from
     for (const hole of holes) {
-      add(start, hole.start, 0, top, 'wall')
+      add(start, hole.start, 0, TOP, 'wall')
       if (hole.kind === 'window') {
-        add(hole.start, hole.end, 0, Math.min(SILL, top), 'wall')
-        add(hole.start, hole.end, SILL, Math.min(GLASS_TOP, top), 'glass')
-        add(hole.start, hole.end, GLASS_TOP, top, 'wall')
+        add(hole.start, hole.end, 0, SILL, 'wall')
+        add(hole.start, hole.end, SILL, TOP, 'glass')
       } else if (hole.kind === 'counter') add(hole.start, hole.end, 0, 0.5, 'wall')
-      else if (hole.kind !== 'door') add(hole.start, hole.end, 0, Math.min(GLASS_TOP, top), hole.kind === 'glass_door' ? 'glass' : 'door')
+      else if (hole.kind !== 'door') add(hole.start, hole.end, 0, TOP, hole.kind === 'glass_door' ? 'glass' : 'door')
       start = hole.end
     }
-    add(start, to, 0, top, 'wall')
+    add(start, to, 0, TOP, 'wall')
   }
   return boxes
-}
-
-const AXES = [['x0', 'x1'], ['y0', 'y1'], ['z0', 'z1']]
-
-/** Boxes from back to front. Two of them matter to each other only where they overlap on the screen. */
-export function inOrder(boxes, { toViewer, project }) {
-  const towards = [...toViewer, 1]
-  const all = boxes.map(box => {
-    const points = [[box.x0, box.y0], [box.x1, box.y0], [box.x0, box.y1], [box.x1, box.y1]]
-      .flatMap(([x, y]) => [project(x, y, box.z0), project(x, y, box.z1)])
-    const xs = points.map(p => p[0]), ys = points.map(p => p[1])
-    return {
-      box, behind: [], seen: false,
-      left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys),
-      depth: (box.x0 + box.x1) * towards[0] + (box.y0 + box.y1) * towards[1],
-    }
-  })
-  for (let i = 0; i < all.length; i++) {
-    for (let j = i + 1; j < all.length; j++) {
-      const a = all[i], b = all[j]
-      if (a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top) continue
-      let first = 0, second = 0 // votes for being in front
-      AXES.forEach(([low, high], axis) => {
-        const way = towards[axis]
-        if (Math.abs(way) < 0.02) return
-        if (a.box[high] <= b.box[low] + 0.001) way > 0 ? second++ : first++
-        else if (b.box[high] <= a.box[low] + 0.001) way > 0 ? first++ : second++
-      })
-      const isFirstInFront = first && !second ? true : second && !first ? false : a.depth > b.depth
-      if (isFirstInFront) a.behind.push(b)
-      else b.behind.push(a)
-    }
-  }
-  const sorted = []
-  const visit = (item) => {
-    if (item.seen) return
-    item.seen = true
-    item.behind.forEach(visit)
-    sorted.push(item.box)
-  }
-  all.sort((a, b) => a.depth - b.depth).forEach(visit)
-  return sorted
-}
-
-/** The three sides of a box that can be seen, as SVG points. */
-export function facesOf({ x0, x1, y0, y1, z0, z1 }, { toViewer: [vx, vy], project }) {
-  const x = vx > 0 ? x1 : x0, y = vy > 0 ? y1 : y0
-  const path = (...points) => points.map(p => project(...p).map(n => n.toFixed(1)).join()).join(' ')
-  return {
-    top: path([x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]),
-    sideX: path([x, y0, z0], [x, y1, z0], [x, y1, z1], [x, y0, z1]),
-    sideY: path([x0, y, z0], [x1, y, z0], [x1, y, z1], [x0, y, z1]),
-  }
 }
 
 /** Where a room's name covers the fewest pins: the middle, unless something stands there. */

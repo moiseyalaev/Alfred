@@ -146,7 +146,7 @@ export default function PhoneHome({ home, homeMap, onAsk, isAdmin, talk, onClose
     <div className={styles.view}>
       <div className={styles.house}>
         {rooms?.length > 0 && (
-          <HomePicture home={homeMap} isAdmin={isAdmin} rooms={rooms} selected={talk ? null : room?.name} onSelect={pickOnMap} isNarrow isNight={home.isNight} weather={weather} />
+          <HomePicture onPress={press} home={homeMap} isAdmin={isAdmin} rooms={rooms} selected={talk ? null : room?.name} onSelect={pickOnMap} isNarrow isNight={home.isNight} weather={weather} />
         )}
         {rooms?.length === 0 && <p className={styles.empty}>There are no lights, switches or other devices in Home Assistant yet.</p>}
         {!rooms && error && <p className={styles.empty}>{error}</p>}

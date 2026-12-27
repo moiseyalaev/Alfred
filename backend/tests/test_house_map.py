@@ -18,7 +18,10 @@ HOME = {
         {"kind": "window", "along": "x", "at": 0, "start": 1, "end": 2}, {"kind": "door", "along": "y", "at": 4, "start": 1, "end": 2},
         {"kind": "outer_door", "along": "x", "at": 3, "start": 1, "end": 2}, {"kind": "window", "along": "x", "at": 4, "start": 4.2, "end": 4.8},
     ],
-    "furniture": [{"x": 1, "y": 1, "w": 1, "h": 1, "height": 0.9, "color": "#8a6d52"}],
+    "furniture": [
+        {"x": 1, "y": 1, "w": 1, "h": 1, "height": 0.9, "color": "#8a6d52"},
+        {"kind": "bed", "x": 5, "y": 0, "w": 2, "h": 1.6, "back": "right"}, {"kind": "rug", "x": 5, "y": 1, "w": 1, "h": 1},
+    ],
     "spots": {"light.stove": {"x": 1, "y": 0.5}, "sensor.gone": {"x": 1, "y": 1}, "switch.fan": {"x": 4.5, "y": 3.5}},
 }
 ENTITIES = [
@@ -65,6 +68,7 @@ def test_never_overwrites_a_change_from_another_screen(client):
     {"rooms": [{"name": "A", "x": 0, "y": 0, "w": 0, "h": 1}]},
     {"rooms": [{"name": "A", "x": 0, "y": 0, "w": 1, "h": 1, "floor": 1}]},
     {"rooms": [{"name": "A", "x": 0, "y": 0, "w": 1, "h": 1}] * 101},
+    {"furniture": [{"kind": "spaceship", "x": 1, "y": 1, "w": 1, "h": 1}]},
     {"furniture": [{"x": 1, "y": 1, "w": 1, "h": 1, "height": 1, "color": "url(https://example.com)"}]},
     {"spots": {"Not an id": {"x": 1, "y": 1}}},
 ])
@@ -107,7 +111,8 @@ def test_claude_reads_where_things_are(client):
         "the rooms; x grows towards west and y towards north.",
         "Kitchen (Ground): x 0.0 to 4.0, y 0.0 to 3.0; opens to Bedroom; windows facing south; outer door facing north",
         "  - light.stove at 1.0,0.5, NOT RESPONDING",
-        "Bedroom (Ground): x 4.0 to 7.0, y 0.0 to 3.0 and x 4.0 to 5.0, y 3.0 to 4.0; opens to Kitchen; windows facing north",
+        "Bedroom (Ground): x 4.0 to 7.0, y 0.0 to 3.0 and x 4.0 to 5.0, y 3.0 to 4.0; opens to Kitchen; windows facing north; "
+        "furniture: bed at 6.0,0.8",
         "  - switch.fan at 4.5,3.5, Home Assistant has it in Office",
         "Porch (Ground, outside): x 0.0 to 4.0, y 3.0 to 4.0",
         "Sensors that aren't on the map yet: binary_sensor.motion",

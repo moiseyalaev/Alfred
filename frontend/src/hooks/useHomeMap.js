@@ -129,7 +129,7 @@ export default function useHomeMap({ isAdmin, isShown, rooms }) {
         ? await sendJson('PUT', 'api/map', { map: next, version: version.current })
         : await request(`api/map?version=${version.current}`, { method: 'DELETE' })
       version.current = data.version
-      setMap(next)
+      setMap(next && (await request('api/map')).map) // with what a short map leaves out
       setBefore(map && next ? [...before, map] : [])
       setFloor(0)
       setNote(null)

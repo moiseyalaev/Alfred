@@ -232,7 +232,9 @@ Risky `control_device` calls (locks, alarms, garage doors, valves, sirens, and s
 `HomePicture.jsx` switches Home between `House.jsx` and `HomeMap.jsx`, for admins, because the map shows where people sleep and which doors have locks. The guide and the format are in `docs/home-map.md`.
 
 - This repository is public. A map, photo or room name of a real home never goes into it: tests and docs use made-up homes.
-- The map loads as its own chunks, only when it is open. Keep the drawing plain SVG; a 3D library would double the app.
+- The map loads as its own chunks, only when it is open. three.js and the furniture are more than the rest of the page together, so nothing outside `HomeMap.jsx` and what it imports may import three.js.
+- `MapScene.jsx` draws the rooms with three.js, and the SVG over it in `HomeMap.jsx` has what someone taps. It draws only when something changed, never in a loop. Everything that looks alike is one mesh, and lamps and shadows have a limit (`MOST_LIGHTS`, `MOST_SHADOWS`), for phones.
+- Furniture is modelled by a Blender script; `frontend/models/README.md` says how to rebuild `furniture.glb`. No Draco or meshopt compression: their decoders need WebAssembly, which the CSP forbids.
 - Icons stay rare: open doors and locks, what a note is about, and what someone tapped. Everything else is a small dot, only in the chosen room.
 - `house_map.HouseMap` checks everything that is pasted; a new field goes there, in `in_words` if Claude should know it, and in the guide. The map isn't in the prompt: Claude asks for it with `read_home_map`, so that it costs nothing otherwise.
 - `mapNotes.js` says only what is certain, without Claude. Its message to the chat names devices by id.

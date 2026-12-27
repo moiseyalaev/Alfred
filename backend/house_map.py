@@ -34,6 +34,8 @@ _SENSORS = {
     "sensor": {"temperature", "humidity", "illuminance", "carbon_dioxide", "pm25"},
 }
 _ALSO = {"vacuum", "camera", "siren", "alarm_control_panel", "water_heater"}
+# Furniture that says where people sit, sleep or make steam. The rest would only make the text longer
+_TELLING = ("bed", "sofa", "desk", "tv", "table", "stove", "washer", "bath", "shower")
 _MAX_LISTED = 40  # devices without a spot, in what Claude reads
 
 # Which way someone on the map's top, right, bottom and left side looks out, if its top is north
@@ -83,15 +85,19 @@ class Opening(_Part):
 
 
 class Furniture(_Part):
-    """A box."""
+    """What stands in a room. The page has a model for each kind but box, and its usual height and color."""
+    kind: Literal["box", "bed", "sofa", "chair", "table", "desk", "tv", "cabinet", "shelf", "counter", "sink", "stove",
+                  "fridge", "washer", "toilet", "bath", "shower", "plant", "tree", "rug"] = "box"
+    back: Literal["top", "right", "bottom", "left"] = "top"  # the side that stands against a wall
+    round: bool = False  # tables only
     floor: Floor = 0
     x: Meters
     y: Meters
     w: Length
     h: Length
     bottom: float = Field(0, ge=0, le=5, allow_inf_nan=False)
-    height: float = Field(ge=0.01, le=5, allow_inf_nan=False)
-    color: str = Field(pattern=r"^#[0-9a-f]{6}$")
+    height: Optional[float] = Field(None, ge=0.01, le=5, allow_inf_nan=False)
+    color: Optional[str] = Field(None, pattern=r"^#[0-9a-f]{6}$")
 
 
 class Spot(_Part):
@@ -226,7 +232,12 @@ def in_words(house: dict, entities: list[dict]) -> str:
                     windows.append(facing(side))
                 if opening["kind"] != "window":
                     outer.append(f"{opening['kind'].replace('_', ' ')} facing {facing(side)}")
-        for label, found in (("opens to", opens_to), ("windows facing", windows), ("", outer)):
+        stands = [
+            f"{f['kind']} at {f['x'] + f['w'] / 2:.1f},{f['y'] + f['h'] / 2:.1f}" for f in house["furniture"]
+            if f["kind"] in _TELLING
+            and _room_at(house, {"floor": f["floor"], "x": f["x"] + f["w"] / 2, "y": f["y"] + f["h"] / 2}) == name
+        ]
+        for label, found in (("opens to", opens_to), ("windows facing", windows), ("", outer), ("furniture:", stands)):
             if found:
                 head += f"; {label} {', '.join(dict.fromkeys(found))}".replace(";  ", "; ")
         lines += [head, *sorted(inside.pop(name, []))]

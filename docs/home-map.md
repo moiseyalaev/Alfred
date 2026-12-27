@@ -17,6 +17,12 @@ Give Claude a picture that already has the walls right, and ask for a map in the
 
 Then open **Map** on the home screen, paste the text and press **Use this map**. Nothing in it can switch a device.
 
+## Look around
+
+Tap a room to look inside, and a device in it to see its state or switch it. Drag to move the map, and pinch or scroll to zoom. Two fingers or the right mouse button turn it. Lamps that are on light up their room.
+
+The map needs a browser with WebGL, which every current one has. It loads only when you open it and draws only when something changes.
+
 ## Change it
 
 Press **Edit** on the map.
@@ -47,7 +53,8 @@ JSON, in meters. `x` grows to the right and `y` down, from any starting point.
     { "kind": "window", "along": "x", "at": 0, "start": 1.5, "end": 3.5 }
   ],
   "furniture": [
-    { "x": 1, "y": 3, "w": 2.2, "h": 0.9, "height": 0.7, "color": "#5b6b7a" }
+    { "kind": "sofa", "x": 1, "y": 3.1, "w": 2.2, "h": 0.9, "back": "bottom", "color": "#5b6b7a" },
+    { "kind": "table", "x": 6, "y": 1.5, "w": 1.2, "h": 1.2, "round": true }
   ],
   "spots": { "light.kitchen_ceiling": { "x": 6.5, "y": 2 } },
   "named": [{ "name": "Floor Lamp", "x": 0.5, "y": 0.5 }]
@@ -58,5 +65,5 @@ JSON, in meters. `x` grows to the right and `y` down, from any starting point.
 - `floors`: their names, from the lowest up. Everything else can have a `floor`, counted from 0, which is also the default.
 - `rooms`: rectangles. Use the names from Home Assistant, so that a tap opens the room's devices. A room of another shape is several rectangles with the same name, and all but one have `"is_part": true`. A porch or patio has `"is_outside": true`. `surface` is `wood`, `carpet` or `tile`.
 - `openings`: gaps in a wall that runs `along` x or y. `at` is where that wall is on the other axis, and `start` to `end` is the gap. `kind` is `door`, `window`, `outer_door`, `glass_door`, `garage_door` or `counter` (a half wall).
-- `furniture`: boxes. `bottom` is the height above the floor, 0 if left out, and `color` is a hex color.
+- `furniture`: what stands in the rooms. `kind` is `bed`, `sofa`, `chair`, `table`, `desk`, `tv`, `cabinet`, `shelf`, `counter`, `sink`, `stove`, `fridge`, `washer`, `toilet`, `bath`, `shower`, `plant`, `tree`, `rug`, or `box` for anything else. `x`, `y`, `w` and `h` are the space it takes on the floor. `back` is the side against the wall: `top`, `right`, `bottom` or `left` as the plan is drawn, `top` if left out. The rest is optional: `height`, `color` as a hex color, `bottom` for the height above the floor, and `"round": true` for a round table.
 - `spots`: where devices are, by entity id. `named` does the same by the name in Home Assistant, for whoever draws the map without knowing the ids. Names that don't match exactly one device are listed after pasting.

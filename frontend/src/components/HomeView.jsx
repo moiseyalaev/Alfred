@@ -39,7 +39,7 @@ export default function HomeView({ home, homeMap, onAsk, isAdmin, talk, onCloseT
       <div className={styles.main}>
         <div className={styles.house}>
           {room && (
-            <HomePicture home={homeMap} isAdmin={isAdmin} rooms={rooms} selected={room.name} onSelect={pick} isNight={home.isNight} weather={home.weather} />
+            <HomePicture onPress={press} home={homeMap} isAdmin={isAdmin} rooms={rooms} selected={room.name} onSelect={pick} isNight={home.isNight} weather={home.weather} />
           )}
           {rooms?.length === 0 && <p className={styles.empty}>There are no lights, switches or other devices in Home Assistant yet.</p>}
           {!rooms && error && <p className={styles.empty}>{error}</p>}

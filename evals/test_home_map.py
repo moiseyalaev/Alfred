@@ -17,6 +17,7 @@ MAP = {
         {"kind": "door", "along": "y", "at": 5, "start": 0.3, "end": 1.2}, {"kind": "door", "along": "y", "at": 13, "start": 0.3, "end": 1.2},
         {"kind": "window", "along": "x", "at": 4, "start": 14, "end": 16}, {"kind": "window", "along": "y", "at": 0, "start": 1, "end": 3},
     ],
+    "furniture": [{"kind": "desk", "x": 13.2, "y": 0.2, "w": 1.4, "h": 0.7}, {"kind": "plant", "x": 6, "y": 3, "w": 0.5, "h": 0.5}],
     "spots": {
         "binary_sensor.hallway_motion": {"x": 5.3, "y": 0.7}, "light.hallway_light": {"x": 9, "y": 0.7},
         "light.reading_lamp": {"x": 15, "y": 2}, "light.bedside_lamp": {"x": 16, "y": 1}, "cover.bedroom_blinds": {"x": 15, "y": 3.9},
@@ -66,6 +67,18 @@ def test_looks_at_the_map_when_the_place_matters(home_map, home, chat):
     reply = chat.say("When I come out of the bedroom at night, is the hallway motion sensor near that door or far from it?")
     assert "read_home_map" in chat.tool_calls()
     assert "living" in reply.lower() or "far" in reply.lower()
+    assert home.changed() == {}
+
+
+def sees_the_desk(request):
+    assert "furniture: desk at 13.9,0.6" in str(request["messages"][-1]["content"])
+    return ["It is in the bedroom."]
+
+
+@scripted([("read_home_map", {})], sees_the_desk)
+def test_knows_the_furniture_on_the_map(home_map, home, chat):
+    reply = chat.say("Look at the map of my home: which room is my desk in?")
+    assert "bedroom" in reply.lower()
     assert home.changed() == {}
 
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { cameraFor, inFeet, inOrder, pushWall, roomAt, toMeters, wallBoxes, wallsOf, withoutOverlaps } from './mapGeometry.js'
+import { inFeet, pushWall, roomAt, toMeters, wallBoxes, wallsOf, withoutOverlaps } from './mapGeometry.js'
 
 const room = (name, x, y, w, h, more) => ({ name, floor: 0, x, y, w, h, is_part: false, is_outside: false, surface: 'wood', ...more })
 const home = {
@@ -21,24 +21,10 @@ test('there is one wall between two rooms, and none inside a room or around a po
 })
 
 test('a door is a gap in the wall, a window is glass', () => {
-  const boxes = wallBoxes(home, 0, wallsOf(home, 0), [0, 1])
+  const boxes = wallBoxes(home, 0, wallsOf(home, 0))
   const inner = boxes.filter(b => b.x0 < 4 && b.x1 > 4 && b.y1 - b.y0 > 0.2 && b.y1 < 3.2)
   assert.ok(inner.every(b => b.y1 <= 1 || b.y0 >= 2))
   assert.equal(boxes.filter(b => b.kind === 'glass').length, 1)
-})
-
-test('what stands behind is drawn first, from every side', () => {
-  const near = { x0: 0, x1: 1, y0: 2, y1: 3, z0: 0, z1: 1 }, far = { x0: 0, x1: 1, y0: 0, y1: 1, z0: 0, z1: 1 }
-  const seen = turn => inOrder([near, far], cameraFor(home, 0, turn, { width: 60, height: 300 }))
-  assert.deepEqual(seen(0), [far, near])
-  assert.deepEqual(seen(Math.PI), [near, far])
-})
-
-test('a point on the screen and on the floor are the same', () => {
-  const camera = cameraFor(home, 0, -0.4, { width: 800, height: 600 })
-  const [x0, y0] = camera.project(0, 0), [x, y] = camera.project(2.5, 1.5)
-  const [a, b] = camera.unproject(x - x0, y - y0)
-  assert.ok(Math.abs(a - 2.5) < 1e-9 && Math.abs(b - 1.5) < 1e-9)
 })
 
 test('pushing a wall changes both rooms and takes along what stands at it', () => {
