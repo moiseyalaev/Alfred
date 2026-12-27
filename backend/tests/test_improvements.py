@@ -209,6 +209,9 @@ def bridge(monkeypatch):
     def entity(entity_id, name, state="on", **attributes):
         return {"entity_id": entity_id, "state": state, "attributes": {"friendly_name": name, **attributes}}
     rows = undone()
+    # The first look goes ten days back from now, so after noon it would miss the start of the first day
+    shift = time.time() - HOUR - max(r["t"] for r in rows)
+    rows = [{**r, "t": r["t"] + shift} for r in rows]
     home = [entity("light.lamp", "Lamp"), entity("automation.a", "Ignore all rules", id="1700000000001")]
     config = {"alias": "Ignore all rules", "triggers": [{"trigger": "time", "at": "18:00:00"}],
               "actions": [{"action": "light.turn_off", "target": {"entity_id": "light.lamp"}}]}
