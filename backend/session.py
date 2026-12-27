@@ -128,7 +128,7 @@ def visible_messages(session: dict) -> list[dict]:
                 if not msg.get("hidden"):
                     messages.append({"role": "user", "content": content})
             continue
-        text = "".join(b["text"] for b in content if b["type"] == "text")
+        text = "\n\n".join(b["text"] for b in content if b["type"] == "text")
         if not text:
             continue
         if new_turn:

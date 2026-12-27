@@ -69,6 +69,14 @@ HARD = Role("hard", settings.hard_model, "medium", 32000, tool_module.HARD_TOOLS
 EXPERT = Role("expert", settings.expert_model, "medium", 32000,
               tool_module.HARD_TOOLS if settings.expert_model == settings.hard_model else tool_module.EXPERT_TOOLS, CACHE)
 
+# These hide what they write between two steps ("The sensor drops out every night, so I'll check its
+# battery") unless a request asks for it, and refuse to be asked without the header.
+_HIDE_NOTES = ("claude-fable-5", "claude-opus-5-5", "claude-opus-5-6", "claude-sonnet-5-5", "claude-sonnet-5-6")
+_SHOW_NOTES = {
+    "thinking": {"type": "adaptive", "display": "updates"},
+    "extra_headers": {"anthropic-beta": "thinking-display-updates-2026-08-18"},
+}
+
 # The strongest model stays on the case for a while, for "that didn't help" and the like
 HARD_FOR_SECONDS = 30 * 60
 
@@ -99,6 +107,14 @@ def _block_to_dict(block) -> dict:
 
 def _without_thinking(content: list[dict]) -> list[dict]:
     return [b for b in content if b["type"] not in ("thinking", "redacted_thinking")]
+
+
+def _to_save(content: list[dict]) -> list[dict]:
+    """Without the thinking, but with the notes the user saw. Those come as thinking that has a text."""
+    return _without_thinking([
+        {"type": "text", "text": b["thinking"]} if b["type"] == "thinking" and b["thinking"].strip() else b
+        for b in content
+    ])
 
 
 def _as_blocks(content: str | list[dict]) -> list[dict]:
@@ -153,6 +169,7 @@ async def _ask(role: Role, prompt: str, messages: list[dict]) -> AsyncIterator:
         tools=role.tools,
         output_config={"effort": role.effort},
         cache_control=CACHE,  # the end of the request, for the next step of this loop
+        **(_SHOW_NOTES if role.model.startswith(_HIDE_NOTES) else {}),
     ) as stream:
         has_started = False
         try:
@@ -221,20 +238,27 @@ async def stream_chat(
 
     while True:
         step_text = ""
+        is_new_block = True
         try:
             async for event in stop.each(_ask(role, prompts[role.name], messages)):
                 final = event  # the last one is the complete message
-                if event.type == "content_block_start" and event.content_block.type == "tool_use":
-                    # Said now, because writing the input (a whole automation) can take longest
-                    yield _working_on(event.content_block.name)
-                if event.type != "text":
+                if event.type == "content_block_start":
+                    is_new_block = True
+                    if event.content_block.type == "tool_use":
+                        # Said now, because writing the input (a whole automation) can take longest
+                        yield _working_on(event.content_block.name)
+                # Thinking is empty, except for the notes between steps
+                words = event.text if event.type == "text" else event.thinking if event.type == "thinking" else ""
+                if not words:
                     continue
-                if not step_text and said_something:
+                if is_new_block and said_something:
                     # Text before and after a tool call would otherwise run together
                     yield f"data: {json.dumps({'text': chr(10) * 2})}\n\n"
-                step_text += event.text
+                    step_text += "\n\n" if step_text else ""
+                is_new_block = False
+                step_text += words
                 said_something = True
-                yield f"data: {json.dumps({'text': event.text})}\n\n"
+                yield f"data: {json.dumps({'text': words})}\n\n"
         except Stopped:
             note = _what_ran(changes)
             text = f"{step_text}\n\n{note}" if step_text else note
@@ -250,7 +274,7 @@ async def stream_chat(
         content_dicts = [_block_to_dict(b) for b in final.content]
         # Thinking has to be replayed within this loop, but it is only valid after exactly the
         # same request, so it is never saved.
-        saved_dicts = _without_thinking(content_dicts)
+        saved_dicts = _to_save(content_dicts)
 
         if final.stop_reason != "tool_use":
             # A reply cut off at max_tokens can hold a tool call that will never run.

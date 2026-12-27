@@ -125,6 +125,7 @@ class Chat:
         self.solutions: dict | None = None
         self.setup: dict | None = None  # the card with a form
         self.waiting_for: list[str] | None = None  # actions held until the user says yes
+        self.steps: list[str] = []  # of the last reply: "says" for text, else the tool or "thinking"
 
     def say(self, message: str, confirmed: bool = False, stop_at: str | None = None,
             leave_at: str | None = None) -> str:
@@ -134,7 +135,7 @@ class Chat:
         page is closed, as Home Assistant does when another part of it is opened.
         """
         self._sandbox.wait_for_bridge()
-        self.waiting_for = None
+        self.waiting_for, self.steps = None, []
         reply, finished = "", False
         body = {"message": message, "session_id": self.session_id, "confirmed": confirmed, "request_id": uuid.uuid4().hex}
         with self._app.stream("POST", "/api/chat", json=body, timeout=180) as response:
@@ -146,6 +147,9 @@ class Chat:
                 assert "error" not in event, event["error"]
                 self.session_id = event.get("session_id", self.session_id)
                 reply += event.get("text", "")
+                step = event.get("working") or ("says" if event.get("text", "").strip() else None)
+                if step and step != (self.steps or [None])[-1]:
+                    self.steps.append(step)
                 self.draft = event.get("automation", self.draft)
                 self.solutions = event.get("solutions", self.solutions)
                 self.setup = event.get("setup", self.setup)

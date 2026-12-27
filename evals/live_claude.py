@@ -33,6 +33,7 @@ class LiveClaude:
                 request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 if model:
                     request["model"] = model
+                    request.pop("thinking", None)  # not every model can show its notes
                 headers = {k: v for k, v in self.headers.items()
                            if k.lower() not in ("host", "content-length", "accept-encoding", "connection")}
                 with httpx.stream("POST", upstream + self.path, headers=headers, json=request, timeout=300) as r:
