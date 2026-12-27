@@ -165,6 +165,16 @@ def test_asks_for_the_notes_only_where_claude_hides_them(client, claude):
     assert expert["thinking"]["display"] == "updates" and "anthropic-beta" in expert["extra_headers"]
 
 
+def test_confirm_says_which_draft(client, claude, write_automation):
+    """Several solutions may have been offered, and the one that was opened is not in the chat."""
+    sid, sess = session.get_or_create(None, OWNER)
+    sess["pending_automation"] = {"id": "porch_1", "kind": "automation", "is_existing": True, **PROPOSAL}
+    session.save(sid)
+    fake = claude(("end_turn", text("Saved.")))
+    chat(client, session_id=sid, confirmed=True)
+    assert "the automation with id porch_1" in json.dumps(fake.requests[0][-1])
+
+
 def test_save_and_reload_after_restart():
     sid, sess = session.get_or_create(None, OWNER)
     sess["history"].append({"role": "user", "content": "hi"})
