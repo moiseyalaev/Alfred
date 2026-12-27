@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.10.2
+
+- Alfred tells you what he is doing while he builds or looks into a problem: a short update when he starts, finds something or changes his plan, written as it comes. Before, you waited for the whole answer. The updates stay in the chat, and make building and debugging cost slightly more.
+- After you open one of several suggested fixes and press Confirm, Alfred saves that one instead of asking which you meant.
+
 ## 1.10.1
 
 - Alfred keeps working when you open another part of Home Assistant. When you come back you see what he has done so far, or the finished answer with its draft or suggested fixes, and Stop still works. A reply you leave now runs, and costs, until it is done. To end it early, press Stop, send another message or clear the chat.
