@@ -51,7 +51,7 @@ def member(client):
 @pytest.fixture(autouse=True)
 def reset_sessions(tmp_path, monkeypatch):
     """Give each test an empty session store and its own database file."""
-    from backend import activity, changes, ideas, session, versions
+    from backend import activity, changes, ideas, replies, session, versions
     monkeypatch.setattr(session.settings, "session_db_path", str(tmp_path / "db" / "sessions.db"))
     monkeypatch.setattr(session.settings, "version_db_path", str(tmp_path / "db" / "versions.db"))
     monkeypatch.setattr(session.settings, "version_sync_seconds", 0)
@@ -66,5 +66,6 @@ def reset_sessions(tmp_path, monkeypatch):
     monkeypatch.setattr(auth, "_setup_code", ("", 0))
     monkeypatch.setattr(auth, "_ha_users", (0, {}))
     session.sessions.clear()
+    replies._newest.clear()
     yield
     session.sessions.clear()

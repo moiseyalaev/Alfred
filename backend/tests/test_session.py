@@ -8,6 +8,7 @@ from anthropic.types import TextBlock, ToolUseBlock
 
 from backend.tests.conftest import OWNER
 from backend import claude_client, main, session, tools
+from backend import replies
 
 PROPOSAL = {"name": "Porch", "description": "Porch light at sunset", "yaml": "alias: Porch 🌅\n"}
 
@@ -15,6 +16,7 @@ PROPOSAL = {"name": "Porch", "description": "Porch light at sunset", "yaml": "al
 def restart():
     """Drop everything held in memory, as a new backend process would."""
     session.sessions.clear()
+    replies._newest.clear()
 
 
 def text(value):
@@ -179,10 +181,8 @@ def test_failure_after_a_tool_call_keeps_the_draft_and_a_valid_history(client, c
         ("tool_use", tool_use("propose_automation", PROPOSAL)),
         RuntimeError("API down"),
     )
-    with pytest.raises(RuntimeError):
-        chat(client, "porch light at sunset")
-
-    [sid] = session.sessions
+    sid = chat(client, "porch light at sunset")
+    assert client.get(f"/api/session/{sid}").json()["reply"]["events"][-2:] == [{"error": replies.FAILED}, {"done": True}]
     restart()
     saved = session.get(sid, OWNER)
     assert saved["pending_automation"]["name"] == "Porch"

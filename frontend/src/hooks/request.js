@@ -1,21 +1,38 @@
 const UNREACHABLE =
   "Can't reach Alfred. Check that the computer or Home Assistant it runs on is on, and that Tailscale is connected if you use it."
 
+const NOT_RENEWED =
+  "Home Assistant's sign-in for this page has expired. If this message stays, reload the page. You don't need a password for Alfred."
+
+const RENEWAL_WAITS_MS = [500, 1000, 2000]
+
 /** Sent to the window when the backend no longer knows who is asking. */
 export const SIGNED_OUT = 'assistant-signed-out'
 
-/** `fetch`, with a clear error when the backend itself can't be reached. */
-export async function reach(url, options) {
-  let resp
+async function fetchOrExplain(url, options) {
   try {
-    resp = await fetch(url, options)
+    return await fetch(url, options)
   } catch (err) {
     if (err.name === 'AbortError') throw err
     throw new Error(UNREACHABLE, { cause: err })
   }
-  // The backend's own errors are JSON. Without it, a proxy is answering for a stopped backend.
-  const isJson = resp.headers.get('content-type')?.includes('json')
-  if ([502, 503, 504].includes(resp.status) && !isJson) throw new Error(UNREACHABLE)
+}
+
+// The backend's own errors are JSON. Without it, a proxy is answering in its place.
+const isFromProxy = (resp) => !resp.headers.get('content-type')?.includes('json')
+
+/** `fetch`, with a clear error when the backend itself can't be reached. */
+export async function reach(url, options) {
+  let resp = await fetchOrExplain(url, options)
+  // In Home Assistant's sidebar, its sign-in for the page expires while the computer sleeps, and its page
+  // renews it on waking. The backend never saw the request, so sending it again can't do anything twice.
+  for (const ms of RENEWAL_WAITS_MS) {
+    if (resp.status !== 401 || !isFromProxy(resp)) break
+    await new Promise(resolve => setTimeout(resolve, ms))
+    resp = await fetchOrExplain(url, options)
+  }
+  if (resp.status === 401 && isFromProxy(resp)) throw new Error(NOT_RENEWED)
+  if ([502, 503, 504].includes(resp.status) && isFromProxy(resp)) throw new Error(UNREACHABLE)
   if (resp.status === 401 && url !== 'api/auth/login') window.dispatchEvent(new Event(SIGNED_OUT))
   return resp
 }

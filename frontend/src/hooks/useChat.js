@@ -1,4 +1,5 @@
 import { useState, useCallback, useEffect, useRef } from 'react'
+import { eventsOf, withEvent } from './replyEvents'
 import { reach, sendJson } from './request'
 
 // The backend stores the conversation; the browser only remembers which one it was
@@ -22,6 +23,15 @@ function newRequestId() {
   return Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('')
 }
 
+// Waits before each try to pick up a reply again after the connection broke, such as when a phone wakes up
+const REJOIN_MS = [500, 1500, 4000]
+const MAX_BREAKS = 10
+const BROKEN = 'The connection to Alfred broke, so part of this reply may be missing. Reload the page to see all of it.'
+
+const NEW_REPLY = { role: 'assistant', content: '', isStreaming: true }
+
+const wait = (ms) => new Promise(resolve => setTimeout(resolve, ms))
+
 /** The messages once nothing more is coming, without a reply that never got any content. */
 function finished(messages) {
   return messages
@@ -42,10 +52,11 @@ export default function useChat(userId) {
   const [error, setError] = useState(null)
   const sessionIdRef = useRef(localStorage.getItem(SESSION_KEY))
   const abortRef = useRef(null)
-  // The reply that Stop would end: { id, controller, startedAt, isStopped }
+  // The reply that is coming in: { id, controller, startedAt, isStopped, sessionId, seen: number of events }
   const runningRef = useRef(null)
   const [canStop, setCanStop] = useState(false)
   const [isStopping, setIsStopping] = useState(false)
+  const [hasReturned, setHasReturned] = useState(false) // to a reply that nobody had seen the end of
   // Tracks user edits to the YAML panel — separate from the LLM-proposed version
   const editedYamlRef = useRef(null)
 
@@ -62,45 +73,11 @@ export default function useChat(userId) {
     setPendingAutomation(automation)
   }, [DISMISSED_KEY])
 
-  // Restore the previous conversation after a page reload
-  useEffect(() => {
-    const id = sessionIdRef.current
-    if (!id) return
-    const controller = new AbortController()
-    abortRef.current = controller
-
-    const restore = async () => {
-      try {
-        const resp = await reach(`api/session/${id}`, { signal: controller.signal })
-        if (sessionIdRef.current !== id) return // reset while loading
-        if (resp.status === 404) {
-          rememberSession(null)
-          return
-        }
-        if (!resp.ok) throw new Error(`Server error ${resp.status}`)
-        const data = await resp.json()
-        if (sessionIdRef.current !== id) return
-        setMessages(prev => prev.length ? prev : data.messages)
-        if (data.automation && !localStorage.getItem(DISMISSED_KEY)) {
-          setPendingAutomation({ ...data.automation, isRestored: true })
-        }
-      } catch (err) {
-        // Keep the id: the backend may only be restarting
-        if (err.name !== 'AbortError') console.warn('Could not restore the conversation:', err)
-      } finally {
-        if (!controller.signal.aborted) setIsLoading(false)
-        if (abortRef.current === controller) abortRef.current = null
-      }
-    }
-    restore()
-    return () => controller.abort()
-  }, [rememberSession, DISMISSED_KEY])
-
-  const startRequest = useCallback((controller) => {
+  const startRequest = useCallback((controller, id = newRequestId()) => {
     abortRef.current = controller
     setCanStop(true)
     setIsStopping(false)
-    return runningRef.current = { id: newRequestId(), controller, startedAt: Date.now(), isStopped: false }
+    return runningRef.current = { id, controller, startedAt: Date.now(), isStopped: false, sessionId: null, seen: 0 }
   }, [])
 
   /** After the last event. A later request may already have taken over. */
@@ -113,6 +90,55 @@ export default function useChat(userId) {
     setPendingAction(null) // the backend dropped it too
     setMessages(prev => prev.at(-1)?.role === 'assistant' ? [...prev.slice(0, -1), { ...prev.at(-1), isStopped: true }] : prev)
   }, [])
+
+  /** Show what comes in. Throws if the connection breaks before the end of the reply. */
+  const listen = useCallback(async (resp, running) => {
+    let isDone = false
+    for await (const data of eventsOf(resp)) {
+      if (running.controller.signal.aborted) return
+      running.seen += 1
+      if (data.session_id) {
+        running.sessionId = data.session_id
+        rememberSession(data.session_id)
+      }
+      if (data.pending_action) setPendingAction(data.pending_action)
+      if (data.automation) showAutomation(data.automation)
+      if (data.error) setError(data.error)
+      if (data.done) isDone = true
+      setMessages(prev => [...prev.slice(0, -1), withEvent(prev.at(-1), data)])
+    }
+    if (!isDone) throw new Error(BROKEN)
+  }, [rememberSession, showAutomation])
+
+  /** Show a reply to its end. The backend goes on with it when the connection breaks, so ask for the rest. */
+  const follow = useCallback(async (resp, running) => {
+    const { signal } = running.controller
+    const url = () => `api/session/${running.sessionId}/reply/${running.id}`
+
+    const rejoin = async () => {
+      for (const ms of REJOIN_MS) {
+        await wait(ms)
+        signal.throwIfAborted()
+        const answer = await reach(`${url()}?after=${running.seen}`, { signal }).catch(() => null)
+        if (answer?.ok) return answer
+        if (answer) break // the backend no longer has it
+      }
+      signal.throwIfAborted()
+      throw new Error(BROKEN)
+    }
+
+    for (let breaks = 0; ; breaks++) {
+      try {
+        await listen(resp ?? await rejoin(), running)
+        break
+      } catch (err) {
+        if (signal.aborted || !resp || !running.sessionId || breaks === MAX_BREAKS) throw err
+        resp = null
+      }
+    }
+    // From now on the history is enough, and a reload doesn't bring its cards back
+    if (!signal.aborted && running.sessionId) reach(url(), { method: 'DELETE' }).catch(() => {})
+  }, [listen])
 
   // The backend ends the reply and says in it what had already happened, so keep listening
   const stop = useCallback(async () => {
@@ -131,6 +157,64 @@ export default function useChat(userId) {
       setError("Alfred didn't answer, so he may still be working on it. Check your devices before you ask again.")
     }
   }, [])
+
+  // Restore the previous conversation after a page reload, and go on with a reply that is still coming
+  useEffect(() => {
+    const id = sessionIdRef.current
+    if (!id) return
+    const controller = new AbortController()
+    abortRef.current = controller
+    let running = null
+
+    const restore = async () => {
+      try {
+        const resp = await reach(`api/session/${id}`, { signal: controller.signal })
+        if (sessionIdRef.current !== id) return // reset while loading
+        if (resp.status === 404) {
+          rememberSession(null)
+          return
+        }
+        if (!resp.ok) throw new Error(`Server error ${resp.status}`)
+        const { messages: before, automation, reply } = await resp.json()
+        if (sessionIdRef.current !== id) return
+
+        // A draft made while they were away can't be the one they dismissed
+        const isNewDraft = reply?.events.some(e => e.automation) && localStorage.getItem(DISMISSED_KEY) !== reply.id
+        if (isNewDraft) localStorage.removeItem(DISMISSED_KEY)
+        if (automation && !localStorage.getItem(DISMISSED_KEY)) {
+          setPendingAutomation({ ...automation, isRestored: true })
+        }
+        if (!reply) {
+          setMessages(prev => prev.length ? prev : before)
+          return
+        }
+        running = startRequest(controller, reply.id)
+        running.sessionId = id
+        running.seen = reply.events.length
+        setMessages([...before, reply.events.reduce(withEvent, NEW_REPLY)])
+        setPendingAction(reply.events.findLast(e => e.pending_action)?.pending_action ?? null)
+        setError(reply.events.findLast(e => e.error)?.error ?? null)
+        setHasReturned(true)
+        setIsLoading(false)
+        setIsStreaming(true)
+        await follow(await reach(`api/session/${id}/reply/${reply.id}?after=${running.seen}`, { signal: controller.signal }), running)
+      } catch (err) {
+        // Keep the id: the backend may only be restarting
+        if (err.name !== 'AbortError') console.warn('Could not restore the conversation:', err)
+        if (err.name !== 'AbortError' && running) setError(err.message)
+      } finally {
+        if (!controller.signal.aborted) {
+          setIsLoading(false)
+          setIsStreaming(false)
+          if (running) setMessages(finished)
+        }
+        if (running) endRequest(running)
+        if (abortRef.current === controller) abortRef.current = null
+      }
+    }
+    restore()
+    return () => controller.abort()
+  }, [rememberSession, startRequest, endRequest, follow, DISMISSED_KEY])
 
   /** Stop a reply that nobody will see any more, because its chat is being cleared. */
   const abandon = useCallback(() => {
@@ -177,104 +261,13 @@ export default function useChat(userId) {
         throw new Error(`Server error ${resp.status}: ${text}`)
       }
 
-      const reader = resp.body.getReader()
-      const decoder = new TextDecoder()
-      let assistantText = ''
-      let buffer = ''
-
-      setMessages(prev => [...prev, { role: 'assistant', content: '', isStreaming: true }])
+      setMessages(prev => [...prev, NEW_REPLY])
       setIsLoading(false)
       setIsStreaming(true)
-
-      while (true) {
-        const { done, value } = await reader.read()
-        if (done) break
-
-        buffer += decoder.decode(value, { stream: true })
-        const lines = buffer.split('\n')
-        buffer = lines.pop()
-
-        for (const line of lines) {
-          if (!line.startsWith('data: ')) continue
-          try {
-            const data = JSON.parse(line.slice(6))
-
-            if (data.session_id) rememberSession(data.session_id)
-
-            if (data.text) {
-              assistantText += data.text
-              setMessages(prev => {
-                const updated = [...prev]
-                updated[updated.length - 1] = {
-                  ...updated[updated.length - 1],
-                  role: 'assistant',
-                  content: assistantText,
-                  isStreaming: true,
-                  working: null,
-                }
-                return updated
-              })
-            }
-
-            if (data.working) {
-              setMessages(prev => [...prev.slice(0, -1), { ...prev[prev.length - 1], working: data.working }])
-            }
-
-            if (data.device_action) {
-              setMessages(prev => {
-                const last = prev[prev.length - 1]
-                const actions = [...(last.actions || []), data.device_action]
-                return [...prev.slice(0, -1), { ...last, actions }]
-              })
-            }
-
-            if (data.pending_action) setPendingAction(data.pending_action)
-
-            if (data.automation) {
-              showAutomation(data.automation)
-            }
-
-            if (data.solutions) {
-              setMessages(prev => {
-                const updated = [...prev]
-                updated[updated.length - 1] = { ...updated[updated.length - 1], solutions: data.solutions }
-                return updated
-              })
-            }
-
-            if (data.setup) {
-              setMessages(prev => [...prev.slice(0, -1), { ...prev[prev.length - 1], setup: data.setup }])
-            }
-
-            if (data.tests) {
-              setMessages(prev => {
-                const last = prev[prev.length - 1]
-                return [...prev.slice(0, -1), { ...last, tests: [...(last.tests || []), data.tests] }]
-              })
-            }
-
-            if (data.done) {
-              setMessages(prev => {
-                const updated = [...prev]
-                updated[updated.length - 1] = { ...updated[updated.length - 1], isStreaming: false }
-                return updated
-              })
-            }
-          } catch {
-            // skip malformed
-          }
-        }
-      }
-
+      await follow(resp, running)
     } catch (err) {
       if (err.name !== 'AbortError') {
         setError(err.message)
-        setMessages(prev => {
-          if (prev.length > 0 && prev[prev.length - 1].role === 'assistant' && !prev[prev.length - 1].content) {
-            return prev.slice(0, -1)
-          }
-          return prev
-        })
       }
     } finally {
       if (abortRef.current === controller) setMessages(finished) // also when the connection broke
@@ -284,7 +277,7 @@ export default function useChat(userId) {
       if (abortRef.current === controller) abortRef.current = null
       endRequest(running)
     }
-  }, [rememberSession, showAutomation, startRequest, endRequest])
+  }, [follow, startRequest, endRequest])
 
   // Called by AutomationPanel when user edits the YAML textarea
   const updateEditedYaml = useCallback((yaml) => {
@@ -300,7 +293,7 @@ export default function useChat(userId) {
     setIsLoading(true)
     setIsStreaming(false)
 
-    setMessages([{ role: 'assistant', content: '', isStreaming: true }])
+    setMessages([NEW_REPLY])
     setPendingAction(null)
     setPendingAutomation(null)
     rememberSession(null)
@@ -322,53 +315,9 @@ export default function useChat(userId) {
         throw new Error(`Server error ${resp.status}: ${text}`)
       }
 
-      const reader = resp.body.getReader()
-      const decoder = new TextDecoder()
-      let assistantText = ''
-      let buffer = ''
-      let assistantPushed = false
-
-      while (true) {
-        const { done, value } = await reader.read()
-        if (done) break
-
-        buffer += decoder.decode(value, { stream: true })
-        const lines = buffer.split('\n')
-        buffer = lines.pop()
-
-        for (const line of lines) {
-          if (!line.startsWith('data: ')) continue
-          try {
-            const data = JSON.parse(line.slice(6))
-            if (data.session_id) rememberSession(data.session_id)
-            if (data.automation) {
-              showAutomation(data.automation)
-            }
-            if (data.text) {
-              assistantText += data.text
-              if (!assistantPushed) {
-                setMessages([{ role: 'assistant', content: assistantText, isStreaming: true }])
-                assistantPushed = true
-                setIsLoading(false)
-                setIsStreaming(true)
-              } else {
-                setMessages([{ role: 'assistant', content: assistantText, isStreaming: true }])
-              }
-            }
-            if (data.working) {
-              setMessages([{ role: 'assistant', content: assistantText, isStreaming: true, working: data.working }])
-            }
-            if (data.done) {
-              setMessages(prev => prev.length
-                ? [{ ...prev[0], isStreaming: false }]
-                : prev
-              )
-            }
-          } catch {
-            // skip malformed
-          }
-        }
-      }
+      setIsLoading(false)
+      setIsStreaming(true)
+      await follow(resp, running)
     } catch (err) {
       if (err.name !== 'AbortError') {
         setError(err.message)
@@ -380,7 +329,7 @@ export default function useChat(userId) {
       if (abortRef.current === controller) abortRef.current = null
       endRequest(running)
     }
-  }, [rememberSession, showAutomation, startRequest, endRequest, abandon])
+  }, [rememberSession, follow, startRequest, endRequest, abandon])
 
   /**
    * Picks one of the options after a diagnosis, by its place in the list. One with a draft opens in the
@@ -423,7 +372,7 @@ export default function useChat(userId) {
   const dismissAutomation = useCallback(() => {
     setPendingAutomation(null)
     editedYamlRef.current = null
-    localStorage.setItem(DISMISSED_KEY, '1')
+    localStorage.setItem(DISMISSED_KEY, runningRef.current?.id ?? '1')
   }, [DISMISSED_KEY])
 
   const reset = useCallback(() => {
@@ -447,6 +396,7 @@ export default function useChat(userId) {
     isConfirming,
     canStop,
     isStopping,
+    hasReturned,
     pendingAutomation,
     pendingAction,
     error,

@@ -4,6 +4,7 @@ A script is a list of model turns. A turn is a list of blocks: text, or a (tool,
 pair. A turn may also be a function that gets the request and returns the blocks, for
 input that is only known while running, such as the id of a new draft.
 
+A threading.Event as a block makes Claude think until the test sets it.
 KEEPS_GOING as the last block of a turn makes it never end, until the app closes the connection.
 
 Scripts leave out the hand-off between models: when the next turn uses a tool that only
@@ -25,10 +26,16 @@ def _events(blocks: list, number: int):
         "id": f"msg_{number}", "type": "message", "role": "assistant", "model": "fake", "content": [],
         "stop_reason": None, "stop_sequence": None, "usage": {"input_tokens": 1, "output_tokens": 1},
     }}
-    for index, block in enumerate(blocks):
+    index = -1
+    for block in blocks:
         while block is KEEPS_GOING:
             yield {"type": "ping"}
             time.sleep(0.05)
+        if isinstance(block, threading.Event):
+            while not block.wait(0.05):
+                yield {"type": "ping"}
+            continue
+        index += 1
         if isinstance(block, str):
             start = {"type": "text", "text": ""}
             delta = {"type": "text_delta", "text": block}
@@ -39,7 +46,7 @@ def _events(blocks: list, number: int):
         yield {"type": "content_block_start", "index": index, "content_block": start}
         yield {"type": "content_block_delta", "index": index, "delta": delta}
         yield {"type": "content_block_stop", "index": index}
-    stop = "end_turn" if all(isinstance(b, str) for b in blocks) else "tool_use"
+    stop = "tool_use" if any(isinstance(b, tuple) for b in blocks) else "end_turn"
     yield {"type": "message_delta", "delta": {"stop_reason": stop, "stop_sequence": None},
            "usage": {"output_tokens": 1}}
     yield {"type": "message_stop"}
@@ -60,7 +67,7 @@ class FakeClaude:
                     turn = fake.script[0]
                     blocks = turn(request) if callable(turn) else turn
                     offered = {t["name"] for t in request["tools"]}
-                    needed = {b[0] for b in blocks if not isinstance(b, str)}
+                    needed = {b[0] for b in blocks if isinstance(b, tuple)}
                     if "hand_off" in offered and not needed <= offered:
                         blocks = [("hand_off", {"brief": "Needs the expert."})]
                     else:

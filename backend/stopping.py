@@ -1,8 +1,7 @@
 """The Stop button: ends a reply that is still running, together with the paid request behind it.
 
 The browser names each request, because a new chat has no session id until its reply starts.
-Closing the connection would not do as a Stop: it could cut a write to Home Assistant in half,
-and the chat would not know what had already happened.
+Closing the connection is no Stop: the reply goes on without the page, see replies.py.
 """
 from __future__ import annotations
 

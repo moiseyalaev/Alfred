@@ -126,10 +126,12 @@ class Chat:
         self.setup: dict | None = None  # the card with a form
         self.waiting_for: list[str] | None = None  # actions held until the user says yes
 
-    def say(self, message: str, confirmed: bool = False, stop_at: str | None = None) -> str:
+    def say(self, message: str, confirmed: bool = False, stop_at: str | None = None,
+            leave_at: str | None = None) -> str:
         """Send a message and return the reply. Drafts and cards land on this object.
 
-        `stop_at` is the kind of event, such as "text", at which to press Stop.
+        `stop_at` is the kind of event, such as "text", at which to press Stop. At `leave_at` the
+        page is closed, as Home Assistant does when another part of it is opened.
         """
         self._sandbox.wait_for_bridge()
         self.waiting_for = None
@@ -141,6 +143,7 @@ class Chat:
                 if not line.startswith("data: "):
                     continue
                 event = json.loads(line.removeprefix("data: "))
+                assert "error" not in event, event["error"]
                 self.session_id = event.get("session_id", self.session_id)
                 reply += event.get("text", "")
                 self.draft = event.get("automation", self.draft)
@@ -149,12 +152,25 @@ class Chat:
                 if "pending_action" in event:
                     self.waiting_for = event["pending_action"]["actions"]
                 finished = finished or event.get("done", False)
+                if leave_at in event:
+                    return reply
                 if stop_at in event:
                     stop_at = None
                     r = self._app.post("/api/chat/stop", json={"request_id": body["request_id"]})
                     assert r.json() == {"stopped": True}
         assert finished, "the app stopped before the end of its reply"
         return reply
+
+    def come_back(self) -> tuple[list[dict], dict | None]:
+        """What a new page gets: the messages, and the reply that no page has shown to its end."""
+        data = self._app.get(f"/api/session/{self.session_id}").raise_for_status().json()
+        return data["messages"], data["reply"]
+
+    def rest_of(self, reply: dict) -> list[dict]:
+        """The events of a reply after those it came back with, once it has ended."""
+        r = self._app.get(f"/api/session/{self.session_id}/reply/{reply['id']}",
+                          params={"after": len(reply["events"])}, timeout=60).raise_for_status()
+        return [json.loads(line.removeprefix("data: ")) for line in r.text.splitlines() if line]
 
     def workshop(self) -> list[dict]:
         """The automations in the workshop, with what is wrong with each."""

@@ -60,6 +60,11 @@ export default function App({ user, onUserChange, onSignOut }) {
   const [view, setView] = useState(lastPlace.view)
   const [homeVisit, setHomeVisit] = useState(0)
   const [isTalking, setIsTalking] = useState(false) // on the home screen, showing the reply there
+  const [hasReturned, setHasReturned] = useState(false)
+  if (chat.hasReturned !== hasReturned) {
+    setHasReturned(chat.hasReturned)
+    setIsTalking(view === 'home') // or nothing there would show that Alfred is still at it
+  }
   const [text, setText] = useState('') // in the message box, which every screen has
   if (chat.pendingAutomation !== shownAutomation) {
     setShownAutomation(chat.pendingAutomation)
