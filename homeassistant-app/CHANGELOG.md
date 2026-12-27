@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.10.0
+
+- Alfred can organize your devices. Ask him to move, rename, hide or show one, to add, rename or remove a room, or to put rooms on a floor. He changes Home Assistant only, not the rooms in a maker's own app such as Hue. Only administrators can do this, and removing a room waits for your yes.
+- He uses the names you gave your devices, and finds them by maker or model too.
+- Suggested fixes are options to pick from, with a tap, a number key or the arrow keys. A fix done by hand can be picked too, and Alfred takes you through it. "Something else…" lets you write what you want instead, and when two fixes work well together, he can offer both at once.
+- When Alfred builds or repairs, he can try templates on your home's current states. Drafts of automations and scripts are checked with Home Assistant before you see them.
+- He can read Home Assistant's action history, to tell an automation that never asked from a device that didn't listen. This needs Home Assistant 2026.11 or later.
+- Coming back from another part of Home Assistant opens the page of Alfred you were on, instead of Home.
+- You can scroll up while Alfred is thinking or answering, and long replies stay in view if you don't.
+- A 3D printer no longer distorts a room's temperature on Home.
+
 ## 1.9.0
 
 - Home has a new list, "For now", in place of the lamp scenes. It shows at most three things with one button each: first what looks off, such as a light left on much longer than usual or a door still open at night, then what you usually do around this time. It never offers to open or unlock a door. It costs nothing, only administrators see it, and your usual actions need Ideas to be on. Scenes made in Home Assistant or with Alfred stay on Home; the Hue app's still work from the chat.
