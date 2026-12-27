@@ -275,10 +275,13 @@ async def chat(req: ChatRequest, user: dict = Depends(current_user)):
     if req.message:
         session["history"].append({"role": "user", "content": req.message})
     elif req.confirmed:
+        # Says which draft: one opened with a press on a solution isn't mentioned anywhere in the chat
+        draft = session.get("pending_automation")
+        which = f" the open draft (the {draft.get('kind', 'automation')} with id {draft['id']})" if draft else ""
         session["history"].append(
             {
                 "role": "user",
-                "content": "Yes, I confirm. Please write it to Home Assistant.",
+                "content": f"Yes, I confirm{which}. Please write it to Home Assistant.",
                 "hidden": True,  # the UI never shows it as a user message
             }
         )

@@ -4,6 +4,9 @@ A script is a list of model turns. A turn is a list of blocks: text, or a (tool,
 pair. A turn may also be a function that gets the request and returns the blocks, for
 input that is only known while running, such as the id of a new draft.
 
+note("...") as a block is what Claude writes between two steps. Like the real one, it comes back empty
+unless the request asks for it.
+
 A threading.Event as a block makes Claude think until the test sets it.
 KEEPS_GOING as the last block of a turn makes it never end, until the app closes the connection.
 
@@ -21,7 +24,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 KEEPS_GOING = "(keeps going)"
 
 
-def _events(blocks: list, number: int):
+def note(text: str) -> dict:
+    return {"note": text}
+
+
+def _events(blocks: list, number: int, shows_notes: bool = False):
     yield {"type": "message_start", "message": {
         "id": f"msg_{number}", "type": "message", "role": "assistant", "model": "fake", "content": [],
         "stop_reason": None, "stop_sequence": None, "usage": {"input_tokens": 1, "output_tokens": 1},
@@ -39,6 +46,9 @@ def _events(blocks: list, number: int):
         if isinstance(block, str):
             start = {"type": "text", "text": ""}
             delta = {"type": "text_delta", "text": block}
+        elif isinstance(block, dict):
+            start = {"type": "thinking", "thinking": "", "signature": "made-up"}
+            delta = {"type": "thinking_delta", "thinking": block["note"] if shows_notes else ""}
         else:
             name, tool_input = block
             start = {"type": "tool_use", "id": f"toolu_{number}_{index}", "name": name, "input": {}}
@@ -82,7 +92,9 @@ class FakeClaude:
                 self.send_header("Content-Type", "text/event-stream")
                 self.end_headers()
                 try:
-                    for event in _events(blocks, fake._sent):
+                    shows_notes = (request.get("thinking") or {}).get("display") == "updates" \
+                        and "thinking-display-updates-2026-08-18" in self.headers.get("anthropic-beta", "")
+                    for event in _events(blocks, fake._sent, shows_notes):
                         self.wfile.write(f"event: {event['type']}\ndata: {json.dumps(event)}\n\n".encode())
                 except ConnectionError:
                     fake.hung_up.set()
