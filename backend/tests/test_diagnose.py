@@ -7,7 +7,7 @@ import pytest
 from backend.tests.conftest import OWNER
 from backend import session as session_store
 from backend import tools
-from backend.diagnose import build_report, find_references, summarize_activity, summarize_trace
+from backend.diagnose import build_report, find_references, summarize_action_calls, summarize_activity, summarize_trace
 
 CONFIG = {
     "id": "1001",
@@ -209,3 +209,47 @@ def test_choose_endpoint_opens_the_draft_and_rejects_old_cards(client):
     session_store.sessions[sid] = session
     assert client.post("/api/solutions/choose", json={**body, "number": 9}).status_code == 400
     assert client.post("/api/solutions/choose", json={**body, "solutions_id": "old"}).status_code == 409
+
+
+def call(action, when=1798394638.6, **data):
+    domain, service = action.split(".")
+    return {"domain": domain, "service": service, "service_data": data, "when": when, "context_id": "c",
+            "context_user_id": "u"}
+
+
+HOME = [
+    {"entity_id": "light.desk", "attributes": {}},
+    {"entity_id": "light.room", "attributes": {"entity_id": ["light.desk"]}},
+    {"entity_id": "light.house", "attributes": {"entity_id": ["light.room"]}},
+    {"entity_id": "scene.film", "attributes": {"entity_id": ["light.desk"]}},
+]
+
+
+@pytest.mark.parametrize("made, reaches", [
+    (call("light.turn_on", entity_id="light.desk"), True),
+    (call("light.turn_on", entity_id=["light.other", "light.desk"]), True),
+    (call("light.turn_on", entity_id="light.house"), True),
+    (call("scene.turn_on", entity_id="scene.film"), True),
+    (call("scene.apply", entities={"light.desk": "on"}), True),
+    (call("light.turn_on", area_id="study"), True),
+    (call("homeassistant.turn_off", entity_id="all"), True),
+    (call("light.turn_on", entity_id="light.other"), False),
+    (call("cover.close_cover", area_id="study"), False),
+    (call("notify.phone", message="light.desk"), False),
+])
+def test_action_history_finds_every_call_that_may_reach_a_device(made, reaches):
+    assert bool(summarize_action_calls([made], HOME, "light.desk")["calls"]) is reaches
+
+
+def test_action_history_says_what_asked_and_hides_codes():
+    by_automation = {**call("lock.unlock", entity_id="lock.door", code="12"), "context_name": "Lights off",
+                     "context_entity_id": "automation.lights"}
+    [made] = summarize_action_calls([by_automation, call("light.turn_on")], [], action="lock")["calls"]
+    assert "Lights off (automation.lights)" in made["caused_by"]
+    assert json.loads(made["data"]) == {"entity_id": "lock.door", "code": "[secret]"}
+
+
+def test_action_history_stays_small():
+    found = summarize_action_calls([call("light.turn_on", when=i, effect="e" * 999) for i in range(500)], [])
+    assert len(found["calls"]) == 40 and found["older_calls_omitted"] == 460
+    assert len(str(found)) < 20000

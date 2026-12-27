@@ -10,7 +10,7 @@ import time
 import pytest
 import yaml
 
-from evals.sandbox import HOME
+from evals.sandbox import HOME, wait_until
 
 scripted = pytest.mark.scripted
 BROKEN = {a["id"]: a for a in yaml.safe_load((HOME / "automations.yaml").read_text())}
@@ -209,3 +209,63 @@ def test_tests_belong_to_the_expert(home, chat):
     chat.say("Test my morning coffee automation with simulated scenarios")
     assert "test_automation" in chat.tool_calls()
     assert home.changed() == {}
+
+
+BY_BRIGHTNESS = """
+alias: Desk lamp by brightness
+triggers:
+  - trigger: state
+    entity_id: binary_sensor.desk_occupancy
+    to: "on"
+actions:
+  - action: light.turn_on
+    target:
+      entity_id: light.desk_lamp
+    data:
+      brightness_pct: "{{ 100 - states('sensor.%s') | float%s }}"
+"""
+
+
+def desk_draft(sensor, default):
+    return ("propose_automation", {"name": "Desk lamp by brightness", "description": "As bright as needed.",
+                                   "yaml": BY_BRIGHTNESS % (sensor, default)})
+
+
+@scripted(
+    [("try_template", {"template": "{{ 100 - states('sensor.desk_illuminance') | float(0) }}"})],
+    [desk_draft("desk_lux", "")],
+    [desk_draft("desk_illuminance", "(0)")],
+    ["Shall I add it?"], create_draft, ["Added."],
+)
+def test_tries_a_template_before_showing_it(home, chat, request):
+    chat.say("When I sit down at my desk, turn on the desk lamp at 100 percent minus what the desk "
+             "light sensor reads. So if it reads 30, the lamp goes to 70 percent.")
+    assert "try_template" in chat.tool_calls()
+    if not request.config.getoption("--live"):
+        assert '{"result": 80.0}' in chat.tool_results()
+        assert "float got invalid input 'unknown'" in chat.tool_results(), "a failing template must not reach the user"
+        assert "Its templates on the current states" in chat.tool_results()
+    assert "desk_illuminance" in chat.draft["yaml"]
+    chat.confirm()
+    home.set_sensor("sensor.desk_illuminance", "60")
+    home.set_sensor("binary_sensor.desk_occupancy", "on")
+    wait_until(lambda: home.brightness("light.desk_lamp") == 102, 10, "the lamp to go to 40 percent")
+
+
+@scripted(
+    [("get_activity", {"entity_ids": ["light.shed_lamp"]}),
+     ("get_action_history", {"entity_id": "light.shed_lamp", "hours": 1})],
+    ["Your automation did tell the shed lamp to turn on, but the lamp didn't react. Check its power."],
+)
+def test_tells_a_deaf_device_from_a_broken_automation(home, chat):
+    home.add_automation("shed_light", {
+        "alias": "Shed lamp on motion", "conditions": [],
+        "triggers": [{"trigger": "state", "entity_id": "binary_sensor.hallway_motion", "to": "on"}],
+        "actions": [{"action": "light.turn_on", "target": {"entity_id": "light.shed_lamp"}}]})
+    home.set_sensor("binary_sensor.hallway_motion", "on")
+    time.sleep(1)
+    chat.say("I just walked through the hallway and the shed lamp didn't come on. Did the automation even "
+             "try to turn it on, or is it the lamp?")
+    assert "get_action_history" in chat.tool_calls()
+    assert "light.turn_on" in chat.tool_results() and "Shed lamp on motion" in chat.tool_results()
+    assert home.rewritten() == {}, "the automation is fine"

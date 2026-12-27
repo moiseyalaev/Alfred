@@ -50,6 +50,8 @@ A request goes like this:
    | `test_automation` | Play made-up scenarios against an automation or script in a simulated home |
    | `diagnose` | Explain why an automation did or didn't run, from Home Assistant's traces |
    | `get_activity` | List a device's recent changes and what caused each one |
+   | `get_action_history` | List the actions Home Assistant was asked to do, with their data and what asked for them, also when the device didn't react (needs Home Assistant 2026.11 or later) |
+   | `try_template` | Show what a template gives on the current states, before it goes into an automation |
    | `check_connections` | List integrations that aren't running, devices that are offline, new devices that were discovered, and open repairs |
    | `read_logs` | Read Home Assistant's warnings and errors, the log of an app (add-on), the Supervisor or the host, or this app's own log, with secrets removed |
    | `repair_connection` | Reconnect or turn on an integration, restart an app or restart Home Assistant, each after you confirm |

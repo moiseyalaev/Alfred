@@ -230,6 +230,21 @@ async def check_config(parts: dict) -> dict[str, dict]:
     return r.json()
 
 
+async def render_templates(templates: list[str], variables: Optional[dict] = None) -> list[dict]:
+    """What each template (20 at most) gives on the current states: {result} or {error}, and any {warnings}."""
+    r = await get_client().post(
+        f"{settings.bridge_url}/templates", json={"templates": templates, "variables": variables}, timeout=30)
+    r.raise_for_status()
+    return r.json()
+
+
+async def get_action_calls(hours: float) -> list[dict]:
+    """The actions Home Assistant was asked to do in the last `hours` hours, oldest first."""
+    r = await get_client().get(f"{settings.bridge_url}/action-calls", params={"hours": hours}, timeout=30)
+    r.raise_for_status()
+    return r.json()
+
+
 async def understand(text: str) -> Optional[dict]:
     """What Home Assistant's own voice assistant makes of a sentence. Nothing is carried out.
 

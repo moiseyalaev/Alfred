@@ -372,6 +372,20 @@ func (h *Handler) Logbook(w http.ResponseWriter, r *http.Request) {
 	w.Write(body)
 }
 
+// ActionCalls returns the actions HA was asked to do, and by what: GET /action-calls?hours=24.
+func (h *Handler) ActionCalls(w http.ResponseWriter, r *http.Request) {
+	if h.client == nil {
+		http.Error(w, "ha client unavailable", http.StatusBadGateway)
+		return
+	}
+	calls, err := h.client.FetchActionCalls(lookback(r))
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadGateway)
+		return
+	}
+	writeJSON(w, http.StatusOK, calls)
+}
+
 // Traces returns HA's stored execution traces for one automation or script:
 // GET /traces?domain=automation&id=123. Without an id, one short line per run of all of them.
 func (h *Handler) Traces(w http.ResponseWriter, r *http.Request) {

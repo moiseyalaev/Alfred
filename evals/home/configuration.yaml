@@ -37,6 +37,8 @@ template:
       - {name: Reading Lamp, unique_id: reading_lamp, turn_on: [], turn_off: [], set_level: []}
       - {name: Hallway Light, unique_id: hallway_light, turn_on: [], turn_off: [], set_level: []}
       - {name: Porch Light, unique_id: porch_light, turn_on: [], turn_off: [], set_level: []}
+      # Takes every command and never does anything, like a lamp without power
+      - {name: Shed Lamp, unique_id: shed_lamp, state: "{{ false }}", turn_on: [], turn_off: []}
   - switch:
       - {name: Living Room Heater, unique_id: living_room_heater, turn_on: [], turn_off: []}
       - {name: Coffee Machine, unique_id: coffee_machine, turn_on: [], turn_off: []}
