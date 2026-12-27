@@ -6,6 +6,7 @@ import useStatus from './hooks/useStatus'
 import idForChat from './hooks/idForChat'
 import useFollowEnd from './hooks/useFollowEnd'
 import useHome from './hooks/useHome'
+import useHomeMap from './hooks/useHomeMap'
 import useLastPlace from './hooks/useLastPlace'
 import useWorkshop from './hooks/useWorkshop'
 import { summarize } from './hooks/deviceControls'
@@ -82,6 +83,7 @@ export default function App({ user, onUserChange, onSignOut }) {
   const voice = useVoice()
 
   const home = useHome({ isShown: view === 'home', isAdmin })
+  const homeMap = useHomeMap({ isAdmin, isShown: view === 'home', rooms: home.rooms })
   const { refresh } = home
   useEffect(() => {
     if (!chat.isStreaming) refresh() // the reply may have changed something
@@ -318,6 +320,8 @@ export default function App({ user, onUserChange, onSignOut }) {
         <PhoneHome
           key={homeVisit}
           home={home}
+          homeMap={homeMap}
+          onAsk={ask}
           isAdmin={isAdmin}
           talk={talk}
           onCloseTalk={() => setIsTalking(false)}
@@ -329,6 +333,8 @@ export default function App({ user, onUserChange, onSignOut }) {
       {view === 'home' && !isPhone && (
         <HomeView
           home={home}
+          homeMap={homeMap}
+          onAsk={ask}
           isAdmin={isAdmin}
           talk={talk}
           onCloseTalk={() => setIsTalking(false)}

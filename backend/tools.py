@@ -13,6 +13,7 @@ from . import admin_only
 from . import bridge_client as bridge
 from . import connections
 from . import devices
+from . import house_map
 from . import logs
 from . import organize
 from . import repairs
@@ -32,6 +33,7 @@ _SUPERVISOR_LOGS = {"home_assistant_full": "core", "supervisor": "supervisor", "
 TOOLS = [
     devices.TOOL,
     organize.TOOL,
+    house_map.TOOL,
     {
         "name": "get_entity_details",
         "description": (
@@ -626,7 +628,7 @@ GET_HELP = {
 # Everything that drafts or diagnoses is left to the expert, and so is any tool added later
 # that isn't listed here.
 _CHAT_TOOL_NAMES = {
-    "control_device", "organize_home", "get_entity_details", "find_entities", "list_existing",
+    "control_device", "organize_home", "get_entity_details", "find_entities", "read_home_map", "list_existing",
     "read_existing", "get_history", "choose_solution", "create_automation", "create_script",
     "create_scene",
 }
@@ -692,6 +694,16 @@ async def dispatch(block, session: dict, confirmed: bool, *, is_admin: bool, rea
 
     if name == "organize_home":
         return await devices.organize_home(inp, session, is_admin=is_admin, always_confirm=read_outside_text)
+
+    if name == "read_home_map":
+        plan, _ = house_map.load()
+        if plan is None:
+            return "There is no map of this home yet. An admin can add one on the Home screen, under Map."
+        try:
+            entities, _ = await bridge.get_entities()
+        except Exception as e:
+            return f"Error reading the devices: {e}"
+        return house_map.in_words(plan, entities)
 
     if name in ("propose_automation", "propose_script", "propose_scene"):
         return await _propose(name.removeprefix("propose_"), inp, session)

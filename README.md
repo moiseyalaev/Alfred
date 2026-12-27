@@ -100,6 +100,7 @@ A device can also write a sentence into a log that is meant to make the agent do
 ## Features
 
 - A home screen that shows your home as a house: rooms light up with their lamps, and a tap on one gives you its devices (see below)
+- Optionally, a map of your real home in its place, with each device where it is, which Alfred can read (see [docs/home-map.md](docs/home-map.md))
 - A workshop that shows every automation in plain words, points out broken ones, and lists what is connected and what isn't (see below)
 - Control devices by typing or speaking, with the resulting state read back from Home Assistant
 - Streaming chat with an agentic tool-use loop
@@ -186,6 +187,8 @@ The controls follow the same rules as the chat: locks, garage doors and the like
 "For now" is a short list, with one button for each thing, and is for admins. First comes what looks off: a door still unlocked or a garage still open after 10 PM, a light on much longer than usual, an outdoor light on after sunrise. Then comes what you usually do by hand around this time, once you have done it on at least half of the days and five times or more. It never offers to unlock or open a door. It costs nothing, because it only counts. The second part and "longer than usual" need the history that [Ideas](#ideas-from-your-own-habits) keeps, so they stop when you turn that off.
 
 Scenes that a lamp app such as Hue brings along aren't shown. You can still ask Alfred for them by name.
+
+Admins can switch the drawing to a map of the real home, made from a robot vacuum's map or a floor plan. It shows where each device is, points out devices that are in the wrong room in Home Assistant, and lets Alfred answer questions about places and distances. See [docs/home-map.md](docs/home-map.md).
 
 ## Ideas from your own habits
 

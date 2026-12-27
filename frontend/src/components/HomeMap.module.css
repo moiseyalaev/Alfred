@@ -1,0 +1,155 @@
+.map { position: absolute; inset: 0; touch-action: none; cursor: grab; user-select: none; }
+.map:active { cursor: grabbing; }
+.shadow { fill: #000; opacity: 0.28; }
+.selected { fill: #7fb4c9; fill-opacity: 0.2; }
+.map polygon { pointer-events: none; }
+
+.pin { cursor: pointer; outline: none; }
+.head { fill: #262b36; stroke: #6a7288; stroke-width: 1.5; }
+.icon { color: #c3c8d4; pointer-events: none; }
+.stem { stroke: #9aa2b5; stroke-width: 1.3; opacity: 0.75; }
+.foot { fill: #c3c8d4; opacity: 0.8; }
+.on .head { fill: #6b5a30; stroke: var(--lit); }
+.on .icon { color: #ffe6ad; }
+.picked .head { stroke: var(--ha-blue); stroke-width: 2.5; }
+.dragged .head { fill: #1d5369; }
+.pin:focus-visible .head { stroke: var(--ha-cyan); stroke-width: 3; }
+.urgent .head { fill: #6b3f10; stroke: var(--ha-orange); }
+.urgent .icon { color: #ffd3a0; }
+.spot { cursor: pointer; outline: none; }
+.dotOnMap { fill: #aab1c2; stroke: #12151b; stroke-width: 1; }
+.spotOn .dotOnMap { fill: #ffe0a0; }
+.spotOff .dotOnMap { fill: var(--ha-orange); }
+.spot:focus-visible .dotOnMap { stroke: var(--ha-cyan); stroke-width: 3; }
+
+.compass path { stroke: var(--text-soft); stroke-width: 2; stroke-linecap: round; }
+.compass text { fill: var(--text-soft); font-size: 11px; font-weight: 600; text-anchor: middle; }
+
+.name {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  padding: 4px 6px;
+  border: 0;
+  background: none;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.15;
+  text-align: center;
+  text-shadow: 0 1px 2px #000, 0 0 5px #000;
+  cursor: pointer;
+}
+.name:disabled { color: var(--text-primary); pointer-events: none; }
+.nameOn { color: #7fd9f7; }
+.name:focus-visible { outline: 2px solid var(--ha-cyan); border-radius: 4px; }
+
+.tag {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: #0d1016;
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.tools { position: absolute; left: 12px; right: 12px; bottom: 10px; display: flex; gap: 8px; pointer-events: none; }
+.group { display: flex; border: 1px solid var(--border); border-radius: var(--radius-sm); background: rgba(28, 30, 36, 0.94); overflow: hidden; pointer-events: auto; }
+.group button {
+  min-width: 42px;
+  min-height: 42px;
+  padding: 0 11px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 0;
+  background: none;
+  color: var(--text-soft);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.group button[aria-pressed='true'] { background: #343b49; color: var(--text-primary); }
+.group button:disabled { opacity: 0.4; }
+.group button:focus-visible { outline: 2px solid var(--ha-blue); outline-offset: -2px; }
+.edit { margin-left: auto; }
+
+.switch { position: absolute; z-index: 5; top: 12px; right: 12px; pointer-events: none; }
+
+.panel { display: grid; gap: 10px; }
+.help, .ask p { font-size: 14px; line-height: 1.45; }
+.small { font-size: 13px; font-weight: 500; color: var(--text-soft); }
+.ask { display: grid; gap: 10px; padding: 12px; border: 1px solid #2b5c70; border-radius: var(--radius); background: #1b2a33; }
+.ask span { display: flex; flex-wrap: wrap; gap: 8px; }
+.ask button, .why button, .chosen button {
+  min-height: 44px;
+  padding: 0 14px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-hover);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+.ask .yes { border-color: transparent; background: var(--ha-blue-dark); color: #06151c; font-weight: 600; }
+
+.findings { list-style: none; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-card); overflow: hidden; }
+.findings li + li { border-top: 1px solid var(--border); }
+.shown { background: #242934; }
+.finding { width: 100%; min-height: 48px; padding: 8px 12px; display: flex; align-items: center; gap: 11px; border: 0; background: none; color: var(--text-primary); font: inherit; font-size: 14.5px; font-weight: 500; line-height: 1.3; text-align: left; cursor: pointer; }
+.dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--lit); }
+.wrong { background: var(--ha-orange); }
+.why { padding: 0 12px 12px 32px; display: grid; gap: 10px; justify-items: start; font-size: 14px; line-height: 1.45; color: #c3c7d2; }
+.finding:focus-visible, .why button:focus-visible, .ask button:focus-visible { outline: 2px solid var(--ha-blue); outline-offset: -2px; }
+
+@media (max-width: 640px) {
+  .tools { left: 8px; right: 8px; bottom: 6px; gap: 6px; }
+  .name { font-size: 11.5px; padding: 2px; }
+  .switch { right: 8px; }
+}
+.here { fill-opacity: 0.4; }
+.handle { cursor: grab; outline: none; }
+.handle circle + circle { fill: var(--ha-blue-dark); stroke: #0d1016; stroke-width: 2; }
+.handle svg { color: #06151c; pointer-events: none; }
+.handle:focus-visible circle + circle { stroke: #fff; }
+.tabs { justify-self: start; }
+.search { min-height: 44px; padding: 0 12px; display: flex; align-items: center; gap: 9px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-input); color: var(--text-soft); }
+.search input { flex: 1; min-width: 0; height: 42px; border: 0; outline: none; background: none; color: var(--text-primary); font: inherit; font-size: 16px; }
+.search:focus-within { border-color: var(--ha-blue); }
+.adds { list-style: none; }
+.adds li + li { border-top: 1px solid var(--border); }
+.adds button { width: 100%; min-height: 46px; padding: 4px 6px; display: flex; align-items: center; gap: 11px; border: 0; background: none; color: var(--text-soft); font: inherit; text-align: left; cursor: pointer; }
+.adds button:hover { background: var(--bg-hover); }
+.adds span { flex: 1; min-width: 0; font-size: 14.5px; line-height: 1.3; color: var(--text-primary); }
+.adds small { margin-left: 8px; font-size: 13px; color: var(--text-soft); }
+.ghost { position: fixed; z-index: 50; transform: translate(-50%, -140%); padding: 4px 10px; border-radius: 7px; background: var(--ha-blue-dark); color: #06151c; font-size: 13px; font-weight: 600; pointer-events: none; }
+.chosen { display: grid; gap: 8px; font-size: 14.5px; }
+.chosen span { display: flex; flex-wrap: wrap; gap: 8px; }
+.sizes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.size { display: grid; gap: 4px; font-size: 13px; color: var(--text-soft); }
+.size input { width: 100%; min-width: 0; height: 44px; padding: 0 11px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-input); color: var(--text-primary); font: inherit; font-size: 16px; }
+.size input:focus { outline: none; border-color: var(--ha-blue); }
+.size input[aria-invalid='true'] { border-color: var(--ha-orange); }
+.adds button:focus-visible, .chosen button:focus-visible { outline: 2px solid var(--ha-blue); outline-offset: -2px; }
+.add { min-height: 46px; padding: 0 14px; display: flex; align-items: center; gap: 9px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-hover); color: var(--text-primary); font: inherit; font-size: 14.5px; cursor: pointer; }
+.add small { margin-left: auto; font-size: 13px; color: var(--text-soft); }
+.add:focus-visible { outline: 2px solid var(--ha-blue); outline-offset: -2px; }
+
+.text { width: 100%; height: 7rem; padding: 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-input); color: var(--text-primary); font: 13px/1.4 monospace; resize: vertical; }
+.problem { font-size: 14px; line-height: 1.4; color: var(--ha-orange); }
+.empty { position: absolute; inset: 0; display: grid; place-items: center; padding: 60px 24px; text-align: center; color: var(--text-soft); }
+.more { font-size: 14px; }
+.more summary { min-height: 44px; display: flex; align-items: center; color: var(--text-soft); cursor: pointer; }
+.more > div { display: grid; gap: 10px; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; }
+.picture { position: relative; height: 100%; }
+.help a { color: var(--ha-blue); }

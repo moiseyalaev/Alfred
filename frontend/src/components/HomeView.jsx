@@ -6,7 +6,7 @@ import Activity from './Activity'
 import Conversation from './Conversation'
 import DeviceRow from './DeviceRow'
 import ForNow from './ForNow'
-import House from './House'
+import HomePicture, { AboutMap } from './HomePicture'
 import styles from './HomeView.module.css'
 
 const ROOM_KEY = 'home_room' // the room shown last
@@ -17,7 +17,7 @@ function startingRoom(rooms) {
 }
 
 /** The home screen on a computer: the house, the selected room's devices and what happened lately. */
-export default function HomeView({ home, isAdmin, talk, onCloseTalk, onOpenChat, problems, onOpenWorkshop, input }) {
+export default function HomeView({ home, homeMap, onAsk, isAdmin, talk, onCloseTalk, onOpenChat, problems, onOpenWorkshop, input }) {
   const { rooms, scenes, forNow, asking, answer, press } = home
 
   const [picked, setPicked] = useState(() => localStorage.getItem(ROOM_KEY))
@@ -39,7 +39,7 @@ export default function HomeView({ home, isAdmin, talk, onCloseTalk, onOpenChat,
       <div className={styles.main}>
         <div className={styles.house}>
           {room && (
-            <House rooms={rooms} selected={room.name} onSelect={pick} isNight={home.isNight} weather={home.weather} />
+            <HomePicture home={homeMap} isAdmin={isAdmin} rooms={rooms} selected={room.name} onSelect={pick} isNight={home.isNight} weather={home.weather} />
           )}
           {rooms?.length === 0 && <p className={styles.empty}>There are no lights, switches or other devices in Home Assistant yet.</p>}
           {!rooms && error && <p className={styles.empty}>{error}</p>}
@@ -62,13 +62,19 @@ export default function HomeView({ home, isAdmin, talk, onCloseTalk, onOpenChat,
         {talk && <Conversation talk={talk} onOpenChat={onOpenChat} onClose={onCloseTalk} />}
         {rooms && error && <p className={styles.error} role="alert">{error}</p>}
         {asking && <ActionConfirm key={asking.id} actions={[asking.text]} byVoiceAt={asking.by_voice_at} onAnswer={answer} />}
+        {homeMap.isOn && (
+          <section className={styles.now}>
+            <h2 className={styles.heading}>{homeMap.isEditing ? 'Edit the map' : 'On the map'}</h2>
+            <AboutMap home={homeMap} selected={room?.name} onPress={press} onAsk={onAsk} />
+          </section>
+        )}
         {isAdmin && forNow.length > 0 && (
           <section className={styles.now}>
             <h2 className={styles.heading}>For now</h2>
             <ForNow rows={forNow} onPress={press} />
           </section>
         )}
-        {room && (
+        {room && !homeMap.isEditing && (
           <section>
             <div className={styles.roomHeader}>
               <h2 className={styles.roomName}>{room.name || 'Other devices'}</h2>
