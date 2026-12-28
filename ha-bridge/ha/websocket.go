@@ -1,10 +1,12 @@
 package ha
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
+	"net/http"
 	"strings"
 	"time"
 
@@ -21,8 +23,7 @@ type RegistryClient struct {
 	token string
 	cache *RegistryCache
 
-	minBackoff time.Duration
-	maxBackoff time.Duration
+	timing streamTiming
 }
 
 // NewRegistryClient creates a new RegistryClient.
@@ -32,8 +33,7 @@ func NewRegistryClient(haURL, token string, cache *RegistryCache) *RegistryClien
 		token: token,
 		cache: cache,
 
-		minBackoff: time.Second,
-		maxBackoff: 60 * time.Second,
+		timing: defaultStreamTiming,
 	}
 }
 
@@ -41,15 +41,15 @@ func NewRegistryClient(haURL, token string, cache *RegistryCache) *RegistryClien
 // fetches all registries, then waits before reconnecting on failure. The wait
 // grows with each failure in a row and starts over once the registries load.
 func (rc *RegistryClient) Run() {
-	backoff := rc.minBackoff
+	backoff := rc.timing.minBackoff
 	for {
 		loaded, err := rc.connect()
 		if loaded {
-			backoff = rc.minBackoff
+			backoff = rc.timing.minBackoff
 		}
 		log.Printf("registry client: error: %v — retrying in %s", err, backoff)
 		time.Sleep(backoff)
-		backoff = min(backoff*2, rc.maxBackoff)
+		backoff = min(backoff*2, rc.timing.maxBackoff)
 	}
 }
 
@@ -76,7 +76,7 @@ func (rc *RegistryClient) connect() (loaded bool, err error) {
 	log.Printf("registry client: authenticated")
 
 	// Subscribe first, so that a change made while the registries are read isn't missed.
-	session := &registrySession{conn: conn}
+	session := &registrySession{conn: conn, readTimeout: rc.timing.readTimeout}
 	for _, registry := range []string{"area", "device", "entity", "floor"} {
 		if _, err := session.request("subscribe_events", registry+"_registry_updated"); err != nil {
 			return false, fmt.Errorf("subscribe: %w", err)
@@ -86,6 +86,11 @@ func (rc *RegistryClient) connect() (loaded bool, err error) {
 	if err := session.load(rc.cache); err != nil {
 		return false, err
 	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	// From here on only pingLoop writes to conn.
+	go pingLoop(ctx, conn, rc.timing.pingEvery, session.lastID+1)
 
 	// Hold the connection open until it drops or something is renamed or moved.
 	// Reconnecting then reads everything again.
@@ -102,9 +107,14 @@ type registrySession struct {
 	conn    *websocket.Conn
 	lastID  int
 	changed bool
+	// How long HA may be silent before the connection is considered dead; 0 leaves the deadline to the caller.
+	readTimeout time.Duration
 }
 
 func (s *registrySession) read() (wsMessage, error) {
+	if s.readTimeout > 0 {
+		s.conn.SetReadDeadline(time.Now().Add(s.readTimeout))
+	}
 	var msg wsMessage
 	err := s.conn.ReadJSON(&msg)
 	s.changed = s.changed || msg.Type == "event"
@@ -172,7 +182,8 @@ func dialHA(haURL, token string) (*websocket.Conn, error) {
 	wsURL := toWSURL(haURL) + "/api/websocket"
 	log.Printf("ha websocket: connecting to %s", wsURL)
 
-	conn, _, err := websocket.DefaultDialer.Dial(wsURL, nil)
+	dialer := websocket.Dialer{Proxy: http.ProxyFromEnvironment, HandshakeTimeout: handshakeTimeout}
+	conn, _, err := dialer.Dial(wsURL, nil)
 	if err != nil {
 		return nil, fmt.Errorf("dial: %w", err)
 	}

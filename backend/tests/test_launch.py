@@ -35,6 +35,28 @@ def started(monkeypatch):
     return Service.commands
 
 
+def test_starts_only_the_service_that_ended_again(monkeypatch, tmp_path, capsys):
+    """The bridge is killed after it ran for a while. The backend goes on, and what ends at once ends the app."""
+    started, now = [], [0.0]
+
+    class Running(Service):
+        def __init__(self, command, cwd, env):
+            started.append("bridge" if command[0] == launch.BRIDGE else "backend")
+            self.ends = {1: (100, -9), 3: (110, 1)}.get(len(started), (float("inf"), None))
+
+        def poll(self):
+            return self.ends[1] if now[0] >= self.ends[0] else None
+
+    monkeypatch.setattr(launch.subprocess, "Popen", Running)
+    monkeypatch.setattr(launch, "_wait_for_bridge", Mock())
+    monkeypatch.setattr(launch.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(launch.time, "sleep", lambda seconds: now.__setitem__(0, now[0] + seconds))
+    assert launch.run({}) == 1
+    assert started == ["bridge", "backend", "bridge"]
+    said = capsys.readouterr().out
+    assert "memory ran out" in said and "soon after its start (exit code 1)" in said
+
+
 def test_only_this_computer_gets_in_by_default(started):
     launch.run({})
     bridge, backend = started

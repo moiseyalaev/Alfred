@@ -183,5 +183,9 @@ async def read_new(entities: list[dict], look: float) -> int:
 def since(days: float = KEEP_DAYS) -> list[dict]:
     """Every change kept from the last `days` days, oldest first: {t, id, state, by, cause}."""
     with open_db() as conn:
-        rows = conn.execute("SELECT * FROM changes WHERE at > ? ORDER BY at", (time.time() - days * 86400,)).fetchall()
-    return [dict(zip(("t", "id", "state", "by", "cause"), row, strict=True)) for row in rows]
+        rows = conn.execute("SELECT * FROM changes WHERE at > ? ORDER BY at", (time.time() - days * 86400,))
+        # The same few words come back in up to MAX_ROWS rows, so each is kept in memory once
+        words: dict[str | None, str | None] = {}
+        return [{"t": at, "id": words.setdefault(i, i), "state": words.setdefault(state, state),
+                 "by": words.setdefault(who, who), "cause": words.setdefault(cause, cause)}
+                for at, i, state, who, cause in rows]

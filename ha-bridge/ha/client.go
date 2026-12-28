@@ -19,6 +19,7 @@ type Client struct {
 	token   string
 	cache   *Cache
 	http    *http.Client
+	slow    *http.Client // for what a small or busy device needs longer for
 
 	supervisorURL string // empty: reach it through Home Assistant
 
@@ -33,6 +34,8 @@ func NewClient(baseURL, token string, cache *Cache) *Client {
 		token:   token,
 		cache:   cache,
 		http:    &http.Client{Timeout: 10 * time.Second},
+		// backend/bridge_client.py waits longer than this
+		slow: &http.Client{Timeout: 25 * time.Second},
 
 		pollInterval:    10 * time.Second,
 		refreshInterval: 5 * time.Minute,
@@ -170,7 +173,7 @@ func (c *Client) fetchConfig(kind, id string) (map[string]interface{}, error) {
 	if err != nil {
 		return nil, err
 	}
-	resp, err := c.http.Do(req)
+	resp, err := c.slow.Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -251,7 +254,7 @@ func (c *Client) post(path string, body io.Reader) (int, []byte, error) {
 	if err != nil {
 		return 0, nil, err
 	}
-	resp, err := c.http.Do(req)
+	resp, err := c.slow.Do(req)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -274,7 +277,7 @@ func (c *Client) FetchHistory(entityIDs []string, since time.Time) (json.RawMess
 	if err != nil {
 		return nil, err
 	}
-	resp, err := c.http.Do(req)
+	resp, err := c.slow.Do(req)
 	if err != nil {
 		return nil, err
 	}

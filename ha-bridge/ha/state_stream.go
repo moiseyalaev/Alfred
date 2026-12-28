@@ -97,7 +97,7 @@ func (c *Client) streamStates(ctx context.Context) (synced bool, err error) {
 		return false, fmt.Errorf("get_states: %w", err)
 	}
 	// From here on only pingLoop writes to conn.
-	go pingLoop(ctx, conn, c.stream.pingEvery)
+	go pingLoop(ctx, conn, c.stream.pingEvery, firstPingID)
 
 	subscribed := false
 	for {
@@ -139,10 +139,10 @@ func (c *Client) streamStates(ctx context.Context) (synced bool, err error) {
 }
 
 // pingLoop keeps traffic flowing so that a dead connection hits the read timeout.
-func pingLoop(ctx context.Context, conn *websocket.Conn, every time.Duration) {
+func pingLoop(ctx context.Context, conn *websocket.Conn, every time.Duration, firstID int) {
 	ticker := time.NewTicker(every)
 	defer ticker.Stop()
-	for id := firstPingID; ; id++ {
+	for id := firstID; ; id++ {
 		select {
 		case <-ctx.Done():
 			return

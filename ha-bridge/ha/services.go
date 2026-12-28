@@ -42,7 +42,7 @@ func (c *Client) CallService(domain, service string, entityIDs []string, data ma
 	if err != nil {
 		return nil, err
 	}
-	resp, err := c.http.Do(req)
+	resp, err := c.slow.Do(req)
 	if err != nil {
 		return nil, err
 	}

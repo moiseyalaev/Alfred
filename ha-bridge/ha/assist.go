@@ -65,7 +65,7 @@ func (c *Client) ListenToAssist(ctx context.Context, onQuestion func(json.RawMes
 		return err
 	}
 	// From here on only pingLoop writes to conn.
-	go pingLoop(ctx, conn, c.stream.pingEvery)
+	go pingLoop(ctx, conn, c.stream.pingEvery, firstPingID)
 
 	for {
 		conn.SetReadDeadline(time.Now().Add(c.stream.readTimeout))

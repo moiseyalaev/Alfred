@@ -192,8 +192,21 @@ def _add_key(problem: str) -> str:
     return f"{problem} {where} You get a key at [platform.claude.com](https://platform.claude.com/settings/keys)."
 
 
-async def _explain_key_problems(reply: AsyncIterator[str]) -> AsyncIterator[str]:
-    """Pass a reply on, or say what to do when the Claude API key is missing or refused."""
+def _claude_problem(exc: anthropic.APIError) -> str | None:
+    """What to tell someone when it isn't Alfred's fault and trying again helps."""
+    if isinstance(exc, anthropic.APIConnectionError):  # also when it took too long
+        return "The connection to Claude was lost. Check the internet connection and try again."
+    # An error in the middle of an answer comes without a status of its own
+    kind = ((exc.body or {}).get("error") or {}).get("type") if isinstance(exc.body, dict) else None
+    if isinstance(exc, anthropic.RateLimitError) or kind == "rate_limit_error":
+        return "Claude gets too many requests from your account right now. Try again in a minute."
+    if isinstance(exc, anthropic.InternalServerError) or kind in ("overloaded_error", "api_error"):
+        return "Claude is overloaded right now. This isn't your home or Alfred. Try again in a minute."
+    return None
+
+
+async def _explain_problems(reply: AsyncIterator[str]) -> AsyncIterator[str]:
+    """Pass a reply on, or say what is wrong when Claude can't be asked."""
     if settings.anthropic_api_key:
         try:
             async for chunk in reply:
@@ -202,6 +215,12 @@ async def _explain_key_problems(reply: AsyncIterator[str]) -> AsyncIterator[str]
         except anthropic.AuthenticationError:
             log.warning("Claude refused the API key")
             text = _add_key("Claude did not accept the Anthropic API key.")
+        except anthropic.APIError as exc:
+            if not (problem := _claude_problem(exc)):
+                raise
+            log.warning("Claude could not answer: %r", exc)
+            yield f"data: {json.dumps({'error': problem})}\n\n"
+            return
     else:
         text = _add_key("I need an Anthropic API key before I can answer.")
     yield f"data: {json.dumps({'text': text})}\n\n"
@@ -228,7 +247,7 @@ async def _stream_model(
         role, prompts = MEMBER, {"member": build_member_prompt(entities, registry_available)}
     turn_context = build_turn_context(entities, session.get("pending_automation"), await _describe(user, sees_all),
                                       spoken=spoken)
-    return _explain_key_problems(stream_chat(
+    return _explain_problems(stream_chat(
         session, prompts, turn_context, confirmed=confirmed, save=lambda: save_session(session_id),
         role=role, stop=stop,
     ))
