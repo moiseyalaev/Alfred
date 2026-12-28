@@ -20,5 +20,6 @@ export function readPlace(stored, isAdmin) {
     workshopItem: place.workshopItem ?? null,
     phoneTab: known(place.phoneTab, PHONE_TABS),
     draftId: place.draftId ?? null, // the draft they had already seen
+    text: typeof place.text === 'string' ? place.text : '', // written but not sent
   }
 }

@@ -1,7 +1,7 @@
 import { useState, useCallback, useRef, useEffect } from 'react'
 import { joinResults } from './transcript'
 import record, { findEngines, warmUp } from './recordedSpeech'
-import { isHomeAssistantApp, isWebView } from './webView'
+import { homeAssistantApp, isWebView } from './webView'
 
 // Pages shown inside another app have it too, but it depends on the phone's default recognizer.
 // That can be Home Assistant's own, which refuses every request.
@@ -14,11 +14,23 @@ const IS_ANDROID = /Android/i.test(navigator.userAgent)
 // The browser may still correct the last words after Stop; don't wait longer than this
 const STOP_TIMEOUT_MS = 1500
 
-const IS_HOME_ASSISTANT_APP = isHomeAssistantApp(navigator.userAgent)
+const HOME_ASSISTANT_APP = homeAssistantApp(navigator.userAgent)
 
-const INSECURE_MESSAGE = IS_HOME_ASSISTANT_APP
-  ? "The microphone only works over HTTPS. In Home Assistant's settings, open Companion app and your server. Under Home Assistant URL, turn on Home Assistant Cloud (or Link), then clear the internal connection URL. Until then, use the microphone key on your keyboard."
-  : 'Browsers only allow the microphone over HTTPS. Open Alfred at an HTTPS address, or use the microphone key on your keyboard.'
+// How to give the page HTTPS, with the names that each of Home Assistant's apps uses in its settings
+const APPLE_STEPS = 'choose your server. Under External URL, turn on Home Assistant Cloud (or Link) and save. Then clear the Internal URL, save, and reopen the app.'
+const INSECURE_MESSAGE = {
+  android: "The microphone only works over HTTPS. In Home Assistant's settings, open Companion app and your server. Under Home Assistant URL, turn on Home Assistant Cloud (or Link), then clear the internal connection URL. Until then, use the microphone key on your keyboard.",
+  mac: `The microphone only works over HTTPS. In the Mac's menu bar, open Home Assistant, then Preferences, and ${APPLE_STEPS} Until then, use your Mac's own dictation.`,
+  ios: `The microphone only works over HTTPS. In Home Assistant's settings, open Companion app and ${APPLE_STEPS} Until then, use the microphone key on your keyboard.`,
+}[HOME_ASSISTANT_APP]
+  ?? 'Browsers only allow the microphone over HTTPS. Open Alfred at an HTTPS address, or use the microphone key on your keyboard.'
+
+const BLOCKED_MESSAGE = {
+  android: "Microphone access is blocked. Allow it for the Home Assistant app in your phone's settings.",
+  mac: 'Microphone access is blocked. In System Settings, open Privacy & Security, then Microphone, and turn on Home Assistant.',
+  ios: 'Microphone access is blocked. Allow it for the Home Assistant app in the Settings app of this device.',
+}[HOME_ASSISTANT_APP]
+  ?? 'Microphone access is blocked. Allow it for this site in your browser settings.'
 
 const NO_ENGINE_MESSAGE =
   'Nothing here can turn speech into text yet. In Home Assistant, open Settings, then Voice assistants, and choose a speech-to-text engine for your assistant. Until then, use the microphone key on your keyboard.'
@@ -30,9 +42,7 @@ const LOCAL_GONE_MESSAGES = {
 }
 
 const ERROR_MESSAGES = {
-  'not-allowed': IS_HOME_ASSISTANT_APP
-    ? "Microphone access is blocked. Allow it for the Home Assistant app in your phone's settings."
-    : 'Microphone access is blocked. Allow it for this site in your browser settings.',
+  'not-allowed': BLOCKED_MESSAGE,
   'service-not-allowed': 'This browser does not allow speech recognition here.',
   'no-speech': "I didn't hear anything. Tap the microphone to try again.",
   'audio-capture': 'No microphone was found.',
@@ -230,7 +240,7 @@ export default function useVoice() {
     voiceEnabled,
     isSpeaking,
     // In Home Assistant's app the button is always there, to say what is missing
-    hasRecognition: engines.length > 0 || IS_HOME_ASSISTANT_APP,
+    hasRecognition: engines.length > 0 || HOME_ASSISTANT_APP !== null,
     speechEngines: engines,
     canReadAloud: !!window.speechSynthesis,
     speechEngine,

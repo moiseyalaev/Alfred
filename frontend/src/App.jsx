@@ -42,7 +42,8 @@ const WAITING_REPLY = { role: 'assistant', content: '', isStreaming: true }
 export default function App({ user, onUserChange, onSignOut }) {
   const isAdmin = user.role === 'admin'
   const chat = useChat(user.id)
-  const [scrollRef, jumpToEnd] = useFollowEnd(chat)
+  const chatRef = useFollowEnd(chat, `alfred-chat-place-${user.id}`)
+  const talkRef = useFollowEnd(chat)
   const [lastPlace, rememberPlace] = useLastPlace(user.id, isAdmin)
 
   const { version, registryAvailable, isOutdated } = useStatus()
@@ -66,7 +67,7 @@ export default function App({ user, onUserChange, onSignOut }) {
     setHasReturned(chat.hasReturned)
     setIsTalking(view === 'home') // or nothing there would show that Alfred is still at it
   }
-  const [text, setText] = useState('') // in the message box, which every screen has
+  const [text, setText] = useState(lastPlace.text) // in the message box, which every screen has
   if (chat.pendingAutomation !== shownAutomation) {
     setShownAutomation(chat.pendingAutomation)
     if (chat.pendingAutomation?.isRestored && chat.pendingAutomation.id === lastPlace.draftId) {
@@ -104,18 +105,13 @@ export default function App({ user, onUserChange, onSignOut }) {
   useEffect(() => {
     // Until the conversation is back, the draft and its tab are still the remembered ones
     const draft = draftId ? { draftId, phoneTab } : chat.isLoading ? { draftId: lastPlace.draftId, phoneTab: lastPlace.phoneTab } : {}
-    rememberPlace({ view, workshopTab, workshopItem, ...draft })
-  }, [view, workshopTab, workshopItem, draftId, phoneTab, chat.isLoading, lastPlace, rememberPlace])
+    rememberPlace({ view, workshopTab, workshopItem, text, ...draft })
+  }, [view, workshopTab, workshopItem, text, draftId, phoneTab, chat.isLoading, lastPlace, rememberPlace])
 
   const openChat = useCallback(() => {
     setView('chat')
     setIsTalking(false)
   }, [])
-
-  // A hidden pane can't scroll, so catch up when the chat tab is shown again
-  useEffect(() => {
-    if (isPhone && phoneTab === 'chat') jumpToEnd()
-  }, [isPhone, phoneTab, view, jumpToEnd])
 
   // Speak the last assistant message once streaming completes
   useEffect(() => {
@@ -237,7 +233,7 @@ export default function App({ user, onUserChange, onSignOut }) {
 
   const chatPane = (
     <div className={styles.chatPane}>
-      <div className={styles.chatScroll} ref={view === 'chat' ? scrollRef : null}>
+      <div className={styles.chatScroll} ref={chatRef}>
         {isEmpty ? !chat.isLoading && (
           <EmptyState onSuggestion={chat.send} isAdmin={isAdmin} />
         ) : (
@@ -254,7 +250,7 @@ export default function App({ user, onUserChange, onSignOut }) {
   // The home screen shows what was asked there last, and the answer
   const lastAsked = rows.findLastIndex(m => m.role === 'user')
   const talk = isTalking && (
-    <div className={styles.talk} ref={scrollRef}>
+    <div className={styles.talk} ref={talkRef}>
       {rows.slice(Math.max(lastAsked, 0)).map(renderRow)}
       {latest}
     </div>
@@ -383,62 +379,64 @@ export default function App({ user, onUserChange, onSignOut }) {
         onCancel={() => setEditing(null)}
       />
 
-      {/* Stays mounted, which keeps edits to the draft */}
-      {showPanel ? (
+      {/* Stays mounted, which keeps edits to the draft and whatever is open or half filled in in the chat */}
+      <div
+        ref={splitContainerRef}
+        className={styles.splitContainer}
+        style={{ flexDirection: splitDir === 'horizontal' ? 'row' : 'column', display: view === 'chat' ? undefined : 'none' }}
+      >
+        {/* Chat pane */}
         <div
-          ref={splitContainerRef}
-          className={styles.splitContainer}
-          style={{ flexDirection: splitDir === 'horizontal' ? 'row' : 'column', display: view === 'chat' ? undefined : 'none' }}
+          className={styles.splitChat}
+          style={
+            !showPanel
+              ? { flex: 1 }
+              : isPhone
+              ? { flex: 1, display: phoneTab === 'chat' ? undefined : 'none' }
+              : splitDir === 'horizontal'
+              ? { width: `${splitRatio}%` }
+              : { height: `${splitRatio}%` }
+          }
         >
-          {/* Chat pane */}
-          <div
-            className={styles.splitChat}
-            style={
-              isPhone
-                ? { flex: 1, display: phoneTab === 'chat' ? undefined : 'none' }
-                : splitDir === 'horizontal'
-                ? { width: `${splitRatio}%` }
-                : { height: `${splitRatio}%` }
-            }
-          >
-            {chatPane}
-          </div>
-
-          {/* Draggable divider */}
-          <div
-            className={`${styles.divider} ${splitDir === 'horizontal' ? styles.dividerH : styles.dividerV}`}
-            style={isPhone ? { display: 'none' } : undefined}
-            onPointerDown={startDrag}
-          >
-            <button
-              className={styles.dirToggle}
-              onPointerDown={e => e.stopPropagation()}
-              onClick={toggleDirection}
-              title={splitDir === 'horizontal' ? 'Switch to top / bottom' : 'Switch to left / right'}
-            >
-              {splitDir === 'horizontal' ? '⇅' : '⇄'}
-            </button>
-          </div>
-
-          {/* Automation panel */}
-          <div
-            className={styles.splitPanel}
-            style={isPhone && phoneTab !== 'yaml' ? { display: 'none' } : undefined}
-          >
-            <AutomationPanel
-              automation={chat.pendingAutomation}
-              onConfirm={confirmDeploy}
-              onDismiss={chat.dismissAutomation}
-              onYamlChange={chat.updateEditedYaml}
-              onFixWithAI={fixWithAI}
-              isConfirming={chat.isConfirming}
-              isBusy={chat.isLoading || chat.isStreaming}
-            />
-          </div>
+          {chatPane}
         </div>
-      ) : (
-        view === 'chat' && <div className={styles.fullChat}>{chatPane}</div>
-      )}
+
+        {showPanel && (
+          <>
+            {/* Draggable divider */}
+            <div
+              className={`${styles.divider} ${splitDir === 'horizontal' ? styles.dividerH : styles.dividerV}`}
+              style={isPhone ? { display: 'none' } : undefined}
+              onPointerDown={startDrag}
+            >
+              <button
+                className={styles.dirToggle}
+                onPointerDown={e => e.stopPropagation()}
+                onClick={toggleDirection}
+                title={splitDir === 'horizontal' ? 'Switch to top / bottom' : 'Switch to left / right'}
+              >
+                {splitDir === 'horizontal' ? '⇅' : '⇄'}
+              </button>
+            </div>
+
+            {/* Automation panel */}
+            <div
+              className={styles.splitPanel}
+              style={isPhone && phoneTab !== 'yaml' ? { display: 'none' } : undefined}
+            >
+              <AutomationPanel
+                automation={chat.pendingAutomation}
+                onConfirm={confirmDeploy}
+                onDismiss={chat.dismissAutomation}
+                onYamlChange={chat.updateEditedYaml}
+                onFixWithAI={fixWithAI}
+                isConfirming={chat.isConfirming}
+                isBusy={chat.isLoading || chat.isStreaming}
+              />
+            </div>
+          </>
+        )}
+      </div>
       {isPhone && navigation}
     </>
   )
