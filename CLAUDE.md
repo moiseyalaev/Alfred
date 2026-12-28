@@ -86,6 +86,7 @@ FastAPI backend (:8000)          Python, .venv/
   ├── claude_client.py           Anthropic SDK agentic loop — streams text, dispatches tools
   ├── context_builder.py         one stable system prompt per model, plus the live context of each message
   ├── usage.py                   tokens and dollars per API request, in the sessions database
+  ├── budget.py                  the most one message may cost, over all requests of its reply
   ├── spending_alert.py          notifies through Home Assistant when spending passes another step
   ├── tools.py                   read tools + propose_*/create_* for automations, scripts and scenes
   ├── scenes.py                  scene checks, and the warning when one reaches a lock or similar
@@ -142,7 +143,11 @@ Home Assistant (:8123)
 
 **Spending alert:** `usage.record` returns the dollars to alert about when a request takes the cycle's total past a multiple of `alert_every`. It compares the total before and after, so nothing has to remember which alerts were sent. `spending_alert.py` sends it through the bridge's `POST /notify`, which reaches only `notify.mobile_app_*` and Home Assistant's own notifications. Claude has no tool for it.
 
+**Limit per message:** `_ask` asks the reply's `budget.Budget` before every request. It lowers `max_tokens` to what is left of the limit (`usage.get_message_limit`, $1 by default), or raises `OverLimit`, which ends the reply the way Stop does. Every request to Claude must go through `_ask`, or the limit misses it.
+
 **Prompt caching:** The list of the home leaves out hidden entities and settings of devices (`_is_listed`), because every request pays for it; `find_entities` finds them. `build_chat_prompt` and `build_expert_prompt` must return the same text for every message. Anything that changes (states, the draft, the time) belongs in `build_turn_context`, which goes into the newest user message and is never saved. Thinking blocks are replayed only within one reply and to the same model.
+
+**Notes between steps:** the newest Sonnet, Opus and Fable return what they write between two tool calls as thinking with a text, and it is empty unless the request asks for it (`_SHOW_NOTES` in `claude_client.py`). They are shown as text while Alfred works, and saved as text (`_to_save`). Add a new model of theirs to `_HIDE_NOTES`, or Alfred goes silent until his whole answer is there; Haiku must not be on it.
 
 **One request per command:** `control_device` takes a `reply`, what to tell the user if it works. `devices.finished_reply` ends the turn with it only when every call of that turn is confirmed by the states read back; in any other case the model gets the results and answers itself. The chat model's system prompt is cached for an hour, the expert's for 5 minutes. The backend logs `timing:` and `usage:` lines for every request.
 

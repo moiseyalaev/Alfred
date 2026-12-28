@@ -4,7 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
-from anthropic.types import TextBlock, ToolUseBlock
+from anthropic.types import TextBlock, ThinkingBlock, ToolUseBlock
 
 from backend.tests.conftest import OWNER
 from backend import claude_client, main, session, tools
@@ -21,6 +21,10 @@ def restart():
 
 def text(value):
     return TextBlock(type="text", text=value)
+
+
+def note(value):
+    return ThinkingBlock(type="thinking", thinking=value, signature="s")
 
 
 def tool_use(name, inp, id="toolu_1"):
@@ -65,6 +69,8 @@ class FakeStream:
             yield SimpleNamespace(type="content_block_start", content_block=block)
             if block.type == "text":
                 yield SimpleNamespace(type="text", text=block.text)
+            if block.type == "thinking":
+                yield SimpleNamespace(type="thinking", thinking=block.thinking)
 
     async def get_final_message(self):
         return self.final
@@ -120,6 +126,53 @@ def test_reply_says_what_it_is_working_on(client, claude):
         "Drafting.", "propose_automation", "draft", "thinking",
         "\n\n", "Done.",
     ]
+
+
+def test_what_claude_writes_between_steps_is_shown_and_kept(client, claude):
+    look = tool_use("list_existing", {}, id="toolu_1")
+    fake = claude(
+        ("tool_use", tool_use("hand_off", {"brief": "Porch light"}, id="toolu_0")),
+        ("tool_use", note(""), note("I'll look at your automations first."), look),
+        ("end_turn", note(""), text("There is none for the porch.")),
+        ("end_turn", text("You're welcome.")),
+    )
+    lines = client.post("/api/chat", json={"message": "is my porch light automated?"}).text.splitlines()
+    events = [json.loads(line.removeprefix("data: ")) for line in lines if line]
+    assert [e.get("working") or e.get("text") for e in events if e.keys() & {"working", "text"}] == [
+        "hand_off", "thinking", "I'll look at your automations first.", "list_existing", "thinking",
+        "\n\n", "There is none for the porch.",
+    ]
+    shown = "I'll look at your automations first.\n\nThere is none for the porch."
+    sid = events[0]["session_id"]
+    replies.forget(sid)  # the page has shown it, so a reload gets the history
+    assert client.get(f"/api/session/{sid}").json()["messages"][-1]["content"] == shown
+
+    # Within the reply Claude gets its blocks back as they were, and later only what the user saw
+    assert [b["type"] for b in fake.requests[2][-2]["content"]] == ["thinking", "thinking", "tool_use"]
+    chat(client, "thanks", session_id=sid)
+    assert "thinking" not in {b["type"] for m in fake.requests[3] if isinstance(m["content"], list) for b in m["content"]}
+    assert "I'll look at your automations first." in json.dumps(fake.requests[3])
+
+
+def test_asks_for_the_notes_only_where_claude_hides_them(client, claude):
+    fake = claude(
+        ("tool_use", tool_use("hand_off", {"brief": "Porch light"})),
+        ("end_turn", text("Done.")),
+    )
+    chat(client, "porch light at sunset")
+    small, expert = fake.kwargs
+    assert "thinking" not in small and "extra_headers" not in small  # Haiku would refuse the request
+    assert expert["thinking"]["display"] == "updates" and "anthropic-beta" in expert["extra_headers"]
+
+
+def test_confirm_says_which_draft(client, claude, write_automation):
+    """Several solutions may have been offered, and the one that was opened is not in the chat."""
+    sid, sess = session.get_or_create(None, OWNER)
+    sess["pending_automation"] = {"id": "porch_1", "kind": "automation", "is_existing": True, **PROPOSAL}
+    session.save(sid)
+    fake = claude(("end_turn", text("Saved.")))
+    chat(client, session_id=sid, confirmed=True)
+    assert "the automation with id porch_1" in json.dumps(fake.requests[0][-1])
 
 
 def test_save_and_reload_after_restart():

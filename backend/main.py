@@ -49,6 +49,7 @@ from .models import (
     DiffRequest,
     HouseMapRequest,
     LoadForEditRequest,
+    MessageLimitRequest,
     RepairRequest,
     ResetDayRequest,
     RestoreVersionRequest,
@@ -276,10 +277,13 @@ async def chat(req: ChatRequest, user: dict = Depends(current_user)):
     if req.message:
         session["history"].append({"role": "user", "content": req.message})
     elif req.confirmed:
+        # Says which draft: one opened with a press on a solution isn't mentioned anywhere in the chat
+        draft = session.get("pending_automation")
+        which = f" the open draft (the {draft.get('kind', 'automation')} with id {draft['id']})" if draft else ""
         session["history"].append(
             {
                 "role": "user",
-                "content": "Yes, I confirm. Please write it to Home Assistant.",
+                "content": f"Yes, I confirm{which}. Please write it to Home Assistant.",
                 "hidden": True,  # the UI never shows it as a user message
             }
         )
@@ -568,6 +572,13 @@ async def model_usage():
 @app.put("/api/usage/reset-day")
 async def set_usage_reset_day(req: ResetDayRequest):
     usage.set_reset_day(req.day)
+    return JSONResponse(usage.current_cycle())
+
+
+@app.put("/api/usage/message-limit")
+async def set_message_limit(req: MessageLimitRequest):
+    """What one message may cost at most. Replies that are already running keep the old limit."""
+    usage.set_message_limit(req.cents)
     return JSONResponse(usage.current_cycle())
 
 

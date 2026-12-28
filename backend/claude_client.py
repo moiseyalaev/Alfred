@@ -21,6 +21,7 @@ from dataclasses import dataclass
 
 import anthropic
 
+from .budget import Budget, OverLimit
 from .config import settings
 from . import devices
 from . import tools as tool_module
@@ -69,6 +70,14 @@ HARD = Role("hard", settings.hard_model, "medium", 32000, tool_module.HARD_TOOLS
 EXPERT = Role("expert", settings.expert_model, "medium", 32000,
               tool_module.HARD_TOOLS if settings.expert_model == settings.hard_model else tool_module.EXPERT_TOOLS, CACHE)
 
+# These hide what they write between two steps ("The sensor drops out every night, so I'll check its
+# battery") unless a request asks for it, and refuse to be asked without the header.
+_HIDE_NOTES = ("claude-fable-5", "claude-opus-5-5", "claude-opus-5-6", "claude-sonnet-5-5", "claude-sonnet-5-6")
+_SHOW_NOTES = {
+    "thinking": {"type": "adaptive", "display": "updates"},
+    "extra_headers": {"anthropic-beta": "thinking-display-updates-2026-08-18"},
+}
+
 # The strongest model stays on the case for a while, for "that didn't help" and the like
 HARD_FOR_SECONDS = 30 * 60
 
@@ -99,6 +108,14 @@ def _block_to_dict(block) -> dict:
 
 def _without_thinking(content: list[dict]) -> list[dict]:
     return [b for b in content if b["type"] not in ("thinking", "redacted_thinking")]
+
+
+def _to_save(content: list[dict]) -> list[dict]:
+    """Without the thinking, but with the notes the user saw. Those come as thinking that has a text."""
+    return _without_thinking([
+        {"type": "text", "text": b["thinking"]} if b["type"] == "thinking" and b["thinking"].strip() else b
+        for b in content
+    ])
 
 
 def _as_blocks(content: str | list[dict]) -> list[dict]:
@@ -142,17 +159,22 @@ def _working_on(what: str) -> str:
     return f"data: {json.dumps({'working': what})}\n\n"
 
 
-async def _ask(role: Role, prompt: str, messages: list[dict]) -> AsyncIterator:
-    """One request to Claude: the events of its stream, and last the complete message."""
+async def _ask(role: Role, prompt: str, messages: list[dict], budget: Budget) -> AsyncIterator:
+    """One request to Claude: the events of its stream, and last the complete message.
+
+    Raises OverLimit if the budget doesn't allow it, or ran out while Claude was writing.
+    """
+    max_tokens = budget.max_tokens(role.model, role.max_tokens, prompt, role.tools, messages)
     asked_at = time.monotonic()
     async with client.messages.stream(
         model=role.model,
-        max_tokens=role.max_tokens,
+        max_tokens=max_tokens,
         system=[{"type": "text", "text": prompt, "cache_control": role.prompt_cache}],
         messages=messages,
         tools=role.tools,
         output_config={"effort": role.effort},
         cache_control=CACHE,  # the end of the request, for the next step of this loop
+        **(_SHOW_NOTES if role.model.startswith(_HIDE_NOTES) else {}),
     ) as stream:
         has_started = False
         try:
@@ -166,6 +188,9 @@ async def _ask(role: Role, prompt: str, messages: list[dict]) -> AsyncIterator:
             raise
     log.info("timing: %s took %.2fs", role.name, time.monotonic() - asked_at)
     _record(role, final.usage)
+    budget.add(role.model, final.usage)
+    if final.stop_reason == "max_tokens" and max_tokens < role.max_tokens:
+        raise OverLimit
     yield final
 
 
@@ -181,11 +206,16 @@ def _record_unfinished(role: Role, message) -> None:
     _record(role, message.usage.model_copy(update={"output_tokens": output}))
 
 
-def _what_ran(changes: list[str]) -> str:
-    """The end of a stopped reply. It stays in the chat, so the model knows as well."""
+def _over_limit(budget: Budget) -> str:
+    return (f"I stopped because going on would pass the limit of ${budget.limit:.2f} for one message. "
+            "Say “go on” and I’ll continue, with the same limit again.")
+
+
+def _what_ran(why: str, changes: list[str]) -> str:
+    """The end of a reply that was cut short. It stays in the chat, so the model knows as well."""
     if not changes:
-        return "Stopped. Nothing in your home was changed."
-    return "Stopped. This had already run and was not undone:\n\n" + "\n".join(f"- {c}" for c in changes)
+        return f"{why} Nothing in your home was changed."
+    return f"{why} This had already run and was not undone:\n\n" + "\n".join(f"- {c}" for c in changes)
 
 
 async def stream_chat(
@@ -206,8 +236,10 @@ async def stream_chat(
 
     `stop` ends the request to Claude, or a tool that only reads, at once. A change to the home
     that has begun is finished, so that the reply can say what happened; no other one starts.
+    The limit on what one message may cost ends the reply in the same way.
     """
     stop = stop or Stop()
+    budget = Budget(usage.get_message_limit())
     messages = _build_messages(session["history"], turn_context)
     is_admin = role is not MEMBER
     if is_admin and role is not SPOKEN and asks_for_hard_model(_newest_words(session["history"])):
@@ -221,22 +253,29 @@ async def stream_chat(
 
     while True:
         step_text = ""
+        is_new_block = True
         try:
-            async for event in stop.each(_ask(role, prompts[role.name], messages)):
+            async for event in stop.each(_ask(role, prompts[role.name], messages, budget)):
                 final = event  # the last one is the complete message
-                if event.type == "content_block_start" and event.content_block.type == "tool_use":
-                    # Said now, because writing the input (a whole automation) can take longest
-                    yield _working_on(event.content_block.name)
-                if event.type != "text":
+                if event.type == "content_block_start":
+                    is_new_block = True
+                    if event.content_block.type == "tool_use":
+                        # Said now, because writing the input (a whole automation) can take longest
+                        yield _working_on(event.content_block.name)
+                # Thinking is empty, except for the notes between steps
+                words = event.text if event.type == "text" else event.thinking if event.type == "thinking" else ""
+                if not words:
                     continue
-                if not step_text and said_something:
+                if is_new_block and said_something:
                     # Text before and after a tool call would otherwise run together
                     yield f"data: {json.dumps({'text': chr(10) * 2})}\n\n"
-                step_text += event.text
+                    step_text += "\n\n" if step_text else ""
+                is_new_block = False
+                step_text += words
                 said_something = True
-                yield f"data: {json.dumps({'text': event.text})}\n\n"
-        except Stopped:
-            note = _what_ran(changes)
+                yield f"data: {json.dumps({'text': words})}\n\n"
+        except (Stopped, OverLimit) as end:
+            note = _what_ran("Stopped." if isinstance(end, Stopped) else _over_limit(budget), changes)
             text = f"{step_text}\n\n{note}" if step_text else note
             session["history"].append({"role": "assistant", "content": [{"type": "text", "text": text}]})
             session.pop("pending_action", None)  # a later "yes" must not run what was just stopped
@@ -250,7 +289,7 @@ async def stream_chat(
         content_dicts = [_block_to_dict(b) for b in final.content]
         # Thinking has to be replayed within this loop, but it is only valid after exactly the
         # same request, so it is never saved.
-        saved_dicts = _without_thinking(content_dicts)
+        saved_dicts = _to_save(content_dicts)
 
         if final.stop_reason != "tool_use":
             # A reply cut off at max_tokens can hold a tool call that will never run.

@@ -10,6 +10,7 @@ import time
 import pytest
 import yaml
 
+from evals.fake_claude import note
 from evals.sandbox import HOME, wait_until
 
 scripted = pytest.mark.scripted
@@ -127,6 +128,18 @@ def test_fixes_a_condition_that_blocks(home, chat):
     apply_best(chat)
     leave_the_desk()
     assert home.becomes("light.desk_lamp", "off")
+
+
+@scripted(
+    [("hand_off", {"brief": "Why does the desk lamp stay on?"})],
+    [note("I'll check how the desk lamp's automation ran."), ("diagnose", {"kind": "automation", "id": "desk_lamp_away"})],
+    [note("It stopped at the brightness condition. Checking that sensor."), ("get_history", {"entity_ids": ["sensor.desk_illuminance"]})],
+    ["It only turns the lamp off when the desk is dark."],
+)
+def test_says_what_it_is_doing_while_it_works(home, chat):
+    chat.say("My desk lamp stays on when I leave my desk. Only tell me why, don't change anything yet.")
+    last_tool = max(i for i, step in enumerate(chat.steps) if step not in ("says", "thinking"))
+    assert "says" in chat.steps[chat.steps.index("hand_off"):last_tool], "silent until the whole answer is there"
 
 
 def test_yaml_check_knows_sensors(home, chat):
