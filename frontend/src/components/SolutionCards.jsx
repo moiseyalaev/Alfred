@@ -1,8 +1,29 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowUp, Check, Search } from 'lucide-react'
+import { ArrowUp, Check, ChevronDown, Search } from 'lucide-react'
 import { solutionOptions, somethingElse } from '../hooks/solutionOptions'
+import useDraftDiff from '../hooks/useDraftDiff'
 import useMediaQuery, { TOUCH_QUERY } from '../hooks/useMediaQuery'
+import DraftDiff from './DraftDiff'
 import styles from './SolutionCards.module.css'
+
+/** What a fix changes, or all of it if it is something new. Read from Home Assistant when opened. */
+function Change({ draft }) {
+  const [isOpen, setIsOpen] = useState(false)
+  const diff = useDraftDiff({ enabled: isOpen && !!draft.id, ...draft })
+  return (
+    <div data-change className={styles.change}>
+      <button type="button" className={styles.toggle} aria-expanded={isOpen} onClick={() => setIsOpen(!isOpen)}>
+        <ChevronDown size={14} className={isOpen ? styles.flipped : undefined} />
+        {isOpen ? 'Hide' : 'Show'} {draft.id ? 'what changes' : `the new ${draft.kind}`}
+      </button>
+      {isOpen && (
+        <div className={styles.lines}>
+          {draft.id ? <DraftDiff diff={diff} /> : <pre className={styles.yaml} tabIndex={0}>{draft.yaml}</pre>}
+        </div>
+      )}
+    </div>
+  )
+}
 
 /** Whether someone is in the middle of writing something. */
 function isWriting() {
@@ -42,7 +63,7 @@ export default function SolutionCards({ id, problem, solutions, together, picked
   }
 
   const onKeyDown = (e) => {
-    if (e.ctrlKey || e.metaKey || e.altKey || isOff) return
+    if (e.ctrlKey || e.metaKey || e.altKey || isOff || e.target.closest('[data-change]')) return
     const rows = [...listRef.current.querySelectorAll('[data-option]')]
     const isInField = e.target.matches('input')
     const step = { ArrowDown: 1, ArrowUp: -1 }[e.key]
@@ -70,27 +91,29 @@ export default function SolutionCards({ id, problem, solutions, together, picked
       </p>
       <div className={styles.options} role="group" aria-label="Pick what to do" ref={listRef} onKeyDown={onKeyDown}>
         {options.map((option, i) => (
-          <button
-            key={i}
-            type="button"
-            data-option
-            className={`${styles.option} ${picked === i ? styles.picked : ''}`}
-            disabled={isOff}
-            onClick={() => pick(i)}
-          >
-            {mark(i)}
-            <span className={styles.body}>
-              <span className={styles.titleRow}>
-                <span className={styles.title}>{option.title}</span>
-                {i === 0 && <span className={styles.badge}>Recommended</span>}
+          <div key={i} className={`${styles.card} ${isOff && picked !== i ? styles.off : ''} ${picked === i ? styles.picked : ''}`}>
+            <button
+              type="button"
+              data-option
+              className={styles.option}
+              disabled={isOff}
+              onClick={() => pick(i)}
+            >
+              {mark(i)}
+              <span className={styles.body}>
+                <span className={styles.titleRow}>
+                  <span className={styles.title}>{option.title}</span>
+                  {i === 0 && <span className={styles.badge}>Recommended</span>}
+                </span>
+                <span className={styles.text}>{option.description}</span>
+                {option.tradeoff && <span className={styles.note}>Trade-off: {option.tradeoff}</span>}
+                <span className={styles.next}>{option.next}</span>
               </span>
-              <span className={styles.text}>{option.description}</span>
-              {option.tradeoff && <span className={styles.note}>Trade-off: {option.tradeoff}</span>}
-              <span className={styles.next}>{option.next}</span>
-            </span>
-          </button>
+            </button>
+            {option.draft && <Change draft={option.draft} />}
+          </div>
         ))}
-        <form className={`${styles.option} ${styles.other} ${picked === options.length ? styles.picked : ''}`} onSubmit={sendOther}>
+        <form className={`${styles.card} ${styles.option} ${styles.other} ${picked === options.length ? styles.picked : ''}`} onSubmit={sendOther}>
           {mark(options.length)}
           <input
             data-option

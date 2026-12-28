@@ -7,6 +7,7 @@
 }
 
 .diff {
+  container-type: inline-size;
   padding: 6px 0;
   font-family: 'SF Mono', 'Fira Code', 'Cascadia Code', 'Consolas', monospace;
   font-size: 12px;
@@ -39,6 +40,7 @@
 .number {
   padding-right: 8px;
   text-align: right;
+  white-space: nowrap;
 }
 
 .sign {
@@ -88,8 +90,12 @@
 
 .fold:hover { background: rgba(24, 188, 242, 0.25); }
 
-@media (max-width: 640px) {
+/* Also in a narrow place on a wide screen, such as a suggested fix on the home screen */
+@container (max-width: 640px) {
   .line { grid-template-columns: 0 30px 18px 1fr; }
   .number:first-child { visibility: hidden; padding: 0; }
+}
+
+@media (max-width: 640px) {
   .fold { min-height: 40px; }
 }

@@ -82,7 +82,7 @@ def test_stop_ends_the_request_to_claude_and_keeps_what_was_said(reply, monkeypa
     said, chat, fake = reply(SlowStream("end_turn", text("Let me think about it. " * 20)), on_event=press_on("text"))
     assert SlowStream.closed
     assert said.endswith("\n\nStopped. Nothing in your home was changed.")
-    assert chat["history"][-1] == {"role": "assistant", "content": [{"type": "text", "text": said}]}
+    assert chat["history"][-1] == {"role": "assistant", "content": [{"type": "text", "text": said}], "cut_short": True}
     assert recorded[0].input_tokens == 1000 and recorded[0].output_tokens > 100, "the stopped part is paid for too"
 
 

@@ -23,6 +23,14 @@
   gap: 8px;
 }
 
+.card {
+  overflow: hidden;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  transition: border-color var(--transition);
+}
+
 .option {
   display: flex;
   gap: 12px;
@@ -31,13 +39,12 @@
   font: inherit;
   text-align: left;
   color: inherit;
-  background: var(--bg-card);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  transition: background var(--transition), border-color var(--transition);
+  transition: background var(--transition);
 }
 
 button.option {
+  background: none;
+  border: none;
   cursor: pointer;
 }
 
@@ -45,10 +52,13 @@ button.option:hover:not(:disabled) {
   background: var(--bg-hover);
 }
 
-.option:focus,
-.option:focus-within,
-.picked {
+.option:focus {
   outline: none;
+}
+
+.card:has(> .option:focus),
+.other:focus-within,
+.picked {
   border-color: var(--ha-blue);
 }
 
@@ -56,8 +66,73 @@ button.option:disabled {
   cursor: default;
 }
 
-.option:disabled:not(.picked) {
+.off > .option {
   opacity: 0.6;
+}
+
+.change {
+  padding: 0 14px 10px;
+}
+
+.toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 0;
+  text-align: left;
+  font: inherit;
+  font-size: 12px;
+  color: var(--text-secondary);
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+.toggle:hover {
+  color: inherit;
+}
+
+.toggle svg {
+  flex-shrink: 0;
+  transition: transform var(--transition);
+}
+
+.flipped {
+  transform: rotate(180deg);
+}
+
+.lines {
+  display: flex;
+  max-height: 320px;
+  margin-top: 6px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.lines > :is(div, p, pre) {
+  min-height: 0;
+}
+
+.lines .yaml {
+  flex: 1;
+  margin: 0;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 0;
+  overflow: auto;
+  font-family: 'SF Mono', 'Fira Code', 'Cascadia Code', 'Consolas', monospace;
+  font-size: 12px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--bg-primary);
+}
+
+@media (max-width: 640px) {
+  .toggle {
+    min-height: 40px;
+  }
 }
 
 .number {

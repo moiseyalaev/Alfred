@@ -2,7 +2,7 @@ const listed = (numbers) => `${numbers.slice(0, -1).join(', ')} and ${numbers.at
 
 /**
  * What someone can pick after Claude found a cause: its fixes, and doing several together if it
- * offered that. An option with `opens` is a draft to look at. The others are sent as the message
+ * offered that. An option with `opens` is a draft to look at, and `draft` is all of it. The others are sent as the message
  * `says`, which names them only by number: a title is Claude's wording and may repeat words from
  * a log, and Claude would take it for the person's own.
  */
@@ -12,7 +12,11 @@ export function solutionOptions(solutions, together) {
     description: s.description,
     tradeoff: s.tradeoff,
     ...(s.yaml
-      ? { opens: i + 1, next: 'Opens the change for you to review' }
+      ? {
+          opens: i + 1,
+          next: 'Opens the change for you to review',
+          draft: { id: s.existing_id, kind: s.kind ?? 'automation', yaml: s.yaml },
+        }
       : { says: `Let's do option ${i + 1}.`, next: 'Done by hand. Alfred takes you through it' }),
   }))
   if (together) {

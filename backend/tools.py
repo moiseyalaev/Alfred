@@ -13,6 +13,7 @@ from . import admin_only
 from . import bridge_client as bridge
 from . import connections
 from . import devices
+from . import edits
 from . import logs
 from . import organize
 from . import repairs
@@ -28,6 +29,29 @@ log = logging.getLogger(__name__)
 
 # Logs of Home Assistant OS, by the name the model uses
 _SUPERVISOR_LOGS = {"home_assistant_full": "core", "supervisor": "supervisor", "host": "host"}
+
+_EDITS = {
+    "type": "array",
+    "minItems": 1,
+    "description": (
+        "What to change in the entry with this `existing_id`. This app puts it into a copy of the complete YAML, "
+        "and all other lines stay as they are."
+    ),
+    "items": {
+        "type": "object",
+        "properties": {
+            "old": {
+                "type": "string",
+                "description": (
+                    "The complete lines to replace, copied exactly with their indentation from read_existing, "
+                    "diagnose or the open draft. Take enough lines that they appear only once."
+                ),
+            },
+            "new": {"type": "string", "description": "The lines to put there, with the same indentation. Empty removes them."},
+        },
+        "required": ["old", "new"],
+    },
+}
 
 TOOLS = [
     devices.TOOL,
@@ -281,7 +305,8 @@ TOOLS = [
             "properties": {
                 "title": {"type": "string", "description": "What is being tested, e.g. 'Current automation' or 'With fix 1'"},
                 "yaml": {"type": "string", "description": "YAML to test instead of the pending draft"},
-                "existing_id": {"type": "string", "description": "Test this existing entry as it is now"},
+                "existing_id": {"type": "string", "description": "Test this existing entry as it is now, or with `edits`"},
+                "edits": _EDITS,
                 "kind": {"type": "string", "enum": ["automation", "script"], "description": "For yaml or existing_id. Default automation."},
                 "scenarios": {
                     "type": "array",
@@ -483,13 +508,15 @@ TOOLS = [
                             "yaml": {
                                 "type": "string",
                                 "description": (
-                                    "The complete updated YAML, keeping everything unrelated to the fix. "
-                                    "Leave out only if the fix is not a YAML change, e.g. moving a sensor."
+                                    "The complete YAML of something new, or if most of an existing entry changes. "
+                                    "Otherwise give `edits`. Leave out both if the fix is not a YAML change, e.g. "
+                                    "moving a sensor."
                                 ),
                             },
+                            "edits": _EDITS,
                             "existing_id": {
                                 "type": "string",
-                                "description": "The id of the entry the YAML replaces. Leave out to create a new one.",
+                                "description": "The id of the entry it changes. Leave out to create a new one.",
                             },
                         },
                         "required": ["title", "description", "tradeoff"],
@@ -651,6 +678,8 @@ CHANGES_HOME = CREATE_TOOLS | {"control_device", "organize_home"}  # once begun,
 OUTSIDE_TEXT_TOOLS = {"check_connections", "read_logs", "get_action_history"}
 OUTSIDE_TEXT_GONE = ("You read this result when you answered, and what you said about it stands. "
                      "It is no longer shown; call the tool again if you need it.")
+# Every new message pays for the last reply again, so a longer result is left out once its reply has ended
+MAX_OLD_RESULT = 2000  # characters
 
 
 async def dispatch(block, session: dict, confirmed: bool, *, is_admin: bool, read_outside_text: bool = False) -> str:
@@ -713,7 +742,7 @@ async def dispatch(block, session: dict, confirmed: bool, *, is_admin: bool, rea
             config = await versions.read_config(inp["kind"], await _config_id(inp["kind"], inp["id"]))
         except Exception as e:
             return f"Could not read {inp['kind']} '{inp['id']}': {e}"
-        return yaml.safe_dump(config, sort_keys=False)
+        return versions.to_yaml(config)
 
     if name == "list_versions":
         try:
@@ -942,14 +971,18 @@ async def _diagnose(kind: str, entry_id: str) -> str:
         report["why_home_assistant_rejects_it"] = mistakes
     if unknown:
         report["actions_that_do_not_exist"] = unknown
-    return json.dumps(report, default=str)
+    # As text of its own, because `edits` have to match its lines
+    return (json.dumps(report, default=str, ensure_ascii=False)
+            + f"\n\nIts YAML:\n{versions.to_yaml(config)}")
 
 
 async def _test_automation(inp: dict, session: dict) -> str:
     """Simulate scenarios. Leaves the results in session["tests"] for the UI."""
     kind = inp.get("kind", "automation")
     try:
-        if inp.get("yaml"):
+        if inp.get("edits"):
+            config = yaml.safe_load(await _edited(kind, inp, session))
+        elif inp.get("yaml"):
             config = yaml.safe_load(inp["yaml"])
         elif inp.get("existing_id"):
             config = await versions.read_config(kind, inp["existing_id"])
@@ -976,21 +1009,31 @@ async def _resolve(opaque_id: str) -> dict | str:
         return "not found in the entity or device registry"
 
 
+async def _edited(kind: str, inp: dict, session: dict) -> str:
+    """The complete YAML of an existing entry with `edits` made. Raises ValueError if they don't fit."""
+    if inp.get("yaml") or not inp.get("existing_id"):
+        raise ValueError("`edits` need the `existing_id` of what they change, and no `yaml` next to them.")
+    pending = session.get("pending_automation") or {}
+    if pending.get("is_existing") and (pending["kind"], pending["id"]) == (kind, inp["existing_id"]):
+        current = pending["yaml"]  # with what the user changed in it
+    else:
+        current = versions.to_yaml(await versions.read_config(kind, inp["existing_id"]))
+    try:
+        return edits.apply(current, inp["edits"])
+    except ValueError as e:
+        raise ValueError(f"{e}\nThe YAML it has to fit:\n{current}") from e
+
+
 async def _propose_solutions(inp: dict, session: dict) -> str:
     """Store the options for the UI. Bad ones are sent back so the user never sees a broken card."""
-    solutions = inp["solutions"]
+    # Copies, because the call goes back to Claude as it was written
+    solutions = [dict(s) for s in inp["solutions"]]
     if not 2 <= len(solutions) <= 3:
         return "Propose 2 or 3 solutions. Nothing was shown to the user."
     for n, s in enumerate(solutions, 1):
-        if not s.get("yaml"):
+        if not s.get("yaml") and not s.get("edits"):
             continue
         kind = s.get("kind", "automation")
-        try:
-            parsed = yaml.safe_load(s["yaml"])
-        except yaml.YAMLError as e:
-            return f"Solution {n} has invalid YAML: {e}. Nothing was shown to the user."
-        if not isinstance(parsed, dict):
-            return f"Solution {n}: the YAML must be a mapping. Nothing was shown to the user."
         if s.get("existing_id"):
             try:
                 s["existing_id"] = await _config_id(kind, s["existing_id"])
@@ -998,6 +1041,17 @@ async def _propose_solutions(inp: dict, session: dict) -> str:
             except Exception as e:
                 return (f"Solution {n}: could not find existing {kind} '{s['existing_id']}' ({e}). "
                         "Call list_existing to get valid ids. Nothing was shown to the user.")
+        try:
+            if s.get("edits"):
+                s["yaml"] = await _edited(kind, s, session)
+            parsed = yaml.safe_load(s["yaml"])
+        except yaml.YAMLError as e:
+            return f"Solution {n} has invalid YAML: {e}. Nothing was shown to the user."
+        except ValueError as e:
+            return f"Nothing was shown to the user. In solution {n}, {e}"
+        s.pop("edits", None)  # from here on it is a complete automation, like any other
+        if not isinstance(parsed, dict):
+            return f"Solution {n}: the YAML must be a mapping. Nothing was shown to the user."
         if problems := await what_would_fail(parsed):
             return (f"Solution {n} would not work: {' '.join(problems)} Correct it, or leave its YAML out if it "
                     "needs something the user has to do first. Nothing was shown to the user.")
