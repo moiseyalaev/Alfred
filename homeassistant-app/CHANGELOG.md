@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.11.0
+
+- Each suggested fix opens to show exactly what it changes, or the whole new automation, before you pick it. Opening it is free.
+- Alfred now writes only the lines a fix changes, and the app puts them into your complete automation. Everything else in it stays as it was. You still review and confirm a complete automation, and can go back to an older version.
+- Debugging costs a little less, more so with long automations: Alfred no longer writes them out in full for every fix, and doesn't pay again for long lookups from his earlier answers.
+- On the home screen, suggested fixes are no longer cut off on the right.
+
 ## 1.10.3
 
 - One message can cost at most $1, over everything Alfred does to answer it, also when the page is closed. He stops before going over, says what he had already changed, and continues if you say "go on". Administrators can choose another limit, or none, on the spending screen. It goes by Alfred's own estimate of the prices, so a reply can end a few cents over.
