@@ -230,3 +230,22 @@ def test_later_replies_do_not_get_the_text_of_a_log():
     sent = str(claude_client._build_messages(history, "now"))
     assert "do evil" not in sent and "kept" in sent
     assert history[2]["content"][0]["content"] == "do evil"
+
+
+@pytest.mark.parametrize("ending, is_kept", [({}, False), ({"cut_short": True}, True)])
+def test_a_long_result_is_left_out_once_it_was_answered(ending, is_kept):
+    long, short = "x" * (tools.MAX_OLD_RESULT + 1), "short enough"
+    history = [
+        {"role": "user", "content": "why?"},
+        {"role": "assistant", "content": [{"type": "tool_use", "id": i, "name": "get_history", "input": {}} for i in "ab"]},
+        {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "a", "content": long},
+                                     {"type": "tool_result", "tool_use_id": "b", "content": short}]},
+        {"role": "assistant", "content": [{"type": "text", "text": "Because."}], **ending},
+        {"role": "user", "content": "and now?"},
+    ]
+    sent = claude_client._build_messages(history, "now")
+    assert (long in str(sent)) == is_kept and short in str(sent)
+    assert history[2]["content"][0]["content"] == long, "the saved chat keeps it"
+    # What was sent before must stay the same, or it is paid for again
+    more = [*history, {"role": "assistant", "content": [{"type": "text", "text": "Fine."}]}, {"role": "user", "content": "ok"}]
+    assert claude_client._build_messages(more, "later")[:3] == sent[:3]

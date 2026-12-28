@@ -89,6 +89,7 @@ FastAPI backend (:8000)          Python, .venv/
   ├── budget.py                  the most one message may cost, over all requests of its reply
   ├── spending_alert.py          notifies through Home Assistant when spending passes another step
   ├── tools.py                   read tools + propose_*/create_* for automations, scripts and scenes
+  ├── edits.py                   puts the lines Claude changes into a complete copy of an automation or script
   ├── scenes.py                  scene checks, and the warning when one reaches a lock or similar
   ├── devices.py                 control_device: allowed services, confirmation gate, execution
   ├── organize.py                organize_home: rooms, floors, names and hiding, and what of it needs a yes
@@ -144,7 +145,7 @@ Home Assistant (:8123)
 
 **Limit per message:** `_ask` asks the reply's `budget.Budget` before every request. It lowers `max_tokens` to what is left of the limit (`usage.get_message_limit`, $1 by default), or raises `OverLimit`, which ends the reply the way Stop does. Every request to Claude must go through `_ask`, or the limit misses it.
 
-**Prompt caching:** The list of the home leaves out hidden entities and settings of devices (`_is_listed`), because every request pays for it; `find_entities` finds them. `build_chat_prompt` and `build_expert_prompt` must return the same text for every message. Anything that changes (states, the draft, the time) belongs in `build_turn_context`, which goes into the newest user message and is never saved. Thinking blocks are replayed only within one reply and to the same model.
+**Prompt caching:** The list of the home leaves out hidden entities and settings of devices (`_is_listed`), because every request pays for it; `find_entities` finds them. `build_chat_prompt` and `build_expert_prompt` must return the same text for every message. Anything that changes (states, the draft, the time) belongs in `build_turn_context`, which goes into the newest user message and is never saved. Thinking blocks are replayed only within one reply and to the same model. So the next message pays for the last reply again, and tool results longer than `MAX_OLD_RESULT` are then left out, except of a reply that was cut short (`cut_short`), because "go on" needs them. The saved history keeps them.
 
 **Notes between steps:** the newest Sonnet, Opus and Fable return what they write between two tool calls as thinking with a text, and it is empty unless the request asks for it (`_SHOW_NOTES` in `claude_client.py`). They are shown as text while Alfred works, and saved as text (`_to_save`). Add a new model of theirs to `_HIDE_NOTES`, or Alfred goes silent until his whole answer is there; Haiku must not be on it.
 
@@ -198,7 +199,7 @@ Home Assistant (:8123)
 | `read_existing` | before editing an entry | returns that entry's full YAML (read-only) |
 | `list_versions` / `read_version` | user asks what changed or wants a version back | reads saved versions (`list_versions` also saves outside edits first) |
 | `resolve_ids` | YAML has opaque hex ids (device triggers) | bridge `GET /resolve/{id}` → entity id, device, area |
-| `test_automation` | trying a draft, reproducing a problem or checking a fix | `backend/simulator.py`; results go to the UI as a `tests` SSE event |
+| `test_automation` | trying a draft, reproducing a problem or checking a fix, also as `edits` | `backend/simulator.py`; results go to the UI as a `tests` SSE event |
 | `diagnose` | something misbehaves | config, states and `GET /traces`, summarized by `backend/diagnose.py`; missing actions and why it won't load from `backend/checks.py` |
 | `get_activity` | what changed a device | bridge `GET /logbook` → each change with its cause |
 | `get_action_history` | did the automation ask, or did the device not listen? | bridge `GET /action-calls` (HA 2026.11+) → `diagnose.summarize_action_calls`. Data can hold messages and codes, so it is outside text and `_without_secrets` |
@@ -207,7 +208,7 @@ Home Assistant (:8123)
 | `read_logs` | why an integration fails | Home Assistant's errors (bridge `GET /errors`), app, Supervisor and host logs (`GET /logs`) or the app's own log, through `backend/logs.py` |
 | `repair_connection` | a restart can fix a connection | always held in `session["pending_action"]`; `backend/repairs.py` → `POST /repairs` |
 | `open_setup_form` | connecting something new, a new sign-in, an open repair | puts a card in the chat (`setup` SSE event); `SetupCard.jsx` ↔ `/api/setup` ↔ `backend/setup_forms.py`. What the user types never reaches Claude, our database or a log; keep it so |
-| `propose_solutions` | cause found | stores 2-3 options in session, SSE push `solutions` (options in chat, `SolutionCards.jsx`). `together` offers doing several; a bad one is left out, not sent back. `checks.what_would_fail` sends back a fix that uses something missing or that Home Assistant rejects |
+| `propose_solutions` | cause found | stores 2-3 options in session, SSE push `solutions` (options in chat, `SolutionCards.jsx`). A fix to an existing entry comes as `edits`, which `edits.py` puts into the complete YAML before anything else sees it; one that doesn't fit exactly one place goes back. `together` offers doing several; a bad one is left out, not sent back. `checks.what_would_fail` sends back a fix that uses something missing or that Home Assistant rejects |
 | `choose_solution` | user picks one in words | stages it as the pending draft; an option with YAML uses `POST /api/solutions/choose`. The others send a message that names them only by number (`solutionOptions.js`), because titles are Claude's words and may come from a log |
 | `get_history` | judging how a sensor behaves | bridge `GET /history` → summarized by `backend/history.py` |
 

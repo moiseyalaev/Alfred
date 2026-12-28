@@ -14,6 +14,13 @@ test('a fix with YAML opens, and one by hand is sent by its number, never its ti
   assert.deepEqual(rest, [])
 })
 
+test('a fix can show what it changes, and one by hand has nothing to show', () => {
+  const [first, second, third] = solutionOptions([byHand, { ...draft, existing_id: '7', kind: 'script' }, draft])
+  assert.equal(first.draft, undefined)
+  assert.deepEqual(second.draft, { id: '7', kind: 'script', yaml: 'alias: A' })
+  assert.deepEqual(third.draft, { id: undefined, kind: 'automation', yaml: 'alias: A' })
+})
+
 test('doing several together comes last', () => {
   const options = solutionOptions([byHand, draft, draft], { numbers: [1, 2, 3], description: 'Both' })
   assert.equal(options.length, 4)
