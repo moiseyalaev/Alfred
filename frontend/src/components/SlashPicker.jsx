@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useMemo } from 'react'
+import { hasModifier, isComposing } from '../hooks/textKeys'
 import KindIcon from './KindIcon'
 import styles from './SlashPicker.module.css'
 
@@ -10,8 +11,9 @@ import styles from './SlashPicker.module.css'
  * - query: string — text after "/edit " in the input (or whole text if just "/")
  * - onPick(item): called when user selects an item (Enter or click)
  * - onClose(): called when user dismisses (Esc or click outside)
+ * - inputRef: the text box it belongs to, where a click only places the caret or selects
  */
-export default function SlashPicker({ items, query, onPick, onClose }) {
+export default function SlashPicker({ items, query, onPick, onClose, inputRef }) {
   const [highlightIdx, setHighlightIdx] = useState(0)
   const containerRef = useRef(null)
 
@@ -28,6 +30,7 @@ export default function SlashPicker({ items, query, onPick, onClose }) {
 
   useEffect(() => {
     const onKey = (e) => {
+      if (hasModifier(e) || isComposing(e)) return // selects or edits text, as in any text box
       if (e.key === 'ArrowDown') {
         e.preventDefault()
         setHighlightIdx(i => Math.min(i + 1, filtered.length - 1))
@@ -48,13 +51,13 @@ export default function SlashPicker({ items, query, onPick, onClose }) {
 
   useEffect(() => {
     const onClick = (e) => {
-      if (containerRef.current && !containerRef.current.contains(e.target)) {
+      if (containerRef.current && !containerRef.current.contains(e.target) && !inputRef.current?.contains(e.target)) {
         onClose()
       }
     }
     document.addEventListener('mousedown', onClick)
     return () => document.removeEventListener('mousedown', onClick)
-  }, [onClose])
+  }, [onClose, inputRef])
 
   if (filtered.length === 0) {
     return (

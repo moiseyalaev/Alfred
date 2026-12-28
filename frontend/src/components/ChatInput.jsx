@@ -1,8 +1,9 @@
-import { useRef, useEffect } from 'react'
+import { useRef, useEffect, useState } from 'react'
 import { Send, Mic, Square } from 'lucide-react'
 import SlashPicker from './SlashPicker'
 import useEditableList from '../hooks/useEditableList'
 import { appendSpoken } from '../hooks/transcript'
+import { hasModifier, isWriting, sendsMessage } from '../hooks/textKeys'
 import useMediaQuery, { TOUCH_QUERY } from '../hooks/useMediaQuery'
 import styles from './ChatInput.module.css'
 
@@ -43,7 +44,8 @@ export default function ChatInput({
 
   useEffect(() => {
     // On touch devices focusing opens the keyboard over the reply, so wait for a tap
-    if (!disabled && !isTouch) inputRef.current?.focus()
+    // Don't take it from someone who is writing elsewhere, such as in the draft
+    if (!disabled && !isTouch && !isWriting()) inputRef.current?.focus()
   }, [disabled, isTouch])
 
   // While listening, show the words after anything already typed
@@ -61,7 +63,9 @@ export default function ChatInput({
     })
   }
 
-  const showPicker = canEdit && text.startsWith('/')
+  const [isPickerClosed, setIsPickerClosed] = useState(false) // until the next message that starts with /
+  if (isPickerClosed && !text.startsWith('/')) setIsPickerClosed(false)
+  const showPicker = canEdit && text.startsWith('/') && !isPickerClosed
 
   useEffect(() => {
     if (showPicker) editable.refresh()
@@ -94,9 +98,9 @@ export default function ChatInput({
       return
     }
     if (showPicker) {
-      if (['ArrowDown', 'ArrowUp', 'Enter', 'Escape'].includes(e.key)) return
+      if (!hasModifier(e) && ['ArrowDown', 'ArrowUp', 'Enter', 'Escape'].includes(e.key)) return
     }
-    if (e.key === 'Enter' && !e.shiftKey) {
+    if (sendsMessage(e.nativeEvent)) {
       e.preventDefault()
       handleSubmit(e)
     }
@@ -108,9 +112,7 @@ export default function ChatInput({
     onLoadForEdit(item)
   }
 
-  const handleClosePicker = () => {
-    setText('')
-  }
+  const handleClosePicker = () => setIsPickerClosed(true) // what they wrote stays
 
   return (
     <>
@@ -122,6 +124,7 @@ export default function ChatInput({
               query={filterQuery}
               onPick={handlePick}
               onClose={handleClosePicker}
+              inputRef={inputRef}
             />
           )}
           <textarea

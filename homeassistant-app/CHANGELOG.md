@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.12.2
+
+- Writing to Alfred works like any other text box when the message starts with `/`. Double click selects a word instead of erasing the message, and Shift, Option and Command with the up and down arrows select text instead of moving through the list. Escape closes the list and keeps what you wrote.
+- Option+Enter starts a new line, like Shift+Enter, and Enter no longer sends while it only finishes a character, such as in Japanese.
+- In a draft's YAML, undo also takes back Tab, Tab moves all selected lines instead of replacing them, and Shift+Tab moves them back.
+- When Alfred finishes answering, he no longer takes you out of a draft you are writing in.
+
 ## 1.12.1
 
 - Alfred's daily look for ideas now runs apart from the rest of him and needs less memory. Before, it needed more with every week of history, and could slow Alfred down or get him ended on a small device. If there isn't enough memory for it, the look is skipped until the next day, and Alfred goes on.
