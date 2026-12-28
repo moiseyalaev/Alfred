@@ -78,6 +78,8 @@ Simulated test runs and local speech recognition, if you turn them on, install s
 
 To find ideas for automations, the app keeps 90 days of changes at home: lights, switches, doors, motion, and when each person was home or away. It doesn't store who switched something or where someone was, sends none of this anywhere, and shows it only to administrators. In the Workshop, under Ideas, you can stop it and delete what it kept. Earlier backups still hold a copy, and Home Assistant keeps its own history of the last 10 days.
 
+If you add a [map of your home](https://github.com/moiseyalaev/Alfred/blob/main/docs/home-map.md), it is kept with your chats and shown only to administrators. When Alfred reads it to answer you, room names, sizes and the spots of devices go to Claude.
+
 Backups of the app contain your API key, chats, version history and those changes, so keep Home Assistant's backup encryption on.
 
 Device names and states are sent to Anthropic as part of each request.

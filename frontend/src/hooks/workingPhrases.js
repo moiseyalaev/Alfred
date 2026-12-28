@@ -6,6 +6,7 @@ const BY_TOOL = {
   get_help: 'Calling in an expert',
   get_entity_details: 'Checking the device',
   find_entities: 'Looking around the house',
+  read_home_map: 'Unrolling the floor plan',
   control_device: 'Seeing to it',
   organize_home: 'Putting things in their place',
   propose_automation: 'Writing the automation',
