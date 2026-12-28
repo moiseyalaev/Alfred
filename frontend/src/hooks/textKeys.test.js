@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { indent, sendsMessage } from './textKeys.js'
+import { indent, sendsMessage, wordAt } from './textKeys.js'
 
 /** Presses Tab in text where [ and ] mark the selection, or | the caret. */
 function tab(marked, isBack = false) {
@@ -47,4 +47,14 @@ test('Enter sends, unless it starts a new line or finishes a character', () => {
   assert.equal(sendsMessage({ key: 'Enter', altKey: true }), false)
   assert.equal(sendsMessage({ key: 'Enter', isComposing: true }), false)
   assert.equal(sendsMessage({ key: 'Enter', keyCode: 229 }), false)
+})
+
+test('finds the word around a position, also just behind it', () => {
+  const text = "don't turn off, please"
+  const word = (at) => text.slice(...wordAt(text, at))
+  assert.equal(word(2), "don't")
+  assert.equal(word(6), 'turn')
+  assert.equal(word(14), 'off')
+  assert.equal(word(text.length), 'please')
+  assert.deepEqual(wordAt('', 0), [0, 0])
 })

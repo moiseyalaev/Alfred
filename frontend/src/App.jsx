@@ -23,6 +23,7 @@ import HistoryPanel from './components/HistoryPanel'
 import SpendingPanel from './components/SpendingPanel'
 import ProfilePanel from './components/ProfilePanel'
 import ChatInput from './components/ChatInput'
+import CopyButton from './components/CopyButton'
 import ConfirmModal from './components/ConfirmModal'
 import HomeView from './components/HomeView'
 import PhoneHome from './components/PhoneHome'
@@ -192,7 +193,7 @@ export default function App({ user, onUserChange, onSignOut }) {
         <ActionConfirm actions={chat.pendingAction.actions} onAnswer={chat.answerAction} />
       )}
       {chat.isConfirming && <DeployBanner />}
-      {chat.error && <div className={styles.error}>{chat.error}</div>}
+      {chat.error && <div className={styles.error}><span>{chat.error}</span> <CopyButton text={chat.error} /></div>}
     </>
   )
   const ask = (message) => {

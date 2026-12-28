@@ -2,6 +2,8 @@
 
 ## 1.12.2
 
+- Every message and error in the chat has a button that copies it, also over plain http.
+- In Home Assistant's Mac app, a double click selects a word, a third click the paragraph, and Command+C copies the selected text, also where the app itself doesn't do it. Selected text is easier to see everywhere.
 - Writing to Alfred works like any other text box when the message starts with `/`. Double click selects a word instead of erasing the message, and Shift, Option and Command with the up and down arrows select text instead of moving through the list. Escape closes the list and keeps what you wrote.
 - Option+Enter starts a new line, like Shift+Enter, and Enter no longer sends while it only finishes a character, such as in Japanese.
 - In a draft's YAML, undo also takes back Tab, Tab moves all selected lines instead of replacing them, and Shift+Tab moves them back.

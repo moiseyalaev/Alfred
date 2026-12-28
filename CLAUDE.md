@@ -290,6 +290,8 @@ At phone width (`PHONE_QUERY` in `hooks/useMediaQuery.js`) the split becomes Cha
 
 **Keys in text boxes:** `hooks/textKeys.js` has what Alfred's text boxes do with keys. A handler for arrows, Enter or Escape must let keys with Shift, Option, Ctrl or Command and unfinished characters (`isComposing`) through, or selecting text breaks. Change text from a key with `document.execCommand`, as `handleTab` does, because setting the value loses undo.
 
+**Copying and Home Assistant's Mac app:** copy with `copyText` in `hooks/copyText.js`, because the Clipboard API is missing over plain http. The Mac app is an iPad app whose web view is reported to fail at copying and double clicks; `hooks/macApp.js` steps in only when it did nothing.
+
 ### Session state
 
 Sessions are dicts in `backend/session.py`, cached in memory and written through to SQLite. Callers mutate the dict in place, so call `save(session_id)` after every change. `confirmed` is per request and must never be stored. The browser keeps the session id in `localStorage` and restores the chat with `GET /api/session/{id}`. The structure is:

@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import { ArrowRightLeft, Plus, Search, Sparkle, Trash2 } from 'lucide-react'
+import { copyText } from '../hooks/copyText'
 import { inFeet, isSameName, sidesOf, toMeters } from '../hooks/mapGeometry'
 import { mapFromText } from '../hooks/mapNotes'
 import MapIcon from './MapIcon'
@@ -159,13 +160,9 @@ function OtherMap({ home }) {
   })
   const copy = () => run(async () => {
     const now = JSON.stringify(home.map)
-    try {
-      await navigator.clipboard.writeText(now)
-      return 'Copied.'
-    } catch { // not over plain http
-      setText(now)
-      return 'Copy the text above.'
-    }
+    if (await copyText(now)) return 'Copied.'
+    setText(now)
+    return 'Copy the text above.'
   })
   return (
     <div className={styles.panel}>

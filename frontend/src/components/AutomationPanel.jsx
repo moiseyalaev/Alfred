@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { Cog, X, Copy, Check, Rocket, ShieldCheck, AlertTriangle, AlertCircle, ChevronDown, ChevronRight, FlaskConical, Wand2 } from 'lucide-react'
 import DraftDiff from './DraftDiff'
+import { copyText } from '../hooks/copyText'
 import { handleTab } from '../hooks/textKeys'
 import useDraftDiff from '../hooks/useDraftDiff'
 import styles from './AutomationPanel.module.css'
@@ -35,24 +36,9 @@ export default function AutomationPanel({ automation, onConfirm, onDismiss, onYa
   }
 
   const copyYaml = async () => {
-    try {
-      if (navigator.clipboard) {
-        await navigator.clipboard.writeText(yaml)
-      } else {
-        // The Clipboard API doesn't exist over plain HTTP on a LAN address
-        const el = document.createElement('textarea')
-        el.value = yaml
-        el.style.position = 'fixed'
-        el.style.opacity = 0
-        document.body.append(el)
-        el.select()
-        const ok = document.execCommand('copy')
-        el.remove()
-        if (!ok) return
-      }
-      setCopied(true)
-      setTimeout(() => setCopied(false), 2000)
-    } catch { /* clipboard unavailable — ignore */ }
+    if (!await copyText(yaml)) return
+    setCopied(true)
+    setTimeout(() => setCopied(false), 2000)
   }
 
   const runValidation = async () => {

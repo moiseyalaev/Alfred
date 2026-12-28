@@ -1,5 +1,6 @@
 import { useRef, useEffect, useState } from 'react'
 import { Send, Mic, Square } from 'lucide-react'
+import CopyButton from './CopyButton'
 import SlashPicker from './SlashPicker'
 import useEditableList from '../hooks/useEditableList'
 import { appendSpoken } from '../hooks/transcript'
@@ -185,7 +186,7 @@ export default function ChatInput({
             )}
           </div>
         </div>
-        {voiceError && <p className={styles.voiceError} role="alert">{voiceError}</p>}
+        {voiceError && <p className={styles.voiceError} role="alert"><span>{voiceError}</span> <CopyButton text={voiceError} /></p>}
         {(!isCompact || isListening || isFinishing) && <p className={styles.hint}>
           {isFinishing ? 'Working out the last words…'
             : isListening ? 'Tap stop when you are done. You can edit before sending.'

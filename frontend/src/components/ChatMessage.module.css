@@ -1,6 +1,7 @@
 .row {
   display: flex;
   gap: 10px;
+  align-items: flex-start;
   animation: fadeIn 0.3s ease;
   max-width: 85%;
 }

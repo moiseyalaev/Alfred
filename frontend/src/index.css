@@ -60,6 +60,11 @@ body {
   flex-direction: column;
 }
 
+/* Home Assistant's Mac app marks selected text so faintly that it is hard to see */
+::selection {
+  background: rgba(24, 188, 242, 0.45);
+}
+
 /* Scrollbar styling */
 ::-webkit-scrollbar {
   width: 6px;

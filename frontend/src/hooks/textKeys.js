@@ -24,6 +24,9 @@ export function isWriting() {
   return !!focused?.matches('input, textarea') && !!focused.value
 }
 
+/** Where the line with a position starts. */
+export const lineStart = (text, position) => position && text.lastIndexOf('\n', position - 1) + 1
+
 /**
  * What Tab, or Shift+Tab with `isBack`, does to text with a selection: the part to replace, what with, and
  * the selection after it. Several lines move together. Null if there is nothing to do.
@@ -34,7 +37,7 @@ export function indent(text, start, end, isBack) {
     const caret = start + INDENT.length
     return { from: start, to: end, insert: INDENT, start: caret, end: caret }
   }
-  const from = text.lastIndexOf('\n', start - 1) + 1
+  const from = lineStart(text, start)
   // A selection that ends at the start of a line doesn't include that line
   const last = selected.endsWith('\n') ? end - 1 : end
   const lineEnd = text.indexOf('\n', last)
@@ -59,4 +62,14 @@ export function handleTab(e) {
   el.setSelectionRange(change.from, change.to)
   document.execCommand(change.insert ? 'insertText' : 'delete', false, change.insert)
   el.setSelectionRange(change.start, change.end)
+}
+
+/** Where the word around a position in a text starts and ends. */
+export function wordAt(text, position) {
+  const parts = [...new Intl.Segmenter(undefined, { granularity: 'word' }).segment(text)]
+  let i = parts.findIndex(p => position < p.index + p.segment.length)
+  if (i === -1) i = parts.length - 1
+  // Just behind a word counts as in it
+  if (i > 0 && !parts[i].isWordLike && parts[i].index === position && parts[i - 1].isWordLike) i -= 1
+  return parts[i] ? [parts[i].index, parts[i].index + parts[i].segment.length] : [0, 0]
 }
