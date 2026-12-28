@@ -72,7 +72,8 @@ async def dispatch(name, inp, session):
 
 
 async def test_diagnose_takes_the_entity_id_that_the_workshop_sends(ha):
-    report = json.loads(await dispatch("diagnose", {"kind": "automation", "id": "automation.lights"}, {}))
+    told = await dispatch("diagnose", {"kind": "automation", "id": "automation.lights"}, {})
+    report = json.loads(told.split("\n\n")[0])
     ha["get_automation_config"].assert_awaited_with("1001")
     assert report["status"]["state"] == "on"
     assert "actions_that_do_not_exist" not in report and "why_home_assistant_rejects_it" not in report

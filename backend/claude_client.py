@@ -122,21 +122,35 @@ def _as_blocks(content: str | list[dict]) -> list[dict]:
     return [{"type": "text", "text": content}] if isinstance(content, str) else content
 
 
-def _without_outside_text(content: str | list[dict], calls: set[str]) -> str | list[dict]:
-    """The content without the results of these tool calls."""
+def _unfinished(history: list[dict]) -> list[bool]:
+    """For each message, whether its reply was cut short: then nothing was said yet about what was read."""
+    found: list[bool] = []
+    for m in reversed(history):
+        is_from_user = isinstance(m["content"], str) and m["role"] == "user"
+        found.append(not is_from_user and (m.get("cut_short", False) or bool(found) and found[-1]))
+    return found[::-1]
+
+
+def _without_old_results(content: str | list[dict], outside: set[str], keep_long: bool) -> str | list[dict]:
+    """The content of an earlier message without the results of these tool calls, and without long ones."""
     if isinstance(content, str):
         return content
-    return [{**b, "content": tool_module.OUTSIDE_TEXT_GONE} if b.get("tool_use_id") in calls else b for b in content]
+    longest = float("inf") if keep_long else tool_module.MAX_OLD_RESULT
+    return [{**b, "content": tool_module.OUTSIDE_TEXT_GONE}
+            if b["type"] == "tool_result" and (b["tool_use_id"] in outside or len(b["content"]) > longest)
+            else b for b in content]
 
 
 def _build_messages(history: list[dict], turn_context: str) -> list[dict]:
     """The saved chat plus the live context, which goes in the newest user message only.
 
-    The cache marker sits just before that message: up to there the next request is the same.
+    The cache marker sits just before that message: up to there the next request is the same. So
+    whatever is left out has to depend only on the reply it is in, never on how long ago that was.
     """
     outside = {b["id"] for m in history if m["role"] == "assistant" for b in _as_blocks(m["content"])
                if b["type"] == "tool_use" and b["name"] in tool_module.OUTSIDE_TEXT_TOOLS}
-    messages = [{"role": m["role"], "content": _without_outside_text(m["content"], outside)} for m in history]
+    messages = [{"role": m["role"], "content": _without_old_results(m["content"], outside, is_unfinished)}
+                for m, is_unfinished in zip(history, _unfinished(history))]
     newest = messages[-1]
     messages[-1] = {
         "role": "user",
@@ -277,7 +291,8 @@ async def stream_chat(
         except (Stopped, OverLimit) as end:
             note = _what_ran("Stopped." if isinstance(end, Stopped) else _over_limit(budget), changes)
             text = f"{step_text}\n\n{note}" if step_text else note
-            session["history"].append({"role": "assistant", "content": [{"type": "text", "text": text}]})
+            session["history"].append(
+                {"role": "assistant", "content": [{"type": "text", "text": text}], "cut_short": True})
             session.pop("pending_action", None)  # a later "yes" must not run what was just stopped
             save()
             yield f"data: {json.dumps({'text': chr(10) * 2 + note if said_something else note})}\n\n"

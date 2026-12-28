@@ -108,8 +108,10 @@ async def test_diagnose_still_reports_when_traces_are_unreadable():
     with patch.object(tools.bridge, "get_automation_config", new=AsyncMock(return_value=CONFIG)), \
          patch.object(tools.bridge, "get_entities", new=AsyncMock(return_value=([], True))), \
          patch.object(tools.bridge, "get_traces", new=AsyncMock(side_effect=Exception("unauthorized"))):
-        report = json.loads(await tools.dispatch(block("diagnose", {"kind": "automation", "id": "1001"}), {}, False, is_admin=True))
-    assert report["config"]["alias"] == "Lights off"
+        told = await tools.dispatch(block("diagnose", {"kind": "automation", "id": "1001"}), {}, False, is_admin=True)
+    report, config = told.split("\n\nIts YAML:\n")
+    report = json.loads(report)
+    assert config.startswith("alias: Lights off\n"), "as lines, which edits have to match"
     assert "Could not read traces" in report["runs"]
 
 

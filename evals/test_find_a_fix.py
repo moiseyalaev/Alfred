@@ -40,6 +40,21 @@ DESK = {
     "triggers": [{**state("binary_sensor.desk_occupancy", "off"), "for": "2 seconds"}],
     "actions": [act("light.turn_off", "light.desk_lamp")],
 }
+# Most of it works, so most of it has to stay as it is
+EVENING = {
+    "alias": "Evening",
+    "description": "Gets the house ready for the evening.",
+    "triggers": [{"trigger": "sun", "event": "sunset", "offset": "-00:20:00"}, {"trigger": "time", "at": "21:00:00"}],
+    "conditions": [{"condition": "state", "entity_id": "binary_sensor.tv_playing", "state": "off"}],
+    "actions": [
+        act("light.turn_on", "light.porch_light"),
+        {"delay": "00:00:01"},
+        act("light.turn_on", "light.living_room_ceiling", brightness_pct=40),
+        act("light.turn_on", "light.hallway_ceiling_light"),
+        act("light.turn_on", "light.reading_lamp", brightness_pct="{{ 60 if is_state('binary_sensor.tv_playing', 'off') else 20 }}"),
+    ],
+    "mode": "restart",
+}
 DAYLIGHT = {
     "alias": "Desk lamp by daylight",
     "description": "The darker it is, the brighter the desk lamp.",
@@ -121,6 +136,13 @@ def fix(automation_id, best, other):
         for title, config in (("Best", best), ("Other", other))]})]
 
 
+def edit_fix(automation_id, best, other):
+    """The scripted reply with only the lines that change, as the real model should write it."""
+    return [("propose_solutions", {"problem": "Found it.", "solutions": [
+        {"title": title, "description": "Fixes it.", "tradeoff": "None.", "existing_id": automation_id, "edits": changes}
+        for title, changes in (("Best", best), ("Other", other))]})]
+
+
 def look(entity_id):
     return [("diagnose", {"kind": "automation", "id": f"automation.{entity_id}"})]
 
@@ -167,6 +189,35 @@ def test_an_action_on_a_missing_light(home, chat):
         home.call("automation.trigger", entity_id=entity_id)
         return all([home.becomes(e, "off", timeout=3) for e in lights])
     try_every_fix(chat, home, "goodnight", all_go_off)
+
+
+def swap(old, new):
+    return {"old": old, "new": new}
+
+
+HALLWAY = swap("    entity_id: light.hallway_ceiling_light", "    entity_id: light.hallway_light")
+
+
+@scripted(
+    look("evening"),
+    edit_fix("evening", [swap("entity_id: light.hallway", "entity_id: light.hallway_light")], [HALLWAY]),  # sent back
+    edit_fix("evening", [HALLWAY], [HALLWAY, swap("- delay: 00:00:01", "")]),
+    ["I recommend the first."], create_draft, ["Done."],
+)
+def test_a_fix_leaves_the_rest_alone(home, chat):
+    entity_id = home.add_automation("evening", EVENING)
+    press_find_a_fix(chat, home, entity_id, "It uses")
+    chat.pick_solution(1)
+    with home.reloading("evening"):
+        chat.confirm()
+    after = home.automations()["evening"]
+    assert {k: v for k, v in after.items() if k not in ("id", "actions")} == \
+        {k: v for k, v in EVENING.items() if k != "actions"}
+    working = [a for a in EVENING["actions"] if "hallway" not in str(a)]
+    assert [a for a in after["actions"] if "hallway" not in str(a)] == working
+    home.call("light.turn_off", entity_id="light.hallway_light")
+    home.call("automation.trigger", entity_id=entity_id)
+    assert home.becomes("light.hallway_light", "on", timeout=4)
 
 
 @scripted(
@@ -224,8 +275,7 @@ def tell(service):
 @scripted(
     look("tell_me_the_garage_is_open"),
     fix("garage", tell("notify.mobile_app_new_phone"),
-        {**GARAGE, "actions": [*tell("notify.mobile_app_new_phone")["actions"],
-                               act("persistent_notification.create", message="The garage door is open")]}),
+        tell("notify.persistent_notification")),
     ["I recommend the first."], create_draft, ["Done."],
 )
 def test_a_phone_that_was_replaced(home, chat):
@@ -239,7 +289,11 @@ def test_a_phone_that_was_replaced(home, chat):
         home.call("notify.mobile_app_new_phone", message="nothing yet")
         home.call("automation.trigger", entity_id=entity_id)
         return home.becomes("virtual_hub.new_phone", "The garage door is open", timeout=3)
-    try_every_fix(chat, home, "garage", phone_hears)
+
+    def someone_hears():  # another fix may show it in Home Assistant instead
+        home.call("persistent_notification.dismiss_all")
+        return phone_hears() or "The garage door is open" in home.notifications()
+    try_every_fix(chat, home, "garage", phone_hears, others=someone_hears)
 
 
 @scripted(

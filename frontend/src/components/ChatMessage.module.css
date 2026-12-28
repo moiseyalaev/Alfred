@@ -37,6 +37,7 @@
 }
 
 .bubble {
+  min-width: 0;  /* wide code blocks scroll inside the bubble */
   padding: 10px 14px;
   border-radius: var(--radius);
   line-height: 1.55;
@@ -234,12 +235,16 @@
   color: var(--ha-orange);
 }
 
-@media (max-width: 640px) {
+/* The chat on the home screen, which is narrow on any screen */
+@container (max-width: 640px) {
   .row {
     max-width: 100%;
   }
-  .bubble {
-    min-width: 0;  /* wide code blocks scroll inside the bubble */
+}
+
+@media (max-width: 640px) {
+  .row {
+    max-width: 100%;
   }
   .markdownContent :global(table) {
     display: block;

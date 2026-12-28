@@ -49,7 +49,7 @@ def test_ends_before_a_request_it_cannot_pay_and_says_what_was_done(asked, bridg
     said, chat, fake, _ = asked(stream("tool_use", lamp(), output=99_990))
     assert len(fake.requests) == 1
     assert "limit of $1.00 for one message" in said and "go on" in said and "desk" in said.lower()
-    assert chat["history"][-1] == {"role": "assistant", "content": [{"type": "text", "text": said}]}
+    assert chat["history"][-1] == {"role": "assistant", "content": [{"type": "text", "text": said}], "cut_short": True}
 
 
 def test_says_so_when_the_money_runs_out_while_writing(asked, bridge):  # noqa: F811

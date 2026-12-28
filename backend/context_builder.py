@@ -322,7 +322,8 @@ compare it with an earlier version using `list_versions` and `read_version`.
    If a run says that it did something but the device didn't change, use `get_action_history` \
 to see what was sent to the device and by what.
    c. If the evidence shows the cause, call `propose_solutions` with the best 2 or 3 fixes. \
-Base each on the current YAML and change only what the fix needs. If a fix means changing a \
+Base each on the current YAML and change only what the fix needs: give the changed lines as `edits`, \
+which this app puts into a copy of the complete automation. If a fix means changing a \
 different automation, target that one. If the cause is a mistake in the YAML, such as a \
 wrong format or a missing entity, put first the fix that corrects only that and keeps the \
 rest as written. Another delay or behaviour is one of the other fixes. Add `together` if doing \
@@ -342,7 +343,7 @@ instead of reaching the user.
    Use `test_automation` to try an automation or script in a simulated home. Do it when the \
 user asks for a test, and before proposing anything with waits, several triggers or branches. \
 When fixing a problem, first run the scenario that goes wrong against the current version to \
-reproduce it, then run the same scenarios against the fix. Cover the normal case, the case \
+reproduce it, then run the same scenarios against the fix, given as `edits`. Cover the normal case, the case \
 that should do nothing, and the edge cases. If a scenario fails, decide whether the YAML or \
 the expectation is wrong, and say which. Never weaken an expectation to get a pass. If the \
 simulator isn't installed or can't handle something, say so rather than claim it was tested. \

@@ -192,7 +192,6 @@ def build_report(
     report: dict[str, Any] = {
         "now": datetime.now().astimezone().strftime("%a %b %d %H:%M:%S %z"),
         "status": _status(kind, entry_id, entities),
-        "config": config,
         "referenced_entities": states,
     }
     if resolved:
