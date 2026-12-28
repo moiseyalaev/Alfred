@@ -17,6 +17,7 @@ from pathlib import Path
 
 APP = Path(__file__).resolve().parent
 BRIDGE = APP / "ha-bridge/bin/ha-bridge"
+STAYS_UP = 60  # seconds; a service that ends sooner would only end again
 
 
 def _wait_for_bridge(bridge: subprocess.Popen, port: str) -> None:
@@ -32,7 +33,10 @@ def _wait_for_bridge(bridge: subprocess.Popen, port: str) -> None:
 
 
 def run(env: dict[str, str], dev: bool = False) -> int:
-    """Run the app until one of its services stops, then stop the others.
+    """Run the app until it is stopped, and start a service again when it ends by itself.
+
+    One that ended for lack of memory, for example, doesn't take the others with it. When a service
+    can't stay up, the app stops, so that the reason isn't buried under endless tries.
 
     env overrides this process's environment. dev adds the frontend's server with hot reload.
     """
@@ -45,24 +49,37 @@ def run(env: dict[str, str], dev: bool = False) -> int:
                "--timeout-graceful-shutdown", "3"]
     if env.get("TRUSTED_PEER"):
         backend.append("--no-proxy-headers")  # they would replace the address that TRUSTED_PEER is compared with
-    services: list[subprocess.Popen] = []
+    services: dict[str, subprocess.Popen] = {}
+    started: dict[str, float] = {}
+    commands = {"bridge": ([BRIDGE], APP), "backend": (backend, APP)}
+    if dev:
+        commands["frontend"] = (["npm", "run", "dev"], APP / "frontend")
 
-    def start(command: list, folder: Path = APP) -> subprocess.Popen:
-        services.append(subprocess.Popen(command, cwd=folder, env=env))
-        return services[-1]
+    def start(name: str) -> None:
+        command, folder = commands[name]
+        services[name], started[name] = subprocess.Popen(command, cwd=folder, env=env), time.monotonic()
+        if name == "bridge":
+            _wait_for_bridge(services[name], bridge_port)
 
     try:
-        _wait_for_bridge(start([BRIDGE]), bridge_port)
-        start(backend)
-        if dev:
-            start(["npm", "run", "dev"], APP / "frontend")
-        while all(service.poll() is None for service in services):
+        for name in commands:
+            start(name)
+        while True:
+            for name in commands:
+                code = services[name].poll()
+                if code is None:
+                    continue
+                reason = "it was killed, probably because memory ran out" if code == -signal.SIGKILL else f"exit code {code}"
+                if time.monotonic() - started[name] < STAYS_UP:
+                    print(f"Alfred's {name} stopped soon after its start ({reason}), so Alfred stops.", flush=True)
+                    return 1
+                print(f"Alfred's {name} stopped ({reason}). Starting it again.", flush=True)
+                start(name)
             time.sleep(0.5)
-        return 1
     finally:
-        for service in services:
+        for service in services.values():
             service.terminate()
-        for service in services:
+        for service in services.values():
             try:
                 service.wait(timeout=6)
             except subprocess.TimeoutExpired:

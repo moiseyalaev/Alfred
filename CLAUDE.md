@@ -164,6 +164,8 @@ Home Assistant (:8123)
 
 **On Home Assistant:** `homeassistant-app/start.py` turns the app's options into environment variables and calls `launch.run`. The page is served under a path, so the frontend's URLs never start with a slash (`fetch('api/…')`; ESLint checks). `TRUSTED_PEER` replaces the checks in `access.py`: only the Supervisor's address gets in, because Home Assistant does the login. The Supervisor says who that is in `X-Remote-User-Id`, `-Name` and `-Display-Name`; believe these only while `TRUSTED_PEER` is set, because anyone can send them otherwise. `config.yaml` must not gain ports or permissions; a test lists what it has. Bump its `version` to release.
 
+**Small devices:** Alfred also runs on 2 GB shared with Home Assistant. Start anything that needs much memory with `extras.FIRST_TO_GO`, so that Linux ends it and not Alfred, and don't try it again right after that. `launch.py` starts a service again that ended by itself after a minute or more. Time limits grow outwards: `backend/bridge_client.py` waits longer than `ha-bridge/ha/client.go`, or a save is reported as failed and then made after all.
+
 **Expired sign-in in the sidebar:** Home Assistant's sign-in for the page ends 15 minutes after its last renewal, such as while a computer sleeps. The Supervisor then answers `401: Unauthorized` as plain text, and the backend never sees the request. `reach` in `request.js` waits for the renewal and sends it again. Only a 401 in JSON is the backend's own and shows the sign-in form, so call the API through `request.js`.
 
 **After an update:** `backend/page.py` makes browsers ask for the page every time and keep only the hashed files in `assets/`. `GET /api/status` names the current script; a page running another one shows `UpdateBanner.jsx`, because Home Assistant's phone app can keep a page open for days.
@@ -264,7 +266,7 @@ Risky `control_device` calls (locks, alarms, garage doors, valves, sirens, and s
 
 ### Ideas
 
-The Ideas tab of the workshop is in shadow mode: `ideas.look` notes what an automation could do and changes nothing. It runs once a day from the lifespan handler, or with "Look now", and never calls Claude. Keep both true until Moisey ends the shadow mode.
+The Ideas tab of the workshop is in shadow mode: `ideas.look` notes what an automation could do and changes nothing. It runs once a day from the lifespan handler, or with "Look now", and never calls Claude. The counting (`_think`) runs in a process of its own, because it takes minutes and hundreds of MB on a small device; keep heavy work out of the backend's process. Keep both true until Moisey ends the shadow mode.
 
 - `changes.py` is the only place that stores history of the home. It says when people are home and awake, so keep it small: who is home or away but never where, not who switched something, no device trackers, `KEEP_DAYS`, a file only the app can read, and admin-only routes. Anything new in it needs a reason, and "Forget everything" must delete it.
 - `changes.read_new` reads a day at a time and keeps each day at once, because ten days of a real home don't fit in one answer. What changes most often is left out (`_too_many`).

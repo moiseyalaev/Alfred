@@ -22,10 +22,23 @@ def bridge_key(ha_token: str) -> str:
     return hmac.new(ha_token.encode(), b"ha-bridge", hashlib.sha256).hexdigest()
 
 
+# The bridge gives Home Assistant 10 seconds for something quick and 25 for what can take longer (ha-bridge/ha/client.go).
+# We have to wait longer than that. Otherwise we give up on what still works, or on a save that is then made after all.
+_QUICK, _SLOW, _WRITE = 15, 35, 70  # a write is up to two slow requests and a quick one
+
+
+class _Client(httpx.AsyncClient):
+    async def send(self, request: httpx.Request, **kwargs) -> httpx.Response:
+        try:
+            return await super().send(request, **kwargs)
+        except httpx.TimeoutException as exc:  # its own message is empty
+            raise type(exc)("Home Assistant took too long to answer. It may be busy or short of memory.", request=request) from exc
+
+
 def get_client() -> httpx.AsyncClient:
     global _client
     if _client is None or _client.is_closed:
-        _client = httpx.AsyncClient(headers={"Authorization": f"Bearer {bridge_key(settings.ha_token)}"})
+        _client = _Client(timeout=_QUICK, headers={"Authorization": f"Bearer {bridge_key(settings.ha_token)}"})
     return _client
 
 
@@ -101,7 +114,7 @@ async def call_service(domain: str, service: str, entity_ids: list[str], data: d
     r = await get_client().post(
         f"{settings.bridge_url}/services",
         json={"domain": domain, "service": service, "entity_ids": entity_ids, "data": data},
-        timeout=30,
+        timeout=_SLOW,
     )
     r.raise_for_status()
     return [_without_private(e) for e in r.json()["states"] or []]
@@ -118,6 +131,7 @@ async def write_automation(automation_id: str, yaml_content: str) -> None:
     r = await get_client().post(
         f"{settings.bridge_url}/automations",
         json={"id": automation_id, "config": config},
+        timeout=_WRITE,
     )
     r.raise_for_status()
 
@@ -131,7 +145,7 @@ async def list_automations() -> list[dict]:
 
 async def get_automation_config(automation_id: str) -> dict:
     """Return the parsed YAML config for one automation."""
-    r = await get_client().get(f"{settings.bridge_url}/automations/{automation_id}")
+    r = await get_client().get(f"{settings.bridge_url}/automations/{automation_id}", timeout=_SLOW)
     r.raise_for_status()
     return r.json()
 
@@ -145,7 +159,7 @@ async def list_scripts() -> list[dict]:
 
 async def get_script_config(script_id: str) -> dict:
     """Return the parsed YAML config for one script."""
-    r = await get_client().get(f"{settings.bridge_url}/scripts/{script_id}")
+    r = await get_client().get(f"{settings.bridge_url}/scripts/{script_id}", timeout=_SLOW)
     r.raise_for_status()
     return r.json()
 
@@ -158,6 +172,7 @@ async def write_script(script_id: str, yaml_content: str) -> None:
     r = await get_client().post(
         f"{settings.bridge_url}/scripts",
         json={"id": script_id, "config": config},
+        timeout=_WRITE,
     )
     r.raise_for_status()
 
@@ -171,7 +186,7 @@ async def list_scenes() -> list[dict]:
 
 async def get_scene_config(scene_id: str) -> dict:
     """Return the parsed YAML config for one scene."""
-    r = await get_client().get(f"{settings.bridge_url}/scenes/{scene_id}")
+    r = await get_client().get(f"{settings.bridge_url}/scenes/{scene_id}", timeout=_SLOW)
     r.raise_for_status()
     return r.json()
 
@@ -184,7 +199,7 @@ async def write_scene(scene_id: str, yaml_content: str) -> None:
     r = await get_client().post(
         f"{settings.bridge_url}/scenes",
         json={"id": scene_id, "config": config},
-        timeout=30,  # the bridge also waits for Home Assistant to load it
+        timeout=_WRITE,  # the bridge also waits for Home Assistant to load it
     )
     r.raise_for_status()
 
@@ -201,7 +216,7 @@ async def get_history(entity_ids: list[str], hours: int) -> list[list[dict]]:
     r = await get_client().get(
         f"{settings.bridge_url}/history",
         params={"entity_id": ",".join(entity_ids), "hours": hours},
-        timeout=30,
+        timeout=_SLOW,
     )
     r.raise_for_status()
     return r.json()
@@ -260,7 +275,7 @@ async def get_logbook(entity_ids: list[str], hours: float, until: float = 0) -> 
     r = await get_client().get(
         f"{settings.bridge_url}/logbook",
         params={"entity_id": ",".join(entity_ids), "hours": hours, "until": until},
-        timeout=30,
+        timeout=_SLOW,
     )
     r.raise_for_status()
     return r.json()

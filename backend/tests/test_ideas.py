@@ -429,6 +429,29 @@ async def test_looks_at_once_when_the_rules_are_new(monkeypatch, rules, looks):
     assert look.await_count == looks
 
 
+async def test_running_out_of_memory_ends_the_counting_and_waits_a_day(bridge, monkeypatch, tmp_path, caplog):
+    killed = tmp_path / "python"
+    killed.write_text("#!/bin/sh\nkill -9 $$\n")
+    killed.chmod(0o755)
+    monkeypatch.setattr(ideas.sys, "executable", str(killed))
+    sleep = AsyncMock(side_effect=asyncio.CancelledError)
+    monkeypatch.setattr(ideas.asyncio, "sleep", sleep)
+    with pytest.raises(asyncio.CancelledError):
+        await ideas.look_forever()
+    assert sleep.await_args.args[0] >= DAY and "enough free memory" in caplog.text
+    assert changes.since() and changes.get_fact("looked_at") is None
+
+
+async def test_the_counting_gets_no_keys(bridge, monkeypatch, tmp_path):
+    seen, spy = tmp_path / "seen", tmp_path / "python"
+    spy.write_text(f"#!/bin/sh\ncat > /dev/null\nenv > {seen}\n")
+    spy.chmod(0o755)
+    monkeypatch.setattr(ideas.sys, "executable", str(spy))
+    monkeypatch.setenv("SUPERVISOR_TOKEN", "secret")
+    await ideas.look()
+    assert "SESSION_DB_PATH" in seen.read_text() and "secret" not in seen.read_text() and "test-token" not in seen.read_text()
+
+
 def test_never_suggests_a_lock_or_a_garage_door(client, bridge):
     rows = door_then_light(10)
     garage = entity("cover.garage", attributes={"device_class": "garage"})

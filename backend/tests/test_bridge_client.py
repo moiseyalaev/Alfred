@@ -79,3 +79,27 @@ async def test_locations_and_picture_keys_are_left_out():
         mock.post("/services").mock(return_value=httpx.Response(200, json={"states": [person]}))
         assert await bridge_client.get_entity("person.ann") == clean
         assert await bridge_client.call_service("x", "y", ["person.ann"], {}) == [clean]
+
+
+@pytest.mark.asyncio
+async def test_a_timeout_says_what_happened():
+    with respx.mock(base_url=settings.bridge_url) as mock:
+        mock.get("/automations/sunset").mock(side_effect=httpx.ReadTimeout(""))
+        with pytest.raises(httpx.ReadTimeout, match="took too long"):
+            await bridge_client.get_automation_config("sunset")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("path, slow_requests, call", [
+    ("/automations/a", 1, lambda: bridge_client.get_automation_config("a")),
+    ("/logbook", 1, lambda: bridge_client.get_logbook(["light.a"], 1)),
+    ("/services", 1, lambda: bridge_client.call_service("light", "turn_on", ["light.a"], {})),
+    ("/automations", 2, lambda: bridge_client.write_automation("a", "alias: A")),
+    ("/scripts", 2, lambda: bridge_client.write_script("a", "alias: A")),
+    ("/scenes", 2, lambda: bridge_client.write_scene("a", "name: A")),
+])
+async def test_waits_longer_than_the_bridge_does(path, slow_requests, call):
+    with respx.mock(base_url=settings.bridge_url) as mock:
+        route = mock.route(path=path).mock(return_value=httpx.Response(200, json={"states": []}))
+        await call()
+    assert route.calls[0].request.extensions["timeout"]["read"] > 25 * slow_requests  # `slow` in ha-bridge/ha/client.go

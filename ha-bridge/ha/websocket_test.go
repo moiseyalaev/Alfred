@@ -10,8 +10,8 @@ func TestRegistry_retryWaitStartsOverAfterLoading(t *testing.T) {
 	f := newFakeHA(t)
 	cache := NewRegistryCache()
 	rc := NewRegistryClient(f.URL, "token", cache)
-	rc.minBackoff = 50 * time.Millisecond
-	rc.maxBackoff = time.Minute
+	rc.timing.minBackoff = 50 * time.Millisecond
+	rc.timing.maxBackoff = time.Minute
 	go rc.Run()
 
 	next := func() *fakeConn {
@@ -39,7 +39,7 @@ func TestRegistry_retryWaitStartsOverAfterLoading(t *testing.T) {
 	dropped := time.Now()
 	next()
 	if waited := time.Since(dropped); waited > time.Second {
-		t.Errorf("reconnected after %s, want about %s", waited, rc.minBackoff)
+		t.Errorf("reconnected after %s, want about %s", waited, rc.timing.minBackoff)
 	}
 }
 
@@ -62,7 +62,7 @@ func TestRegistry_readsAgainAfterAChange(t *testing.T) {
 	f := newFakeHA(t)
 	cache := NewRegistryCache()
 	rc := NewRegistryClient(f.URL, "token", cache)
-	rc.minBackoff = 10 * time.Millisecond
+	rc.timing.minBackoff = 10 * time.Millisecond
 	go rc.Run()
 
 	next := func() *fakeConn {
@@ -93,5 +93,28 @@ func TestRegistry_readsAgainAfterAChange(t *testing.T) {
 	eventually(t, "the last name", hasID("switch.third"))
 	if hasID("switch.first")() {
 		t.Error("the old name still has a registry id")
+	}
+}
+
+func TestRegistry_reconnectsWhenHomeAssistantGoesSilent(t *testing.T) {
+	f := newFakeHA(t)
+	cache := NewRegistryCache()
+	rc := NewRegistryClient(f.URL, "token", cache)
+	rc.timing = streamTiming{
+		minBackoff: 10 * time.Millisecond, maxBackoff: time.Second,
+		pingEvery: 50 * time.Millisecond, readTimeout: 300 * time.Millisecond,
+	}
+	go rc.Run()
+
+	conn := <-f.conns
+	defer conn.ws.Close()
+	conn.sendRegistries("[]")
+	conn.expect(9, "ping") // answered never, as when HA hangs
+
+	select {
+	case again := <-f.conns:
+		again.ws.Close()
+	case <-time.After(3 * time.Second):
+		t.Fatal("still waiting on a dead connection")
 	}
 }

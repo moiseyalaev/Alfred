@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.12.1
+
+- Alfred's daily look for ideas now runs apart from the rest of him and needs less memory. Before, it needed more with every week of history, and could slow Alfred down or get him ended on a small device. If there isn't enough memory for it, the look is skipped until the next day, and Alfred goes on.
+- Alfred waits longer for a busy Home Assistant before he gives up on reading or saving an automation, reading the history, or switching something slow. When it still takes too long, he says so instead of showing an empty error.
+- If one part of Alfred ends unexpectedly, only that part starts again. Before, all of him stopped, and stayed off unless **Watchdog** was on.
+- When Claude is overloaded, Alfred tries more often by himself, and otherwise says that the problem is Claude's or the connection's, not your home's.
+
 ## 1.12.0
 
 - The home screen can show an optional 3D map of your real home, with each device where it is. Turn it, zoom in, and tap a room to see and switch what is in it. Alfred can read the map when it matters where something is, and points out devices that are in the wrong room in Home Assistant. To turn it on, open **Map** on the home screen, paste your map and press **Use this map**; `docs/home-map.md` in the repository says how to make one. Only administrators see it, and without a map nothing changes.

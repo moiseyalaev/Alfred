@@ -4,6 +4,10 @@ Once a day this reads the new changes, looks for habits, and counts for every id
 often it would have run since then and how often people did the same thing themselves. So each idea is
 judged on days it wasn't made from. The same look notes what could be better about the automations that
 are there already, see `improvements.py`. Nothing here writes to Home Assistant or asks Claude anything.
+
+The counting takes minutes and hundreds of MB on a small device once there are months of changes. So it runs
+in a process of its own, which gives the memory back, leaves the processor to Alfred, and is the one that
+Linux ends when memory runs out.
 """
 from __future__ import annotations
 
@@ -11,17 +15,26 @@ import asyncio
 import hashlib
 import json
 import logging
+import os
+import pickle
+import signal
+import sys
 import time
+from pathlib import Path
 from typing import Any, Optional
+
+from extras import FIRST_TO_GO
 
 from . import bridge_client as bridge
 from . import admin_only, changes, devices, for_now, habits, improvements, plain_words, versions, workshop
+from .config import settings
 from .diagnose import find_references
 
 log = logging.getLogger(__name__)
 
 _EVERY = 24 * 3600
 _RETRY = 600
+_MAX_SECONDS = 3600  # for the counting
 # The first time, the last days are left out of the search, so that there is something to judge ideas by at once
 _JUDGED_DAYS = 3
 _PRESENCE = {"motion", "occupancy", "presence"}
@@ -189,6 +202,30 @@ def _think(entities: list[dict], place: habits.Home, automations: list[improveme
         conn.execute("INSERT OR REPLACE INTO facts VALUES ('looked_at', ?), ('rules', ?)", (now, _RULES))
 
 
+class NotEnoughMemory(Exception):
+    """Linux ended the counting to free memory."""
+
+
+async def _think_apart(*inputs: Any) -> None:
+    """`_think` in a process of its own. It gets no keys, and `may_write` still stops it from writing."""
+    process = await asyncio.create_subprocess_exec(
+        *FIRST_TO_GO, sys.executable, "-m", "backend.ideas",
+        cwd=Path(__file__).resolve().parent.parent,
+        env={"PATH": os.environ.get("PATH", ""), "SESSION_DB_PATH": str(Path(settings.session_db_path).resolve())},
+        stdin=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+    )
+    try:
+        _, errors = await asyncio.wait_for(process.communicate(pickle.dumps(inputs)), _MAX_SECONDS)
+    finally:
+        if process.returncode is None:
+            process.kill()
+            await process.wait()
+    if process.returncode == -signal.SIGKILL:
+        raise NotEnoughMemory("there wasn't enough free memory on this device to look for ideas")
+    if process.returncode:
+        raise RuntimeError(f"the counting failed: {errors.decode(errors='replace')[-2000:]}")
+
+
 async def look() -> None:
     """Read what is new, note new ideas and judge the earlier ones."""
     async with _look_lock:
@@ -206,8 +243,7 @@ async def look() -> None:
             return
         where = await bridge.get_home()
         place = habits.Home(where["time_zone"], where["latitude"], where["longitude"])
-        # In a thread, because this can take seconds on a Raspberry Pi
-        await asyncio.to_thread(_think, entities, place, await _automations(entities), time.time(), look)
+        await _think_apart(entities, place, await _automations(entities), time.time(), look)
         log.info("ideas: %d new changes, looked in %.1f s", new, time.monotonic() - started)
 
 
@@ -231,8 +267,11 @@ async def look_forever() -> None:
                     await start_look()
                     due = _EVERY
                 wait = min(due, 3600)  # it can be turned off and on in between
+        except NotEnoughMemory as exc:
+            log.warning("ideas: %s; the next try is tomorrow", exc)
+            wait = _EVERY  # trying every few minutes would keep the device short of memory
         except Exception as exc:
-            log.warning("ideas: could not look: %s", exc)
+            log.warning("ideas: could not look: %r", exc)
         await asyncio.sleep(max(wait, 60))
 
 
@@ -373,3 +412,8 @@ async def overview() -> dict[str, Any]:
         "looked_at": looked_at,
         "changes": kept, "first_change": first, "keep_days": changes.KEEP_DAYS,
     }
+
+
+if __name__ == "__main__":  # started by _think_apart
+    os.nice(10)
+    _think(*pickle.load(sys.stdin.buffer))

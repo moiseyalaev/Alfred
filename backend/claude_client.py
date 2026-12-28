@@ -30,7 +30,10 @@ from .stopping import Stop, Stopped
 
 log = logging.getLogger(__name__)
 
-client = anthropic.AsyncAnthropic(api_key=settings.anthropic_api_key)
+# While Claude answers, something arrives every few seconds, so a long silence is a lost connection.
+# A request that is refused because Claude is busy is tried again, with a growing wait.
+client = anthropic.AsyncAnthropic(
+    api_key=settings.anthropic_api_key, timeout=anthropic.Timeout(120, connect=15), max_retries=4)
 
 CONTEXT_DOMAINS = (
     "light,switch,climate,cover,automation,media_player,scene,script,input_boolean,"

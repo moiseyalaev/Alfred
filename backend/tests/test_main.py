@@ -1,6 +1,7 @@
 from pathlib import Path
 from unittest.mock import patch
 
+import json
 import anthropic
 import httpx
 import pytest
@@ -95,5 +96,22 @@ async def test_says_what_to_do_about_the_api_key(key, peer, problem, place, monk
 
     monkeypatch.setattr(settings, "anthropic_api_key", key)
     monkeypatch.setattr(settings, "trusted_peer", peer)
-    reply = "".join([chunk async for chunk in main._explain_key_problems(refused())])
+    reply = "".join([chunk async for chunk in main._explain_problems(refused())])
     assert problem in reply and place in reply
+
+
+@pytest.mark.parametrize("error, says", [
+    (anthropic.APITimeoutError(httpx.Request("POST", "https://api.anthropic.com")), "connection to Claude"),
+    (anthropic.InternalServerError("busy", response=httpx.Response(529, request=httpx.Request("POST", "https://api.anthropic.com")), body=None), "overloaded"),
+    # In the middle of an answer, after a status of 200
+    (anthropic.APIStatusError("busy", response=httpx.Response(200, request=httpx.Request("POST", "https://api.anthropic.com")),
+                              body={"type": "error", "error": {"type": "overloaded_error"}}), "overloaded"),
+])
+async def test_says_when_claude_is_what_does_not_answer(error, says, monkeypatch):
+    async def cut_off():
+        yield 'data: {"text": "I"}\n\n'
+        raise error
+
+    monkeypatch.setattr(settings, "anthropic_api_key", "key")
+    first, last = [chunk async for chunk in main._explain_problems(cut_off())]
+    assert "I" in first and says in json.loads(last.removeprefix("data: "))["error"]

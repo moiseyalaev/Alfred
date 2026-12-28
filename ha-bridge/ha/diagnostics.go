@@ -99,7 +99,7 @@ func (c *Client) FetchLogbook(entityIDs []string, since, until time.Time) (json.
 	if err != nil {
 		return nil, err
 	}
-	resp, err := c.http.Do(req)
+	resp, err := c.slow.Do(req)
 	if err != nil {
 		return nil, err
 	}
