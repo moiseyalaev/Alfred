@@ -42,6 +42,7 @@ function finished(messages) {
 export default function useChat(userId) {
   const SESSION_KEY = `ha-assistant-session-${userId}`
   const DISMISSED_KEY = `ha-assistant-draft-dismissed-${userId}`
+  const EDITS_KEY = `alfred-draft-edits-${userId}`
   const [messages, setMessages] = useState([])
   const [isLoading, setIsLoading] = useState(() => !!startingSession(SESSION_KEY))
   const [isStreaming, setIsStreaming] = useState(false)
@@ -59,6 +60,7 @@ export default function useChat(userId) {
   const [hasReturned, setHasReturned] = useState(false) // to a reply that nobody had seen the end of
   // Tracks user edits to the YAML panel — separate from the LLM-proposed version
   const editedYamlRef = useRef(null)
+  const savedDraftRef = useRef(null) // the draft as the backend has it: { id, yaml }
 
   const rememberSession = useCallback((id) => {
     sessionIdRef.current = id
@@ -66,12 +68,18 @@ export default function useChat(userId) {
     else localStorage.removeItem(SESSION_KEY)
   }, [SESSION_KEY])
 
+  const forgetEdits = useCallback(() => {
+    editedYamlRef.current = null
+    sessionStorage.removeItem(EDITS_KEY)
+  }, [EDITS_KEY])
+
   const showAutomation = useCallback((automation) => {
     // New proposal from LLM — reset edited YAML to the fresh proposal
-    editedYamlRef.current = null
+    forgetEdits()
+    savedDraftRef.current = { id: automation.id, yaml: automation.yaml }
     localStorage.removeItem(DISMISSED_KEY)
     setPendingAutomation(automation)
-  }, [DISMISSED_KEY])
+  }, [DISMISSED_KEY, forgetEdits])
 
   const startRequest = useCallback((controller, id = newRequestId()) => {
     abortRef.current = controller
@@ -182,7 +190,12 @@ export default function useChat(userId) {
         const isNewDraft = reply?.events.some(e => e.automation) && localStorage.getItem(DISMISSED_KEY) !== reply.id
         if (isNewDraft) localStorage.removeItem(DISMISSED_KEY)
         if (automation && !localStorage.getItem(DISMISSED_KEY)) {
-          setPendingAutomation({ ...automation, isRestored: true })
+          // Edits that weren't sent yet, unless the draft has changed since
+          const edits = JSON.parse(sessionStorage.getItem(EDITS_KEY))
+          const editedYaml = edits?.id === automation.id && edits.base === automation.yaml ? edits.yaml : null
+          editedYamlRef.current = editedYaml
+          savedDraftRef.current = { id: automation.id, yaml: automation.yaml }
+          setPendingAutomation({ ...automation, editedYaml, isRestored: true })
         }
         if (!reply) {
           setMessages(prev => prev.length ? prev : before)
@@ -214,7 +227,7 @@ export default function useChat(userId) {
     }
     restore()
     return () => controller.abort()
-  }, [rememberSession, startRequest, endRequest, follow, DISMISSED_KEY])
+  }, [rememberSession, startRequest, endRequest, follow, DISMISSED_KEY, EDITS_KEY])
 
   /** Stop a reply that nobody will see any more, because its chat is being cleared. */
   const abandon = useCallback(() => {
@@ -261,6 +274,7 @@ export default function useChat(userId) {
         throw new Error(`Server error ${resp.status}: ${text}`)
       }
 
+      if (body.edited_yaml && savedDraftRef.current) savedDraftRef.current.yaml = body.edited_yaml
       setMessages(prev => [...prev, NEW_REPLY])
       setIsLoading(false)
       setIsStreaming(true)
@@ -282,7 +296,9 @@ export default function useChat(userId) {
   // Called by AutomationPanel when user edits the YAML textarea
   const updateEditedYaml = useCallback((yaml) => {
     editedYamlRef.current = yaml
-  }, [])
+    const { id, yaml: base } = savedDraftRef.current
+    sessionStorage.setItem(EDITS_KEY, JSON.stringify({ id, base, yaml }))
+  }, [EDITS_KEY])
 
   const loadExistingForEdit = useCallback(async ({ id, kind }) => {
     // Stop any stream still running so it can't write into the new session's state.
@@ -297,7 +313,7 @@ export default function useChat(userId) {
     setPendingAction(null)
     setPendingAutomation(null)
     rememberSession(null)
-    editedYamlRef.current = null
+    forgetEdits()
 
     const controller = new AbortController()
     const running = startRequest(controller)
@@ -329,14 +345,14 @@ export default function useChat(userId) {
       if (abortRef.current === controller) abortRef.current = null
       endRequest(running)
     }
-  }, [rememberSession, follow, startRequest, endRequest, abandon])
+  }, [rememberSession, forgetEdits, follow, startRequest, endRequest, abandon])
 
   /**
    * Picks one of the options after a diagnosis, by its place in the list. One with a draft opens in the
    * YAML panel, where nothing is written until Confirm; any other is sent as a message.
    */
   const pickSolution = useCallback(async (solutionsId, picked, { opens, says }) => {
-    // Kept with the message, because opening the YAML panel builds the chat anew
+    // Kept with the message, because the home screen shows it too
     const markPicked = () => setMessages(prev => prev.map(m => (
       m.solutions?.id === solutionsId ? { ...m, solutions: { ...m.solutions, picked } } : m)))
     if (!opens) {
@@ -371,9 +387,9 @@ export default function useChat(userId) {
 
   const dismissAutomation = useCallback(() => {
     setPendingAutomation(null)
-    editedYamlRef.current = null
+    forgetEdits()
     localStorage.setItem(DISMISSED_KEY, runningRef.current?.id ?? '1')
-  }, [DISMISSED_KEY])
+  }, [DISMISSED_KEY, forgetEdits])
 
   const reset = useCallback(() => {
     abandon()
@@ -386,8 +402,8 @@ export default function useChat(userId) {
       fetch(`api/session/${sessionIdRef.current}`, { method: 'DELETE' }).catch(() => {})
     }
     rememberSession(null)
-    editedYamlRef.current = null
-  }, [rememberSession, abandon])
+    forgetEdits()
+  }, [rememberSession, forgetEdits, abandon])
 
   return {
     messages,

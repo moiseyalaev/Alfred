@@ -1,11 +1,3 @@
-/* ── Full-width (no panel) layout ── */
-.fullChat {
-  flex: 1;
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-}
-
 /* The last question and its answer, on the home screen */
 .talk {
   min-height: 0;

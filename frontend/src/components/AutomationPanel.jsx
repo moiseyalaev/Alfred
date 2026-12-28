@@ -6,7 +6,7 @@ import styles from './AutomationPanel.module.css'
 
 export default function AutomationPanel({ automation, onConfirm, onDismiss, onYamlChange, onFixWithAI, isConfirming, isBusy }) {
   const kind = automation.kind || 'automation'
-  const [yaml, setYaml] = useState(automation.yaml)
+  const [yaml, setYaml] = useState(automation.editedYaml ?? automation.yaml)
   const [copied, setCopied] = useState(false)
   const [validation, setValidation] = useState(null)   // null | { valid, errors, warnings, missing_entities }
   const [isValidating, setIsValidating] = useState(false)
@@ -20,10 +20,10 @@ export default function AutomationPanel({ automation, onConfirm, onDismiss, onYa
 
   // When the LLM pushes a new automation, reset to it
   useEffect(() => {
-    setYaml(automation.yaml)
+    setYaml(automation.editedYaml ?? automation.yaml)
     setValidation(null)
-    setView(null)
-  }, [automation.id, automation.yaml])
+    setView(automation.editedYaml ? 'edit' : null)
+  }, [automation.id, automation.yaml, automation.editedYaml])
 
   const handleChange = (e) => {
     const val = e.target.value

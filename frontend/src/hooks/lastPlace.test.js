@@ -2,10 +2,10 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { readPlace } from './lastPlace.js'
 
-const START = { view: 'home', workshopTab: 'automations', workshopItem: null, phoneTab: 'chat', draftId: null }
+const START = { view: 'home', workshopTab: 'automations', workshopItem: null, phoneTab: 'chat', draftId: null, text: '' }
 
 test('comes back to where someone was', () => {
-  const place = { view: 'workshop', workshopTab: 'ideas', workshopItem: 'abc', phoneTab: 'yaml', draftId: '12' }
+  const place = { view: 'workshop', workshopTab: 'ideas', workshopItem: 'abc', phoneTab: 'yaml', draftId: '12', text: 'turn on' }
   assert.deepEqual(readPlace(JSON.stringify(place), true), place)
 })
 
