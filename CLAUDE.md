@@ -237,7 +237,8 @@ Risky `control_device` calls (locks, alarms, garage doors, valves, sirens, and s
 - `habits.without_machines` leaves out what follows something else after a steady delay, nearly every time, and what runs on a schedule by the clock or the sun (`habits.scheduled`). Without it, "usual" fills with what the lamps' and blinds' own apps do.
 - `home.describe` lists only scenes with an `id`, those made in Home Assistant or here. Lamp apps add dozens of others; the chat still knows them.
 - `GET /api/activity` is for admins, because the logbook names people. `activity.py` keeps what it read and asks Home Assistant only for what came after.
-- Home Assistant throws the page away whenever another part of it is opened. `useLastPlace.js` keeps the view, the workshop's tab and item and the draft's tab in `sessionStorage`, so coming back shows the same place and a fresh start shows Home. A new tab or view needs to be listed in `lastPlace.js`.
+- Home Assistant throws the page away whenever another part of it is opened. `useLastPlace.js` keeps the view, the workshop's tab and item, the draft's tab and the unsent message in `sessionStorage`, so coming back shows the same place and a fresh start shows Home. A new tab or view needs to be listed in `lastPlace.js`.
+- The chat stays mounted and is only hidden, so that what is open or half filled in there survives switching. `useFollowEnd.js` puts it back where the reader was: at the end, or at the same line of the same message (`chatPlace.js` finds it by `data-message`). Unsent edits to a draft are kept by `useChat.js`, until the draft itself changes. What is typed into a `SetupCard` is never stored.
 - What someone asks from Home is answered there (`talk` in `App.jsx`); a new draft switches to Chat. The message box's text lives in `App.jsx`, so it survives switching.
 
 ### Map of the real home

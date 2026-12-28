@@ -17,7 +17,7 @@ function ChatMessage({
   const isWorking = isStreaming && (!!working || !content)
 
   return (
-    <div className={`${styles.row} ${isUser ? styles.userRow : styles.assistantRow}`}>
+    <div data-message className={`${styles.row} ${isUser ? styles.userRow : styles.assistantRow}`}>
       <div className={`${styles.avatar} ${isUser ? styles.userAvatar : styles.assistantAvatar}`}>
         {isUser ? <User size={16} /> : <AlfredFace isWorking={isWorking} />}
       </div>
