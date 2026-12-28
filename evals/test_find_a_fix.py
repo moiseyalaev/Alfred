@@ -275,8 +275,7 @@ def tell(service):
 @scripted(
     look("tell_me_the_garage_is_open"),
     fix("garage", tell("notify.mobile_app_new_phone"),
-        {**GARAGE, "actions": [*tell("notify.mobile_app_new_phone")["actions"],
-                               act("persistent_notification.create", message="The garage door is open")]}),
+        tell("notify.persistent_notification")),
     ["I recommend the first."], create_draft, ["Done."],
 )
 def test_a_phone_that_was_replaced(home, chat):
@@ -290,7 +289,11 @@ def test_a_phone_that_was_replaced(home, chat):
         home.call("notify.mobile_app_new_phone", message="nothing yet")
         home.call("automation.trigger", entity_id=entity_id)
         return home.becomes("virtual_hub.new_phone", "The garage door is open", timeout=3)
-    try_every_fix(chat, home, "garage", phone_hears)
+
+    def someone_hears():  # another fix may show it in Home Assistant instead
+        home.call("persistent_notification.dismiss_all")
+        return phone_hears() or "The garage door is open" in home.notifications()
+    try_every_fix(chat, home, "garage", phone_hears, others=someone_hears)
 
 
 @scripted(

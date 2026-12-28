@@ -298,6 +298,10 @@ class Sandbox:
 
         wait_until(known, 10, f"{new_id} to reach the bridge")
 
+    def notifications(self) -> list[str]:
+        """The messages under Notifications in Home Assistant."""
+        return [n["message"] for n in self._websocket(self._token, [{"type": "persistent_notification/get"}])[0]]
+
     def share_with_assist(self, entity_ids: list[str], share: bool = True) -> None:
         """What Settings > Voice assistants > Expose does."""
         self._websocket(self._token, [{
