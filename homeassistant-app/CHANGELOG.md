@@ -1,7 +1,8 @@
 # Changelog
 
-## 1.11.1
+## 1.12.0
 
+- The home screen can show an optional 3D map of your real home, with each device where it is. Turn it, zoom in, and tap a room to see and switch what is in it. Alfred can read the map when it matters where something is, and points out devices that are in the wrong room in Home Assistant. To turn it on, open **Map** on the home screen, paste your map and press **Use this map**; `docs/home-map.md` in the repository says how to make one. Only administrators see it, and without a map nothing changes.
 - Alfred no longer keeps restarting on a device with little memory while it installs **Simulated test runs** or **Local speech recognition**. When memory runs out, the installation or the simulation stops, and Alfred and the rest of Home Assistant go on.
 
 ## 1.11.0
