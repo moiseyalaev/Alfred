@@ -9,7 +9,7 @@ configuration:
     name: Simulated test runs
     description: >-
       Try drafts in a simulated home before they go live. Downloads about 700 MB when the app
-      starts, and again when an update of the app needs a newer one.
+      starts, and again when an update of the app needs a newer one. May not fit on a device with 2 GB of memory.
   local_speech:
     name: Local speech recognition
     description: >-

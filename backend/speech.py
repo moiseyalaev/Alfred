@@ -15,6 +15,8 @@ import re
 from pathlib import Path
 from typing import Optional
 
+from extras import FIRST_TO_GO
+
 from . import bridge_client as bridge
 from .claude_client import CONTEXT_DOMAINS
 from .config import settings
@@ -124,7 +126,7 @@ class _Worker:
             if (uid := settings.helper_uid) is not None:
                 user = {"user": uid, "group": uid, "extra_groups": [], "cwd": "/"}
             self._process = await asyncio.create_subprocess_exec(
-                str(_python()), str(_WORKER), str(_model()),
+                *FIRST_TO_GO, str(_python()), str(_WORKER), str(_model()),
                 stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.DEVNULL,  # the engine logs several lines per request

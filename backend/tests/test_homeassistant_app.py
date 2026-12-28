@@ -208,4 +208,5 @@ def test_optional_parts_are_installed_once_and_removed_when_turned_off(start, in
 def test_a_failed_install_does_not_stop_the_app(start, installed, monkeypatch, capsys):
     monkeypatch.setattr(start.extras, "install", Mock(side_effect=OSError("no space")))
     start.prepare_extras(OPTIONS)
-    assert "Could not install simulator" in capsys.readouterr().out
+    said = capsys.readouterr().out
+    assert "Could not install simulator" in said and "short of memory" in said
