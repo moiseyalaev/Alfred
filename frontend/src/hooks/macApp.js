@@ -1,6 +1,6 @@
 import { copyText } from './copyText'
 import { lineStart, wordAt } from './textKeys'
-import { isHomeAssistantApp } from './webView'
+import { homeAssistantApp } from './webView'
 
 // Home Assistant's Mac app is an iPad app in a window. Its web view is reported to miss double clicks and
 // Cmd+C, which work in every browser: https://github.com/home-assistant/iOS/issues/4448
@@ -40,7 +40,7 @@ function selectAt(e, clicks) {
 
 /** Makes selecting by click and copying work in Home Assistant's Mac app. Does nothing elsewhere. */
 export function helpMacApp() {
-  if (!isHomeAssistantApp(navigator.userAgent) || !/Mac/.test(navigator.userAgent)) return
+  if (homeAssistantApp(navigator.userAgent) !== 'mac') return
 
   let last = null // the click before: when, where, how many in a row, and what we selected
   document.addEventListener('click', (e) => {

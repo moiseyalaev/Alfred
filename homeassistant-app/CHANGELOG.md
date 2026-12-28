@@ -8,6 +8,8 @@
 - Option+Enter starts a new line, like Shift+Enter, and Enter no longer sends while it only finishes a character, such as in Japanese.
 - In a draft's YAML, undo also takes back Tab, Tab moves all selected lines instead of replacing them, and Shift+Tab moves them back.
 - When Alfred finishes answering, he no longer takes you out of a draft you are writing in.
+- The conversation stays where you left it when you look at another tab of Alfred or another part of Home Assistant: at the same line, or at the end with any new replies. A message you haven't sent and edits to a draft are kept too.
+- When the microphone needs HTTPS or is blocked, Alfred now gives the right steps in Home Assistant's Mac, iPhone and iPad apps. Before, he gave the Android app's steps in all of them.
 
 ## 1.12.1
 
