@@ -318,7 +318,7 @@ The app's microphone button does not work at `http://<address>:8000`. Browsers a
 - tap the message box and use the microphone key on the phone's keyboard, which needs no setup, or
 - put the app behind an HTTPS reverse proxy with a certificate the phone trusts.
 
-In the Home Assistant app on a phone, follow [Voice](homeassistant-app/DOCS.md#voice) instead. Browsers without speech recognition of their own, and that app, use the speech-to-text engine of Home Assistant's voice assistant if it has one.
+In Home Assistant's own app, on a phone or a Mac, follow [Voice](homeassistant-app/DOCS.md#voice) instead. Browsers without speech recognition of their own, and that app, use the speech-to-text engine of Home Assistant's voice assistant if it has one.
 
 Spoken replies don't use the microphone and are not affected by this limit.
 

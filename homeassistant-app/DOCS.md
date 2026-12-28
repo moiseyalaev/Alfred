@@ -22,15 +22,26 @@ For an icon of its own on an Android phone, open the Home Assistant app and go t
 
 ### Voice
 
-The microphone button uses the browser's own speech recognition, or the local one if you turn it on below. Where the browser has none, as in the Home Assistant phone app, Alfred uses the speech-to-text engine of your voice assistant (**Settings → Voice assistants**). Home Assistant Cloud, called Home Assistant Link in newer versions, includes one. It gets your recording once you stop talking, or in parts if you talk for longer. **Your recording leaves your home if that engine is a cloud service**, such as Home Assistant Cloud's. To keep it at home, choose an engine there that runs on your own device, or turn on local speech recognition below.
+The microphone button uses the browser's own speech recognition, or the local one if you turn it on below. Where the browser has none, as in Home Assistant's own apps, Alfred uses the speech-to-text engine of your voice assistant (**Settings → Voice assistants**). Home Assistant Cloud, called Home Assistant Link in newer versions, includes one. It gets your recording once you stop talking, or in parts if you talk for longer. **Your recording leaves your home if that engine is a cloud service**, such as Home Assistant Cloud's. To keep it at home, choose an engine there that runs on your own device, or turn on local speech recognition below.
 
-The microphone needs HTTPS, which Home Assistant Cloud gives you. At home, the Android app may use a local `http://` address instead. To change that:
+The microphone needs HTTPS, which Home Assistant Cloud gives you. At home, Home Assistant's apps may use a local `http://` address instead. Each device has its own setting.
+
+On Android:
 
 1. In the Home Assistant app, open **Settings → Companion app** and pick your server.
 2. Under **Home Assistant URL**, turn on **Use Home Assistant Cloud** (or **Link**).
 3. Clear the **Internal connection URL**.
 
-The app then needs internet at home too. Until then, use the microphone key on the phone's keyboard.
+On a Mac, iPhone or iPad:
+
+1. On a Mac, choose **Home Assistant → Preferences…** in the menu bar. On an iPhone or iPad, open **Settings → Companion app** in the Home Assistant app. Then pick your server.
+2. Open **External URL**, turn on **Home Assistant Cloud** (or **Link**) and save.
+3. Open **Internal URL**, clear the address and save. Do this after step 2, because the app refuses to remove its only address.
+4. Quit the app and open it again.
+
+The app then needs internet at home too. Until then, use the microphone key on the phone's keyboard, or the Mac's own dictation.
+
+If the switch for Home Assistant Cloud is missing, turn on remote access in Home Assistant's Cloud settings first. If the microphone is blocked on a Mac, allow Home Assistant under **System Settings → Privacy & Security → Microphone**.
 
 ### On the power button
 
