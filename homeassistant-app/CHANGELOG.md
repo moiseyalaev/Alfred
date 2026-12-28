@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.10.3
+
+- One message can cost at most $1, over everything Alfred does to answer it, also when the page is closed. He stops before going over, says what he had already changed, and continues if you say "go on". Administrators can choose another limit, or none, on the spending screen. It goes by Alfred's own estimate of the prices, so a reply can end a few cents over.
+
 ## 1.10.2
 
 - Alfred tells you what he is doing while he builds or looks into a problem: a short update when he starts, finds something or changes his plan, written as it comes. Before, you waited for the whole answer. The updates stay in the chat, and make building and debugging cost slightly more.
