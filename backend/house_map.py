@@ -35,7 +35,7 @@ _SENSORS = {
 }
 _ALSO = {"vacuum", "camera", "siren", "alarm_control_panel", "water_heater"}
 # Furniture that says where people sit, sleep or make steam. The rest would only make the text longer
-_TELLING = ("bed", "sofa", "desk", "tv", "table", "stove", "washer", "bath", "shower")
+_TELLING = ("bed", "sofa", "desk", "tv", "mediawall", "table", "stove", "washer", "bath", "shower")
 _MAX_LISTED = 40  # devices without a spot, in what Claude reads
 
 # Which way someone on the map's top, right, bottom and left side looks out, if its top is north
@@ -86,8 +86,8 @@ class Opening(_Part):
 
 class Furniture(_Part):
     """What stands in a room. The page has a model for each kind but box, and its usual height and color."""
-    kind: Literal["box", "bed", "sofa", "chair", "table", "desk", "tv", "cabinet", "shelf", "counter", "sink", "stove",
-                  "fridge", "washer", "toilet", "bath", "shower", "plant", "tree", "rug"] = "box"
+    kind: Literal["box", "bed", "sofa", "chair", "table", "desk", "tv", "mediawall", "cabinet", "shelf", "rack", "cupboard",
+                  "display", "clothes", "counter", "sink", "stove", "fridge", "washer", "toilet", "bath", "shower", "plant", "tree", "rug"] = "box"
     back: Literal["top", "right", "bottom", "left"] = "top"  # the side that stands against a wall
     round: bool = False  # tables only
     floor: Floor = 0

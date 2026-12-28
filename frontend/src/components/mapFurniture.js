@@ -19,7 +19,9 @@ export function loadFurniture() {
         const { name, color } = mesh.material
         parts.push({ geometry: unpacked(mesh), color: TINTED.includes(name) ? null : color, isShiny: SHINY.includes(name) })
       })
-      models[root.name] = { size: new THREE.Box3().setFromObject(root, true).getSize(new THREE.Vector3()), parts }
+      const around = new THREE.Box3().setFromObject(root, true), size = around.getSize(new THREE.Vector3())
+      size.y = around.max.y // from the floor, also for what hangs
+      models[root.name] = { size, parts }
     }
     return models
   }).catch((error) => {

@@ -127,12 +127,27 @@ function frame({ x0, x1, y0, y1, z0, z1, along }) {
   ]
 }
 
+/** Skirting along the foot of a wall, and posts beside its doors. */
+function trim(b, posts) {
+  const thin = 0.012, high = Math.min(0.09, b.z1)
+  const out = b.along === 'x' ? { y0: b.y0 - thin, y1: b.y1 + thin } : { x0: b.x0 - thin, x1: b.x1 + thin }
+  const [low, end] = b.along === 'x' ? ['x0', 'x1'] : ['y0', 'y1']
+  return [
+    box({ ...b, ...out, z0: 0, z1: high }, COLORS.frame),
+    ...posts.filter(p => p.along === b.along && p.at > b[low === 'x0' ? 'y0' : 'x0'] && p.at < b[low === 'x0' ? 'y1' : 'x1']).flatMap(p => [p.start, p.end])
+      .flatMap(at => Math.abs(at - b[end]) < 0.01 ? [[at - 0.06, at + 0.01]] : Math.abs(at - b[low]) < 0.01 ? [[at - 0.01, at + 0.06]] : [])
+      .map(([from, to]) => box({ ...b, ...out, [low]: from, [end]: to, z1: b.z1 + 0.004 }, COLORS.frame)),
+  ]
+}
+
 /** The walls as high as `tops` says, which changes as someone turns the map. Their shadows stay the same. */
 function buildWalls(map, floor, tops, { wall, glass: pane }) {
   const group = new THREE.Group()
   const walls = wallBoxes(map, floor, wallsOf(map, floor), tops)
   const solid = walls.filter(b => b.kind !== 'glass'), glass = walls.filter(b => b.kind === 'glass')
+  const doors = map.openings.filter(o => o.floor === floor && o.kind.endsWith('door'))
   const shapes = isLow => [
+    ...solid.filter(b => b.isLow === isLow && b.kind === 'wall' && b.z0 === 0).flatMap(b => trim(b, doors)),
     ...solid.filter(b => b.isLow === isLow).map(b => box(b, COLORS[b.kind], { top: WALL_TOP })),
     ...glass.filter(b => b.isLow === isLow).flatMap(frame),
   ]

@@ -10,8 +10,9 @@ const file = await io.read(from)
 for (const mesh of file.getRoot().listMeshes()) {
   for (const part of mesh.listPrimitives()) {
     const shade = part.getAttribute('COLOR_0')
+    // In steps, which pack better, and never black: a corner inside another part would darken all of its side
     const next = new Uint8Array(shade.getCount() * 3)
-    for (let i = 0; i < shade.getCount(); i++) next.fill(Math.round(shade.getElement(i, [])[0] * 24) / 24 * 255, i * 3, i * 3 + 3)
+    for (let i = 0; i < shade.getCount(); i++) next.fill(Math.round((0.28 + 0.72 * shade.getElement(i, [])[0]) * 24) / 24 * 255, i * 3, i * 3 + 3)
     shade.setType('VEC3').setArray(next).setNormalized(true)
   }
 }

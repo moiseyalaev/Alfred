@@ -18,7 +18,7 @@ MATERIALS = {
     "main": ("#ffffff", 0.9, 0), "gloss": ("#ffffff", 0.45, 0), "wood": ("#9c7350", 0.6, 0), "darkwood": ("#5d4433", 0.6, 0), "white": ("#eef0f3", 0.35, 0),
     "linen": ("#e9e8e4", 0.95, 0), "stone": ("#d9d8d4", 0.35, 0), "steel": ("#b9bfc7", 0.3, 0.7), "dark": ("#23272e", 0.5, 0),
     "screen": ("#0b0e13", 0.12, 0.2), "water": ("#a9cfdc", 0.1, 0), "pot": ("#b3714f", 0.8, 0), "soil": ("#3a2c22", 1, 0),
-    "book1": ("#8c4a45", 0.8, 0), "book2": ("#45617a", 0.8, 0), "book3": ("#c9b27c", 0.8, 0), "book4": ("#5f7a5b", 0.8, 0), "gold": ("#d9b45a", 0.35, 0.6),
+    "book1": ("#8c4a45", 0.8, 0), "book2": ("#45617a", 0.8, 0), "book3": ("#c9b27c", 0.8, 0), "book4": ("#5f7a5b", 0.8, 0), "carton": ("#b8946a", 0.9, 0), "pink": ("#d3a3ac", 0.9, 0), "gold": ("#d9b45a", 0.35, 0.6),
 }
 
 
@@ -121,6 +121,32 @@ class Model:
             v.co.y -= lean[1] * low
         bmesh.ops.translate(bm, vec=(x, -y, h / 2), verts=bm.verts)
         return self.add(bm, kind)
+
+    def door(self, x, z, y, kind="gloss", knob=None):
+        """A cabinet's door or drawer with a frame around a sunken panel, its front at y."""
+        rail = min(0.055, (z[1] - z[0]) * 0.24)
+        self.box(x, (y - 0.02, y - 0.008), z, kind, 0)
+        for a, b in (((x[0], x[0] + rail), z), ((x[1] - rail, x[1]), z), ((x[0] + rail, x[1] - rail), (z[0], z[0] + rail)), ((x[0] + rail, x[1] - rail), (z[1] - rail, z[1]))):
+            self.box(a, (y - 0.02, y), b, kind, 0.003)
+        if knob:  # where its handle is, and whether it stands upright
+            (kx, kz), upright = knob
+            wide, high = (0.007, 0.06) if upright else (0.06, 0.007)
+            self.box((kx - wide, kx + wide), (y + 0.014, y + 0.027), (kz - high, kz + high), "steel", 0.004)
+
+    def books(self, rand, x, y, z, room=0.29):
+        """A row of books from x[0] towards x[1], then a lying pile or a vase where there is space left."""
+        at, end = x[0], x[0] + (x[1] - x[0]) * rand.uniform(0.45, 0.95)
+        colors = ["book1", "book2", "book3", "book4", "white", "dark"]
+        while at < end:
+            w, h, d = rand.uniform(0.02, 0.045), rand.uniform(0.66, 0.97) * room, rand.uniform(0.16, 0.22)
+            self.box((at, at + w - 0.002), (y - d, y), (z, z + h), rand.choice(colors), 0)
+            at += w
+        left = x[1] - at
+        if left > 0.2:
+            for i in range(rand.randint(2, 4)):
+                self.box((at + 0.03 + rand.uniform(0, 0.02), at + 0.2), (y - 0.2, y - rand.uniform(0, 0.02)), (z + i * 0.032, z + i * 0.032 + 0.03), rand.choice(colors), 0)
+        elif left > 0.09:
+            self.loft((at + left / 2, y - 0.1), [(0.03, 0.03, 2, z), (0.042, 0.042, 2, z + 0.07), (0.02, 0.02, 2, z + 0.15), (0.026, 0.026, 2, z + 0.17)], rand.choice(["pot", "white", "book2"]), 14)
 
     def finish(self):
         bpy.ops.object.select_all(action="DESELECT")
@@ -254,11 +280,19 @@ def desk():
 
 def tv():
     m = Model("tv")
-    m.box((-0.8, 0.8), (0, 0.42), (0.08, 0.45), "gloss", 0.01, cuts=2)
-    for i in range(3):
-        x = -0.78 + i * 0.52
-        m.box((x + 0.01, x + 0.51), (0.415, 0.434), (0.1, 0.43), "gloss", 0.006)
-        m.box((x + 0.2, x + 0.32), (0.43, 0.445), (0.37, 0.385), "steel", 0.003)
+    m.box((-0.8, 0.8), (0, 0.18), (0.08, 0.45), "gloss", 0.006, cuts=2)
+    m.box((-0.8, 0.8), (0, 0.43), (0.425, 0.45), "gloss", 0.006, cuts=2)
+    m.box((-0.8, 0.8), (0, 0.42), (0.08, 0.105), "gloss", 0.006, cuts=2)
+    for x in ((-0.8, -0.26), (0.26, 0.8)):
+        m.box(x, (0.1, 0.42), (0.09, 0.44), "gloss", 0.004)
+    for x in (-0.78, 0.28):
+        m.door((x, x + 0.5), (0.1, 0.43), 0.44, knob=((x + 0.45 if x < 0 else x + 0.05, 0.27), True))
+    rand = random.Random(9)
+    for z in (0.12, 0.27):  # open in the middle, with games in it
+        m.box((-0.255, 0.255), (0.415, 0.436), (z - 0.012, z), "gloss", 0.002)
+        for x in (-0.22, 0.03):
+            for i in range(2):
+                m.box((x + rand.uniform(0, 0.03), x + 0.19), (0.2, 0.43), (z + i * 0.045, z + i * 0.045 + 0.042), rand.choice(["book1", "book2", "book3", "white"]), 0)
     for x in (-0.7, 0.7):
         for y in (0.08, 0.34):
             m.leg(x, y, 0.1, "dark", 0.02)
@@ -276,8 +310,8 @@ def cabinet():
     m.box((-0.41, 0.41), (0, 0.43), (0.86, 0.89), "gloss", 0.008, cuts=2)
     m.box((-0.37, 0.37), (0.02, 0.36), (0, 0.07), "dark", 0.004)
     for z in (0.09, 0.35, 0.61):
-        m.box((-0.385, 0.385), (0.395, 0.418), (z, z + 0.245), "gloss", 0.006)
-        m.box((-0.07, 0.07), (0.415, 0.435), (z + 0.17, z + 0.185), "steel", 0.004)
+        for x in (-0.385, 0.005):
+            m.door((x, x + 0.38), (z, z + 0.245), 0.418, knob=((x + 0.19, z + 0.18), False))
     return m.finish()
 
 
@@ -291,14 +325,142 @@ def shelf():
     for z in levels:
         m.box((-0.385, 0.385), (0.01, 0.325), (z, z + 0.022), "gloss", 0.003, cuts=2)
     for z in levels[:-1]:
-        x = -0.37
-        end = rand.uniform(0.0, 0.34)
-        while x < end:
-            w, h, d = rand.uniform(0.022, 0.05), rand.uniform(0.2, 0.29), rand.uniform(0.18, 0.24)
-            m.box((x, x + w - 0.002), (0.27 - d, 0.28), (z + 0.022, z + 0.022 + h), rand.choice(["book1", "book2", "book3", "book4", "white"]), 0)
-            x += w
-        if end < 0.2:
-            m.loft((0.27, 0.18), [(0.05, 0.05, 2, z + 0.022), (0.07, 0.07, 2, z + 0.1), (0.035, 0.035, 2, z + 0.18), (0.04, 0.04, 2, z + 0.2)], rand.choice(["pot", "white", "book2"]), 16)
+        m.books(rand, (-0.37, 0.37), 0.28, z + 0.022)
+    m.box((-0.41, 0.41), (0, 0.345), (1.8, 1.825), "gloss", 0.005, cuts=2)
+    return m.finish()
+
+
+def rack():
+    """Open shelves of metal, with what people keep on them."""
+    m = Model("rack")
+    rand = random.Random(12)
+    for x in (-0.44, 0.44):
+        for y in (0.02, 0.38):
+            m.box((x - 0.016, x + 0.016), (y - 0.016, y + 0.016), (0, 1.8), "main", 0)
+    levels = [0.12, 0.55, 0.98, 1.41, 1.76]
+    for z in levels:
+        for y in (0.02, 0.38):
+            m.box((-0.42, 0.42), (y - 0.012, y + 0.012), (z - 0.035, z - 0.004), "main", 0, cuts=3)
+        for x in (-0.44, 0.44):
+            m.box((x - 0.012, x + 0.012), (0.04, 0.36), (z - 0.035, z - 0.004), "main", 0, cuts=1)
+        m.box((-0.42, 0.42), (0.002, 0.398), (z - 0.004, z), "main", 0, cuts=3)
+    for z in levels[:-1]:
+        x = -0.4
+        while x < 0.24:
+            w, h, d = rand.uniform(0.15, 0.3), rand.uniform(0.1, 0.26), rand.uniform(0.2, 0.3)
+            w = min(w, 0.41 - x)
+            what = rand.choice(["bin", "bin", "box", "jars", "gap"])
+            y = 0.35 - rand.uniform(0, 0.04)
+            if what == "bin":
+                color = rand.choice(["white", "book2", "steel", "linen"])
+                m.box((x, x + w), (y - d, y), (z, z + h - 0.01), color, 0.012, steps=1)
+                m.box((x - 0.008, x + w + 0.008), (y - d - 0.008, y + 0.008), (z + h - 0.025, z + h), color, 0.004)
+            elif what == "box":
+                m.box((x, x + w), (y - d, y), (z, z + h), "carton", 0.002)
+                m.box((x + w / 2 - 0.02, x + w / 2 + 0.02), (y - d - 0.001, y + 0.001), (z, z + h + 0.002), "book3", 0)
+            elif what == "jars":
+                for k in range(max(1, int(w / 0.085))):
+                    r, top = 0.034, z + rand.uniform(0.1, 0.17)
+                    m.loft((x + 0.04 + k * 0.085, y - 0.06), [(r, r, 2, z), (r, r, 2, top - 0.03), (r * 0.7, r * 0.7, 2, top - 0.02), (r * 0.75, r * 0.75, 2, top)], rand.choice(["book4", "pot", "steel", "gold"]), 10)
+            x += w + 0.03
+    return m.finish()
+
+
+def cupboard():
+    """A tall one with doors from top to bottom."""
+    m = Model("cupboard")
+    m.box((-0.4, 0.4), (0, 0.42), (0.08, 2.0), "gloss", 0.005, cuts=3)
+    m.box((-0.38, 0.38), (0, 0.38), (0, 0.08), "dark", 0.003)
+    m.box((-0.42, 0.42), (0, 0.455), (2.0, 2.03), "gloss", 0.008, cuts=1)
+    m.box((-0.435, 0.435), (0, 0.475), (2.03, 2.065), "gloss", 0.012, cuts=1)
+    for x, knob in ((-0.392, -0.05), (0.004, 0.05)):
+        for z, end, high in ((0.1, 0.72, 0.62), (0.73, 1.3, 0.83), (1.31, 1.98, 1.41)):
+            m.door((x, x + 0.388), (z, end), 0.442, knob=((knob, high), True))
+    return m.finish()
+
+
+def display():
+    """A cabinet with glass doors above and wooden ones below, for plates and glasses."""
+    m = Model("display")
+    m.box((-0.45, 0.45), (0, 0.4), (0.06, 0.72), "gloss", 0.005, cuts=1)
+    m.box((-0.43, 0.43), (0, 0.36), (0, 0.06), "dark", 0.003)
+    m.box((-0.45, 0.45), (0, 0.02), (0.72, 1.92), "gloss", 0.003, cuts=2)
+    for x in (-0.45, 0.42):
+        m.box((x, x + 0.03), (0, 0.4), (0.72, 1.92), "gloss", 0.003, cuts=2)
+    m.box((-0.47, 0.47), (0, 0.43), (1.92, 1.96), "gloss", 0.01, cuts=1)
+    m.box((-0.485, 0.485), (0, 0.45), (1.96, 1.99), "gloss", 0.012, cuts=1)
+    for x, knob in ((-0.445, -0.05), (0.005, 0.05)):
+        m.door((x, x + 0.44), (0.08, 0.7), 0.422, knob=((knob, 0.6), True))
+        for a, b in (((x, x + 0.06), (0.74, 1.9)), ((x + 0.38, x + 0.44), (0.74, 1.9)), ((x + 0.06, x + 0.38), (0.74, 0.8)), ((x + 0.06, x + 0.38), (1.82, 1.9))):
+            m.box(a, (0.402, 0.422), b, "gloss", 0.003)
+        m.box((knob - 0.007, knob + 0.007), (0.436, 0.449), (1.2, 1.32), "steel", 0.004)
+    for z in (0.74, 1.14, 1.52):
+        m.box((-0.42, 0.42), (0.02, 0.38), (z - 0.015, z), "gloss", 0.002)
+        for k, x in enumerate((-0.31, -0.13, 0.12, 0.3)):
+            if k % 2:
+                m.loft((x, 0.26), [(0.05, 0.05, 2, z), (0.085, 0.085, 2, z + 0.03), (0.08, 0.08, 2, z + 0.07), (0.085, 0.085, 2, z + 0.075)], "white", 14)
+            else:
+                m.loft((x, 0.26), [(0.03, 0.03, 2, z), (0.045, 0.045, 2, z + 0.06), (0.03, 0.03, 2, z + 0.16), (0.035, 0.035, 2, z + 0.18)], "water", 12)
+    return m.finish()
+
+
+def clothes():
+    """A rail with clothes under a board, as in a walk-in closet."""
+    m = Model("clothes")
+    rand = random.Random(5)
+    m.box((-0.5, 0.5), (0, 0.4), (1.72, 1.745), "white", 0.004, cuts=1)
+    m.box((-0.5, 0.5), (0.27, 0.298), (1.63, 1.658), "wood", 0.008)
+    for x in (-0.485, 0.47):
+        m.box((x, x + 0.015), (0, 0.36), (1.6, 1.72), "white", 0.002)
+    x = -0.45
+    while x < 0.45:
+        thick, half, long = rand.uniform(0.028, 0.05), rand.uniform(0.17, 0.21), rand.uniform(0.62, 1.05)
+        bm = bmesh.new()
+        rows = []
+        for wide, z in ((0.03, 1.6), (half * 0.72, 1.565), (half, 1.51), (half * 0.86, 1.3), (half * 0.9, 1.6 - long)):
+            rows.append([bm.verts.new((x + side * thick / 2 * (0.7 if z > 1.55 else 1), -0.284 + end * wide, z + rand.uniform(-0.01, 0.01))) for side, end in ((-1, -1), (1, -1), (1, 1), (-1, 1))])
+        for high, low in zip(rows, rows[1:]):
+            for i in range(4):
+                bm.faces.new((high[i], high[(i + 1) % 4], low[(i + 1) % 4], low[i]))
+        bm.faces.new(rows[0])
+        bm.faces.new(rows[-1])
+        m.add(bm, rand.choice(["book1", "book2", "book3", "book4", "dark", "dark", "linen", "white", "pink"]), 30)
+        x += thick + rand.uniform(0.012, 0.035)
+    for x, w, h, kind in ((-0.4, 0.3, 0.17, "white"), (0.0, 0.34, 0.12, "carton")):
+        m.box((x, x + w), (0.06, 0.34), (1.745, 1.745 + h), kind, 0.008)
+    return m.finish()
+
+
+def media_wall():
+    """A television in a wall of shelves."""
+    m = Model("mediawall")
+    rand = random.Random(21)
+    m.box((-1.1, 1.1), (0, 0.02), (0.05, 1.98), "gloss", 0.003, cuts=3)
+    for x in (-1.1, -0.68, 0.65, 1.07):
+        m.box((x, x + 0.03), (0, 0.42), (0.05, 1.98), "gloss", 0.004, cuts=2)
+    m.box((-1.13, 1.13), (0, 0.45), (1.98, 2.01), "gloss", 0.01, cuts=1)
+    m.box((-1.15, 1.15), (0, 0.475), (2.01, 2.045), "gloss", 0.014, cuts=1)
+    m.box((-1.08, 1.08), (0, 0.4), (0, 0.05), "dark", 0.003)
+    for x in ((-1.08, -0.67), (0.67, 1.08)):
+        m.box(x, (0, 0.4), (0.05, 0.55), "gloss", 0.003)
+        m.door((x[0] + 0.004, x[1] - 0.004), (0.07, 0.54), 0.42, knob=((x[1] - 0.05 if x[0] < 0 else x[0] + 0.05, 0.44), True))
+        for z in (0.55, 0.88, 1.22, 1.55):
+            m.box(x, (0.01, 0.38), (z, z + 0.022), "gloss", 0.002)
+            m.books(rand, (x[0] + 0.02, x[1] - 0.02), 0.33, z + 0.022, 0.27)
+    m.box((-0.66, 0.66), (0, 0.44), (0.4, 0.43), "gloss", 0.004, cuts=1)
+    for i in range(3):
+        m.door((-0.65 + i * 0.435, -0.22 + i * 0.435), (0.07, 0.22), 0.42, knob=((-0.435 + i * 0.435, 0.15), False))
+    m.box((-0.66, 0.66), (0, 0.4), (0.05, 0.24), "gloss", 0.002)
+    for x in (-0.45, 0.12):
+        m.box((x, x + 0.34), (0.1, 0.36), (0.24, 0.3), "dark", 0.004)
+    m.box((-0.66, 0.66), (0.01, 0.38), (1.5, 1.525), "gloss", 0.002)
+    for x, w, h, kind in ((-0.5, 0.05, 0.14, "book2"), (-0.42, 0.05, 0.11, "white"), (-0.1, 0.2, 0.15, "book3"), (0.3, 0.07, 0.17, "pot"), (0.45, 0.06, 0.1, "steel")):
+        m.box((x, x + w), (0.2, 0.26), (1.525, 1.525 + h), kind, 0.004)
+    m.box((-0.62, 0.62), (0.24, 0.28), (0.52, 1.24), "dark", 0.008)
+    m.box((-0.605, 0.605), (0.278, 0.283), (0.535, 1.225), "screen", 0.001)
+    m.box((-0.2, 0.2), (0.16, 0.34), (0.43, 0.445), "dark", 0.004)
+    m.box((-0.03, 0.03), (0.22, 0.25), (0.44, 0.54), "dark", 0.003)
+    m.box((-0.38, 0.38), (0.33, 0.4), (0.43, 0.48), "dark", 0.01)
     return m.finish()
 
 
@@ -321,11 +483,11 @@ def kitchen(name):
         for x in (-0.3, 0.28):
             m.box((x, x + 0.02), (0, 0.57), (0.72, 0.87), "gloss", 0.002)
     m.box((-0.3, 0.3), (0, 0.5), (0, 0.1), "dark", 0.003)
-    m.box((-0.292, 0.292), (0.567, 0.588), (0.12, 0.66 if name == "counter" else 0.85), "gloss", 0.005)
-    m.box((-0.08, 0.08), (0.587, 0.605), (0.6, 0.613), "steel", 0.004)
+    for x, knob in ((-0.292, -0.045), (0.003, 0.045)):
+        top = 0.66 if name == "counter" else 0.85
+        m.door((x, x + 0.289), (0.12, top), 0.588, knob=((knob, top - 0.1), True))
     if name == "counter":
-        m.box((-0.292, 0.292), (0.567, 0.588), (0.68, 0.85), "gloss", 0.005)
-        m.box((-0.08, 0.08), (0.587, 0.605), (0.76, 0.773), "steel", 0.004)
+        m.door((-0.292, 0.292), (0.68, 0.85), 0.588, knob=((0, 0.765), False))
         m.box((-0.3, 0.3), (0, 0.62), (0.87, 0.91), "stone", 0.004, cuts=2)
     else:
         for x, y in (((-0.3, 0.3), (0, 0.13)), ((-0.3, 0.3), (0.53, 0.62)), ((-0.3, -0.24), (0.12, 0.54)), ((0.24, 0.3), (0.12, 0.54))):
@@ -341,13 +503,13 @@ def kitchen(name):
 
 def fridge():
     m = Model("fridge")
-    m.box((-0.35, 0.35), (0, 0.6), (0.02, 1.78), "steel", 0.012, cuts=2)
-    m.box((-0.345, 0.345), (0.605, 0.665), (0.04, 0.62), "steel", 0.015, cuts=1)
+    m.box((-0.35, 0.35), (0, 0.6), (0.02, 1.78), "gloss", 0.012, cuts=2)
+    m.box((-0.345, 0.345), (0.605, 0.665), (0.04, 0.62), "gloss", 0.015, cuts=1)
     for x in ((-0.345, -0.003), (0.003, 0.345)):
-        m.box(x, (0.605, 0.665), (0.635, 1.76), "steel", 0.015, cuts=2)
+        m.box(x, (0.605, 0.665), (0.635, 1.76), "gloss", 0.015, cuts=2)
     for x in (-0.04, 0.04):
-        m.box((x - 0.011, x + 0.011), (0.685, 0.71), (0.85, 1.5), "dark", 0.01)
-    m.box((-0.25, 0.25), (0.685, 0.71), (0.55, 0.572), "dark", 0.01)
+        m.box((x - 0.011, x + 0.011), (0.685, 0.71), (0.85, 1.5), "steel", 0.01)
+    m.box((-0.25, 0.25), (0.685, 0.71), (0.55, 0.572), "steel", 0.01)
     return m.finish()
 
 
@@ -483,7 +645,7 @@ def bake(models):
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 models = [
-    bed("bed1", 1.0, 1), bed("bed2", 1.6, 2), sofa("sofa1", 1), sofa("sofa2", 2), sofa("sofa3", 3), chair(), table(), round_table(), desk(), tv(), cabinet(), shelf(),
+    bed("bed1", 1.0, 1), bed("bed2", 1.6, 2), sofa("sofa1", 1), sofa("sofa2", 2), sofa("sofa3", 3), chair(), table(), round_table(), desk(), tv(), media_wall(), cabinet(), shelf(), rack(), cupboard(), display(), clothes(),
     kitchen("counter"), kitchen("sink"), kitchen("stove"), fridge(), washer(), toilet(), bath(), shower(), plant(), tree(), rug(),
 ]
 bake(models)

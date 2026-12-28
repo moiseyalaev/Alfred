@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { modelsOf } from './furniture.js'
 
-const KINDS = ['bed', 'sofa', 'chair', 'table', 'desk', 'tv', 'cabinet', 'shelf', 'counter', 'sink', 'stove', 'fridge', 'washer', 'toilet', 'bath', 'shower', 'plant', 'tree', 'rug']
+const KINDS = ['bed', 'sofa', 'chair', 'table', 'desk', 'tv', 'mediawall', 'cabinet', 'shelf', 'rack', 'cupboard', 'display', 'clothes', 'counter', 'sink', 'stove', 'fridge', 'washer', 'toilet', 'bath', 'shower', 'plant', 'tree', 'rug']
 const piece = (more) => ({ floor: 0, x: 1, y: 2, w: 1.6, h: 2, ...more })
 
 test('every kind has its models in the file, and stays where the map has it', () => {
