@@ -18,8 +18,8 @@ from .access import AccessMiddleware
 from .auth import AuthMiddleware, Refused, current_user, invalid_response, refused_response
 from .auth import router as auth_router
 from . import (
-    activity, admin_only, assist, connections, for_now, home, ideas, logs, page, questions, repairs, replies, scenes, setup_forms,
-    simple_commands, speech, spending_alert, stopping, tools, usage, users, versions, workshop,
+    activity, admin_only, assist, connections, for_now, home, house_map, ideas, logs, organize, page, questions, repairs, replies, scenes,
+    setup_forms, simple_commands, speech, spending_alert, stopping, tools, usage, users, versions, workshop,
 )
 from .bridge_client import (
     close_client,
@@ -45,7 +45,9 @@ from .models import (
     ChooseSolutionRequest,
     ConfirmRequest,
     DeviceRequest,
+    DeviceRoomRequest,
     DiffRequest,
+    HouseMapRequest,
     LoadForEditRequest,
     MessageLimitRequest,
     RepairRequest,
@@ -642,6 +644,50 @@ async def confirm(req: ConfirmRequest, user: dict = Depends(current_user)):
         return JSONResponse({"error": "That took too long, so nothing was changed. Try again."}, status_code=409)
     problems = [await devices.run(call) for call in calls]
     return {"problem": " ".join(filter(None, problems)) or None}
+
+
+@app.get("/api/map")
+async def read_map():
+    """The map of the home, for admins only, and the sensors that can go on it besides the devices of `/api/home`."""
+    try:
+        entities, _ = await get_entities()
+    except Exception as exc:
+        log.warning("map: could not read the devices: %s", exc)
+        return JSONResponse({"error": _CANT_READ_HOME}, status_code=502)
+    plan, version = house_map.load()
+    return {"map": plan, "version": version, "sensors": house_map.sensors(entities)}
+
+
+@app.put("/api/map")
+async def save_map(req: HouseMapRequest):
+    return _saved_map(req.map, req.version)
+
+
+@app.delete("/api/map")
+async def remove_map(version: int):
+    return _saved_map(None, version)
+
+
+def _saved_map(plan: house_map.HouseMap | None, version: int):
+    try:
+        return {"version": house_map.save(plan, version)}
+    except house_map.ChangedMeanwhile:
+        return JSONResponse({"error": "The map was changed somewhere else meanwhile."}, status_code=409)
+
+
+@app.post("/api/map/room")
+async def move_to_room(req: DeviceRoomRequest):
+    """Put a device in the room in Home Assistant that it is in on the map."""
+    try:
+        call, _ = await organize.prepare(
+            {"action": "move", "entity_ids": [req.entity_id], "room": req.room}, devices.is_risky_itself)
+    except organize.CantOrganize:
+        return JSONResponse({"error": "Home Assistant has no such room or device."}, status_code=400)
+    except httpx.HTTPError as exc:
+        log.warning("map: could not read the rooms: %s", exc)
+        return JSONResponse({"error": _CANT_READ_HOME}, status_code=502)
+    done, message, _ = await organize.run(call)
+    return {"problem": None if done else message}
 
 
 @app.get("/api/for-now")

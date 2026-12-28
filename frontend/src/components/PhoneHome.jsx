@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Clapperboard, Clock, Lightbulb, LightbulbOff, Lock, LockOpen, Power, Sparkles, Thermometer, X } from 'lucide-react'
+import { Clapperboard, Clock, Lightbulb, LightbulbOff, Lock, LockOpen, MapPin, Power, Sparkles, Thermometer, X } from 'lucide-react'
 import { isActive, isEntry, isSwitch, nameIn, roomOfScene, summarize } from '../hooks/deviceControls'
 import { weatherText } from '../hooks/weather'
 import ActionConfirm from './ActionConfirm'
@@ -7,7 +7,7 @@ import Activity from './Activity'
 import Conversation from './Conversation'
 import DeviceTile from './DeviceTile'
 import ForNow from './ForNow'
-import House from './House'
+import HomePicture, { AboutMap } from './HomePicture'
 import styles from './PhoneHome.module.css'
 
 const isPowered = (device) => isSwitch(device) || device.kind === 'media_player'
@@ -30,12 +30,20 @@ function SceneButtons({ scenes, title, onPress }) {
  * The home screen on a phone. The whole house is in view; a tap on a room, or on one of the
  * shortcuts below it, opens a panel under the house, which makes room for it.
  */
-export default function PhoneHome({ home, isAdmin, talk, onCloseTalk, onOpenChat, input }) {
+export default function PhoneHome({ home, homeMap, onAsk, isAdmin, talk, onCloseTalk, onOpenChat, input }) {
   const { rooms, scenes, forNow, weather, asking, answer, press } = home
   const [open, setOpen] = useState(null) // a shortcut's id, or { room }
   const toggle = (next) => {
     const isSame = next.room === undefined ? next === open : next.room === open?.room
     setOpen(isSame && !talk ? null : next)
+    onCloseTalk()
+  }
+
+  // On the map, a tap on a device opens its room, and while editing a room stays chosen
+  const pickOnMap = (name, isDevice) => {
+    if (homeMap.note) homeMap.openNote(homeMap.note.id)
+    if (isDevice || homeMap.isEditing) setOpen({ room: name })
+    else toggle({ room: name })
     onCloseTalk()
   }
 
@@ -54,6 +62,7 @@ export default function PhoneHome({ home, isAdmin, talk, onCloseTalk, onOpenChat
     isAdmin
       ? { id: 'now', icon: Sparkles, label: tips ? `${tips} ${tips === 1 ? 'tip' : 'tips'}` : 'For now', tone: tips && styles.lit }
       : scenes.length > 0 && { id: 'scenes', icon: Clapperboard, label: 'Scenes' },
+    homeMap.isOn && { id: 'map', icon: MapPin, label: 'Map', tone: homeMap.notes.some(n => n.isProblem) && styles.open },
     isAdmin && { id: 'recent', icon: Clock, label: 'Recent' },
   ].filter(Boolean)
 
@@ -105,6 +114,7 @@ export default function PhoneHome({ home, isAdmin, talk, onCloseTalk, onOpenChat
       ),
     }),
     scenes: () => ({ title: 'Scenes', body: <SceneButtons scenes={scenes} title="" onPress={press} /> }),
+    map: () => ({ title: 'On the map', body: <AboutMap home={homeMap} onAsk={onAsk} isNarrow /> }),
     recent: () => ({ title: 'What just happened', body: <Activity changes={home.changes} hasTitle={false} /> }),
   }
   const roomPanel = () => {
@@ -122,14 +132,21 @@ export default function PhoneHome({ home, isAdmin, talk, onCloseTalk, onOpenChat
       ),
     }
   }
-  const panel = talk ? null : room ? roomPanel() : panels[open]?.()
+  const isEditing = homeMap.isOn && homeMap.isEditing
+  const editor = () => ({ title: 'Edit the map', body: <AboutMap home={homeMap} selected={room?.name} onPress={press} isNarrow /> })
+  const close = () => {
+    setOpen(null)
+    if (isEditing) homeMap.edit(false)
+    else if (homeMap.note) homeMap.openNote(homeMap.note.id)
+  }
+  const panel = talk ? null : isEditing ? editor() : room ? roomPanel() : panels[open]?.()
   const error = home.pressError || home.readError
 
   return (
     <div className={styles.view}>
       <div className={styles.house}>
         {rooms?.length > 0 && (
-          <House rooms={rooms} selected={talk ? null : room?.name} onSelect={name => toggle({ room: name })} isNarrow isNight={home.isNight} weather={weather} />
+          <HomePicture onPress={press} home={homeMap} isAdmin={isAdmin} rooms={rooms} selected={talk ? null : room?.name} onSelect={pickOnMap} isNarrow isNight={home.isNight} weather={weather} />
         )}
         {rooms?.length === 0 && <p className={styles.empty}>There are no lights, switches or other devices in Home Assistant yet.</p>}
         {!rooms && error && <p className={styles.empty}>{error}</p>}
@@ -145,7 +162,7 @@ export default function PhoneHome({ home, isAdmin, talk, onCloseTalk, onOpenChat
             {panel.note && <span className={styles.note}>{panel.note}</span>}
             <span className={styles.actions}>
               {panel.action}
-              <button type="button" className={styles.close} onClick={() => setOpen(null)} aria-label="Close"><X size={20} /></button>
+              <button type="button" className={styles.close} onClick={close} aria-label="Close"><X size={20} /></button>
             </span>
           </div>
           <div key={panel.title} className={styles.body}>{panel.body}</div>

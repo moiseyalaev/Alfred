@@ -4,6 +4,8 @@ from typing import Annotated, Literal, Optional
 
 from pydantic import BaseModel, Field
 
+from .house_map import HouseMap
+
 
 class ActionDecision(BaseModel):
     """The user's answer on a device action that is waiting for confirmation."""
@@ -43,6 +45,16 @@ class LoadForEditRequest(BaseModel):
     kind: str  # "automation" | "script" | "scene"
     session_id: Optional[str] = None
     request_id: Optional[str] = Field(None, max_length=100)
+
+
+class HouseMapRequest(BaseModel):
+    map: HouseMap
+    version: int  # of the map this was made from
+
+
+class DeviceRoomRequest(BaseModel):
+    entity_id: str = Field(max_length=255)
+    room: str = Field(max_length=100)
 
 
 class ResetDayRequest(BaseModel):

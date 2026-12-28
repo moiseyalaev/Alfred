@@ -9,11 +9,11 @@ const ICONS = {
   light: Lightbulb, switch: Plug, fan: Fan, climate: Thermometer, media_player: Speaker, valve: Droplets, humidifier: Droplets,
 }
 
-export function DeviceIcon({ device, className }) {
+export function DeviceIcon({ device, className, ...place }) {
   let Icon = ICONS[device.kind] ?? Plug
   if (device.kind === 'lock') Icon = isActive(device) ? LockOpen : Lock
   if (device.kind === 'cover') Icon = isEntry(device) ? Warehouse : Blinds
-  return <Icon size={18} className={className} aria-hidden="true" />
+  return <Icon size={18} className={className} {...place} aria-hidden="true" />
 }
 
 function Target({ device, name, onPress }) {

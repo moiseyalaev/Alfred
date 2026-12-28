@@ -98,6 +98,7 @@ FastAPI backend (:8000)          Python, .venv/
   ├── questions.py               what a press on the home screen, or a spoken request, still needs a yes for
   ├── assist.py                  answers what people say through Home Assistant's voice assistant
   ├── home.py                    what the home screen shows: rooms, devices, scenes, recent changes
+  ├── house_map.py               the optional map of the real home: checks, storage, and how Claude reads it
   ├── for_now.py                 the list on the home screen: what looks off, and what is usual around this time
   ├── activity.py                the logbook for the home screen, read only from where it left off
   ├── workshop.py                the workshop: automations with their last runs and certain problems
@@ -191,6 +192,7 @@ Home Assistant (:8123)
 | `control_device` | user wants something changed now | `POST /services`, or held in `session["pending_action"]` if risky |
 | `organize_home` | a device is in the wrong room or has the wrong name; rooms, floors, hiding | `backend/organize.py` → `POST /registry`. Admins only. Held in `session["pending_action"]` if a rule that goes by the name would stop applying, for removing a room, and after a log was read |
 | `find_entities` | needs a sensor; they are left out of the prompt to save tokens | bridge `GET /entities`, filtered by words, max 40 |
+| `read_home_map` | where something is matters: distances, sun, walking paths | the map from `house_map.load` as text (`in_words`). Admins only |
 | `propose_automation` | ready to show YAML | stores in session, SSE push to frontend |
 | `create_automation` | only when `confirmed=true` in request | writes YAML to HA via bridge |
 | `propose_script` / `create_script` | same as above, for scripts | same gate, writes via `POST /scripts` |
@@ -235,6 +237,20 @@ Risky `control_device` calls (locks, alarms, garage doors, valves, sirens, and s
 - `GET /api/activity` is for admins, because the logbook names people. `activity.py` keeps what it read and asks Home Assistant only for what came after.
 - Home Assistant throws the page away whenever another part of it is opened. `useLastPlace.js` keeps the view, the workshop's tab and item and the draft's tab in `sessionStorage`, so coming back shows the same place and a fresh start shows Home. A new tab or view needs to be listed in `lastPlace.js`.
 - What someone asks from Home is answered there (`talk` in `App.jsx`); a new draft switches to Chat. The message box's text lives in `App.jsx`, so it survives switching.
+
+### Map of the real home
+
+`HomePicture.jsx` switches Home between `House.jsx` and `HomeMap.jsx`, for admins, because the map shows where people sleep and which doors have locks. The guide and the format are in `docs/home-map.md`.
+
+- This repository is public. A map, photo or room name of a real home never goes into it: tests and docs use made-up homes.
+- The map loads as its own chunks, only when it is open. three.js and the furniture are more than the rest of the page together, so nothing outside `HomeMap.jsx` and what it imports may import three.js.
+- `MapScene.jsx` draws the rooms with three.js, and the SVG over it in `HomeMap.jsx` has what someone taps. It draws only when something changed, never in a loop. Everything that looks alike is one mesh, and lamps and shadows have a limit (`MOST_LIGHTS`, `MOST_SHADOWS`), for phones.
+- A drag turns the map (`pose`), and as long as nobody zoomed or moved it (`moved`), what is looked at keeps filling the screen. `wallTops` lowers the walls between the viewer and the rooms, so only the walls are built anew while turning.
+- Furniture is modelled by a Blender script; `frontend/models/README.md` says how to rebuild `furniture.glb`. No Draco or meshopt compression: their decoders need WebAssembly, which the CSP forbids.
+- Icons stay rare: open doors and locks, what a note is about, and what someone tapped. Everything else is a small dot, only in the chosen room.
+- `house_map.HouseMap` checks everything that is pasted; a new field goes there, in `in_words` if Claude should know it, and in the guide. The map isn't in the prompt: Claude asks for it with `read_home_map`, so that it costs nothing otherwise.
+- `mapNotes.js` says only what is certain, without Claude. Its message to the chat names devices by id.
+- Saving sends the version it started from. A 409 means that someone else changed the map, and the page loads theirs.
 
 ### Workshop
 
