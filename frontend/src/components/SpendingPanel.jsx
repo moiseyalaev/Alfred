@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
 import { X } from 'lucide-react'
 import SpendingAlert from './SpendingAlert'
-import request from '../hooks/request'
+import request, { sendJson } from '../hooks/request'
 import styles from './SpendingPanel.module.css'
 
 const ROLES = { chat: 'Everyday chat', member: 'Everyday chat, members', expert: 'Building and debugging', hard: 'Hard cases' }
+const LIMITS = [25, 50, 100, 200, 500] // cents
 const DAYS = Array.from({ length: 31 }, (_, i) => i + 1)
 
 const formatDate = (iso) => new Date(iso).toLocaleString(undefined, {
@@ -39,20 +40,20 @@ export default function SpendingPanel({ onClose }) {
     return () => document.removeEventListener('keydown', onKey)
   }, [onClose])
 
-  const changeDay = async (day) => {
+  const change = async (what, path, body) => {
     setError(null)
     try {
-      setUsage(await request('api/usage/reset-day', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ day }),
-      }))
+      setUsage(await sendJson('PUT', path, body))
     } catch (err) {
-      setError(`Could not change the day: ${err.message}`)
+      setError(`Could not change the ${what}: ${err.message}`)
     }
   }
+  const changeDay = (day) => change('day', 'api/usage/reset-day', { day })
+  const changeLimit = (cents) => change('limit', 'api/usage/message-limit', { cents })
 
   const unpriced = usage?.models.reduce((sum, m) => sum + m.requests_without_price, 0)
+  const limit = usage?.message_limit
+  const limits = limit && !LIMITS.includes(limit) ? [...LIMITS, limit].sort((a, b) => a - b) : LIMITS
   const startedMidCycle = usage?.counting_since > usage?.since
 
   return (
@@ -95,6 +96,21 @@ export default function SpendingPanel({ onClose }) {
             {unpriced > 0 && (
               <p className={styles.warning}>
                 The total leaves out {unpriced} request{unpriced !== 1 ? 's' : ''} to a model whose price the app doesn’t know.
+                The limit for one message can’t hold there either.
+              </p>
+            )}
+
+            <label className={styles.setting}>
+              <span>Most that one message may cost</span>
+              <select value={usage.message_limit} onChange={e => changeLimit(Number(e.target.value))}>
+                <option value={0}>No limit</option>
+                {limits.map(c => <option key={c} value={c}>{formatDollars(c / 100)}</option>)}
+              </select>
+            </label>
+            {usage.message_limit > 0 && (
+              <p className={styles.note}>
+                Alfred stops before a reply costs more, says what he had already done, and goes on if you ask him to.
+                The limit is for everyone, and goes by the same estimate as this screen, so it can be a few cents off.
               </p>
             )}
 

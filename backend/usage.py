@@ -32,6 +32,13 @@ LONG_PROMPT_PRICES = {"claude-haiku-5-5": (0.50, 0.625, 0.05, 2.50)}
 DEFAULT_RESET_DAY = 1
 
 DEFAULT_ALERT_EVERY = 5  # dollars
+DEFAULT_MESSAGE_LIMIT = 100  # cents
+
+
+def _prices(model: str, prompt_tokens: int) -> tuple[float, float, float, float] | None:
+    if prompt_tokens > LONG_PROMPT and model in LONG_PROMPT_PRICES:
+        return LONG_PROMPT_PRICES[model]
+    return PRICES.get(model)
 
 
 def cost(
@@ -41,13 +48,30 @@ def cost(
 
     `hour_write` is how much of `cache_write` is kept for an hour, which costs twice the input price.
     """
-    prices = PRICES.get(model)
-    if fresh + cache_write + cache_read > LONG_PROMPT:
-        prices = LONG_PROMPT_PRICES.get(model, prices)
+    prices = _prices(model, fresh + cache_write + cache_read)
     if prices is None:
         return None
     extra = hour_write * (2 * prices[0] - prices[1])
     return (sum(n * p for n, p in zip((fresh, cache_write, cache_read, output), prices)) + extra) / 1e6
+
+
+def output_price(model: str, prompt_tokens: int) -> float:
+    """Dollars for one token that a model with a known price writes."""
+    return _prices(model, prompt_tokens)[3] / 1e6
+
+
+def tokens(used) -> tuple[int, int, int, int]:
+    """The API's counts for one request: input, cache write, cache read and output."""
+    return (
+        used.input_tokens, used.cache_creation_input_tokens or 0,
+        used.cache_read_input_tokens or 0, used.output_tokens,
+    )
+
+
+def cost_of(model: str, used) -> float | None:
+    """Dollars for the counts the API returned with a reply, or None for a model without a known price."""
+    by_duration = getattr(used, "cache_creation", None)
+    return cost(model, *tokens(used), by_duration.ephemeral_1h_input_tokens if by_duration else 0)
 
 
 def _create_tables(conn: sqlite3.Connection) -> None:
@@ -66,20 +90,16 @@ def record(role: str, model: str, used) -> int | None:
 
     Returns the dollars to send an alert about, if this request passed another alert step.
     """
-    tokens = (
-        used.input_tokens, used.cache_creation_input_tokens or 0,
-        used.cache_read_input_tokens or 0, used.output_tokens,
-    )
-    by_duration = getattr(used, "cache_creation", None)
-    dollars = cost(model, *tokens, by_duration.ephemeral_1h_input_tokens if by_duration else 0)
+    counts = tokens(used)
+    dollars = cost_of(model, used)
     log.info("usage: %s %s fresh=%d cache_write=%d cache_read=%d output=%d cost=%s",
-             role, model, *tokens, "unknown" if dollars is None else f"${dollars:.5f}")
+             role, model, *counts, "unknown" if dollars is None else f"${dollars:.5f}")
     try:
         with open_db() as conn:
             _create_tables(conn)
             conn.execute(
                 "INSERT INTO usage VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                (datetime.now(timezone.utc).isoformat(), role, model, *tokens, dollars),
+                (datetime.now(timezone.utc).isoformat(), role, model, *counts, dollars),
             )
             # Still the same transaction, so of two requests at once only one passes the step
             return _step_passed(conn, dollars) if dollars else None
@@ -147,6 +167,15 @@ def set_alert_every(dollars: int) -> None:
     _set("alert_every", dollars)
 
 
+def get_message_limit() -> int:
+    """Cents that one message may cost at most; 0 is no limit."""
+    return _get("message_limit", DEFAULT_MESSAGE_LIMIT)
+
+
+def set_message_limit(cents: int) -> None:
+    _set("message_limit", cents)
+
+
 def get_alert_phone() -> str | None:
     """The chosen phone, "" for Home Assistant's own notifications, or None if nobody chose yet."""
     with open_db() as conn:
@@ -186,4 +215,5 @@ def current_cycle() -> dict:
     """Spending in this billing cycle, and when it resets."""
     reset_day = get_reset_day()
     start, resets_at = cycle(datetime.now(timezone.utc), reset_day)
-    return {**summary(start), "reset_day": reset_day, "resets_at": resets_at.isoformat()}
+    return {**summary(start), "reset_day": reset_day, "resets_at": resets_at.isoformat(),
+            "message_limit": get_message_limit()}

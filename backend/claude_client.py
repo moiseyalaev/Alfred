@@ -21,6 +21,7 @@ from dataclasses import dataclass
 
 import anthropic
 
+from .budget import Budget, OverLimit
 from .config import settings
 from . import devices
 from . import tools as tool_module
@@ -158,12 +159,16 @@ def _working_on(what: str) -> str:
     return f"data: {json.dumps({'working': what})}\n\n"
 
 
-async def _ask(role: Role, prompt: str, messages: list[dict]) -> AsyncIterator:
-    """One request to Claude: the events of its stream, and last the complete message."""
+async def _ask(role: Role, prompt: str, messages: list[dict], budget: Budget) -> AsyncIterator:
+    """One request to Claude: the events of its stream, and last the complete message.
+
+    Raises OverLimit if the budget doesn't allow it, or ran out while Claude was writing.
+    """
+    max_tokens = budget.max_tokens(role.model, role.max_tokens, prompt, role.tools, messages)
     asked_at = time.monotonic()
     async with client.messages.stream(
         model=role.model,
-        max_tokens=role.max_tokens,
+        max_tokens=max_tokens,
         system=[{"type": "text", "text": prompt, "cache_control": role.prompt_cache}],
         messages=messages,
         tools=role.tools,
@@ -183,6 +188,9 @@ async def _ask(role: Role, prompt: str, messages: list[dict]) -> AsyncIterator:
             raise
     log.info("timing: %s took %.2fs", role.name, time.monotonic() - asked_at)
     _record(role, final.usage)
+    budget.add(role.model, final.usage)
+    if final.stop_reason == "max_tokens" and max_tokens < role.max_tokens:
+        raise OverLimit
     yield final
 
 
@@ -198,11 +206,16 @@ def _record_unfinished(role: Role, message) -> None:
     _record(role, message.usage.model_copy(update={"output_tokens": output}))
 
 
-def _what_ran(changes: list[str]) -> str:
-    """The end of a stopped reply. It stays in the chat, so the model knows as well."""
+def _over_limit(budget: Budget) -> str:
+    return (f"I stopped because going on would pass the limit of ${budget.limit:.2f} for one message. "
+            "Say “go on” and I’ll continue, with the same limit again.")
+
+
+def _what_ran(why: str, changes: list[str]) -> str:
+    """The end of a reply that was cut short. It stays in the chat, so the model knows as well."""
     if not changes:
-        return "Stopped. Nothing in your home was changed."
-    return "Stopped. This had already run and was not undone:\n\n" + "\n".join(f"- {c}" for c in changes)
+        return f"{why} Nothing in your home was changed."
+    return f"{why} This had already run and was not undone:\n\n" + "\n".join(f"- {c}" for c in changes)
 
 
 async def stream_chat(
@@ -223,8 +236,10 @@ async def stream_chat(
 
     `stop` ends the request to Claude, or a tool that only reads, at once. A change to the home
     that has begun is finished, so that the reply can say what happened; no other one starts.
+    The limit on what one message may cost ends the reply in the same way.
     """
     stop = stop or Stop()
+    budget = Budget(usage.get_message_limit())
     messages = _build_messages(session["history"], turn_context)
     is_admin = role is not MEMBER
     if is_admin and role is not SPOKEN and asks_for_hard_model(_newest_words(session["history"])):
@@ -240,7 +255,7 @@ async def stream_chat(
         step_text = ""
         is_new_block = True
         try:
-            async for event in stop.each(_ask(role, prompts[role.name], messages)):
+            async for event in stop.each(_ask(role, prompts[role.name], messages, budget)):
                 final = event  # the last one is the complete message
                 if event.type == "content_block_start":
                     is_new_block = True
@@ -259,8 +274,8 @@ async def stream_chat(
                 step_text += words
                 said_something = True
                 yield f"data: {json.dumps({'text': words})}\n\n"
-        except Stopped:
-            note = _what_ran(changes)
+        except (Stopped, OverLimit) as end:
+            note = _what_ran("Stopped." if isinstance(end, Stopped) else _over_limit(budget), changes)
             text = f"{step_text}\n\n{note}" if step_text else note
             session["history"].append({"role": "assistant", "content": [{"type": "text", "text": text}]})
             session.pop("pending_action", None)  # a later "yes" must not run what was just stopped

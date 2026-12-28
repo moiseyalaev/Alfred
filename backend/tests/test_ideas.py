@@ -64,15 +64,19 @@ def test_finds_a_regular_time_but_not_a_timer():
 @pytest.mark.parametrize("moment", ["clock", "sunrise", "sunset"])
 @pytest.mark.parametrize("limits", [habits.SURE, habits.UNSURE])
 def test_blinds_on_a_schedule_are_not_habits(moment, limits):
-    log = habits.Log([], PLACE)
+    # In UTC, the sun would rise here before 4 in May, which still counts as the night before
+    place = PLACE._replace(time_zone="Etc/GMT-2")
+    log = habits.Log([], place)
     at = {"clock": lambda t: t + 20 * HOUR, "sunrise": lambda t: log.sun(t + 12 * HOUR)[0], "sunset": lambda t: log.sun(t + 12 * HOUR)[1]}[moment]
     rows = []
-    for start, r in days(10):
-        rows += [row(start + r.uniform(12, 14) * HOUR, "cover.blind", "open"), row(at(start) + r.gauss(0, 30), "cover.blind", "closed")]
-    assert not [f for f in habits.find(rows, PLACE, limits=limits) if f["state"] == "closed"]
+    for n, (start, r) in enumerate(days(10)):
+        # Early and late in turns: by chance, the weekdays alone could be as exact as a timer
+        late = 35 if n % 2 else -35
+        rows += [row(start + r.uniform(12, 14) * HOUR, "cover.blind", "open"), row(at(start) + late, "cover.blind", "closed")]
+    assert not [f for f in habits.find(rows, place, limits=limits) if f["state"] == "closed"]
     for r in rows:
         r["by"] = "person"  # Home Assistant knows that someone did it in the app
-    assert [f for f in habits.find(rows, PLACE, limits=limits) if f["state"] == "closed"]
+    assert [f for f in habits.find(rows, place, limits=limits) if f["state"] == "closed"]
 
 
 def test_lights_switched_whenever_are_no_habit():
