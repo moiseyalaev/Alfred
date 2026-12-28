@@ -10,10 +10,13 @@ import asyncio
 import json
 import logging
 import os
+import signal
 import stat
 import tempfile
 from pathlib import Path
 from typing import Optional
+
+from extras import FIRST_TO_GO
 
 from . import bridge_client as bridge
 from .config import settings
@@ -94,7 +97,7 @@ async def run(
                 os.chown(tmp, uid, uid)
                 user = {"user": uid, "group": uid, "extra_groups": []}
             process = await asyncio.create_subprocess_exec(
-                str(_python()), "-m", "pytest", str(_RUNNER), "-q", "-c", os.devnull, "--rootdir", tmp,
+                *FIRST_TO_GO, str(_python()), "-m", "pytest", str(_RUNNER), "-q", "-c", os.devnull, "--rootdir", tmp,
                 "-p", "no:cacheprovider", "--asyncio-mode=auto",
                 cwd=tmp,
                 env={
@@ -114,6 +117,8 @@ async def run(
                     process.kill()
                     await process.wait()
             results = _read_results(result_file)
+    if process.returncode == -signal.SIGKILL:
+        raise SimulatorError("There wasn't enough free memory on this device for the simulation.")
     if len(results) != len(scenarios):
         log.error("simulator failed:\n%s", output.decode(errors="replace")[-4000:])
         raise SimulatorError("The simulator stopped unexpectedly. The backend log has the details.")

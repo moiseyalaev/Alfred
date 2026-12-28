@@ -17,6 +17,9 @@ from typing import Optional
 APP = Path(__file__).resolve().parent
 SPEECH_MODEL = APP / "speech/model"
 FOLDERS = {"simulator": APP / ".venv-sim", "speech": APP / ".venv-speech"}
+# Put before a command. When memory runs out, Linux then ends that command, not Alfred or something else in the
+# home. Elsewhere it does nothing. Everything the command starts inherits it.
+FIRST_TO_GO = ("/bin/sh", "-c", '{ echo 1000 > /proc/self/oom_score_adj; } 2>/dev/null; exec "$@"', "sh")
 SIMULATOR_PYTHON = "3.14"  # what the current Home Assistant needs
 
 
@@ -49,7 +52,7 @@ def install(name: str, folder: Path, model: Path = SPEECH_MODEL, user: Optional[
                    "user": user, "group": user, "extra_groups": [], "cwd": "/"}
 
     def do(*command: str | Path) -> None:
-        subprocess.run(command, check=True, **options)
+        subprocess.run([*FIRST_TO_GO, *command], check=True, **options)
 
     shutil.rmtree(partial, ignore_errors=True)
     try:

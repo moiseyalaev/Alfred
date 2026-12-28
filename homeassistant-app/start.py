@@ -156,6 +156,7 @@ def install_extras(names: list[str]) -> None:
             extras.install(name, extra_folder(name), speech_model(), HELPER_UID)
         except (OSError, subprocess.CalledProcessError) as exc:
             print(f"Could not install {name}, so an older one is used, or none: {exc}", flush=True)
+            print("If this device is short of memory, turn it off on the Configuration tab.", flush=True)
         else:
             print(f"Ready: {name}", flush=True)
 

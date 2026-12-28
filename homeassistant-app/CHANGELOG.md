@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.11.1
+
+- Alfred no longer keeps restarting on a device with little memory while it installs **Simulated test runs** or **Local speech recognition**. When memory runs out, the installation or the simulation stops, and Alfred and the rest of Home Assistant go on.
+
 ## 1.11.0
 
 - Each suggested fix opens to show exactly what it changes, or the whole new automation, before you pick it. Opening it is free.

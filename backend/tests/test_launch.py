@@ -87,3 +87,18 @@ def test_installs_for_another_user_see_no_secrets(tmp_path, commands, monkeypatc
     assert len(commands) == 3
     for options in commands:
         assert options["user"] == 65534 and "SUPERVISOR_TOKEN" not in options["env"]
+
+
+@pytest.mark.skipif(not os.path.exists("/proc/self/oom_score_adj"), reason="Linux only")
+def test_optional_parts_end_before_alfred_when_memory_runs_out():
+    read = "import subprocess; print(subprocess.check_output(['cat', '/proc/self/oom_score_adj'], text=True))"
+    for user in [{}, {"user": 65534}] if os.geteuid() == 0 else [{}]:
+        done = subprocess.run([*extras.FIRST_TO_GO, "python3", "-c", read], capture_output=True, text=True, cwd="/", **user)
+        assert (done.stdout.strip(), done.stderr) == ("1000", "")
+
+
+def test_installs_run_as_the_first_to_go(tmp_path, monkeypatch):
+    run = Mock()
+    monkeypatch.setattr(extras.subprocess, "run", run)
+    extras.install("simulator", tmp_path / "sim")
+    assert run.call_args_list and all(call.args[0][:4] == [*extras.FIRST_TO_GO] for call in run.call_args_list)
