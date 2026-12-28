@@ -235,10 +235,6 @@
   caret-color: var(--ha-blue);
 }
 
-.editor::selection {
-  background: rgba(24, 188, 242, 0.25);
-}
-
 /* ── Validation result ── */
 .validResult {
   margin: 8px 16px 0;

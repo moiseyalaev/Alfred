@@ -2,7 +2,9 @@ import { memo } from 'react'
 import { User, Check, TriangleAlert } from 'lucide-react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import { messageText } from '../hooks/copyText'
 import AlfredFace from './AlfredFace'
+import CopyButton from './CopyButton'
 import SetupCard from './SetupCard'
 import SolutionCards from './SolutionCards'
 import TestResults from './TestResults'
@@ -14,6 +16,7 @@ function ChatMessage({
 }) {
   const isUser = role === 'user'
   // Busy with something other than writing its answer
+  const text = isStreaming ? '' : messageText({ content, solutions, actions })
   const isWorking = isStreaming && (!!working || !content)
 
   return (
@@ -48,6 +51,7 @@ function ChatMessage({
         )}
         {isUser && isStreaming && <span className={styles.cursor} />}
       </div>
+      {text && <CopyButton text={text} label="Copy message" />}
     </div>
   )
 }

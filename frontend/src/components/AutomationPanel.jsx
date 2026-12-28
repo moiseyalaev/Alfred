@@ -1,6 +1,8 @@
 import { useState, useEffect } from 'react'
 import { Cog, X, Copy, Check, Rocket, ShieldCheck, AlertTriangle, AlertCircle, ChevronDown, ChevronRight, FlaskConical, Wand2 } from 'lucide-react'
 import DraftDiff from './DraftDiff'
+import { copyText } from '../hooks/copyText'
+import { handleTab } from '../hooks/textKeys'
 import useDraftDiff from '../hooks/useDraftDiff'
 import styles from './AutomationPanel.module.css'
 
@@ -34,24 +36,9 @@ export default function AutomationPanel({ automation, onConfirm, onDismiss, onYa
   }
 
   const copyYaml = async () => {
-    try {
-      if (navigator.clipboard) {
-        await navigator.clipboard.writeText(yaml)
-      } else {
-        // The Clipboard API doesn't exist over plain HTTP on a LAN address
-        const el = document.createElement('textarea')
-        el.value = yaml
-        el.style.position = 'fixed'
-        el.style.opacity = 0
-        document.body.append(el)
-        el.select()
-        const ok = document.execCommand('copy')
-        el.remove()
-        if (!ok) return
-      }
-      setCopied(true)
-      setTimeout(() => setCopied(false), 2000)
-    } catch { /* clipboard unavailable — ignore */ }
+    if (!await copyText(yaml)) return
+    setCopied(true)
+    setTimeout(() => setCopied(false), 2000)
   }
 
   const runValidation = async () => {
@@ -71,22 +58,6 @@ export default function AutomationPanel({ automation, onConfirm, onDismiss, onYa
     } finally {
       setIsValidating(false)
     }
-  }
-
-  const handleTabKey = (e) => {
-    if (e.key !== 'Tab') return
-    e.preventDefault()
-    const el = e.target
-    const start = el.selectionStart
-    const end = el.selectionEnd
-    const newVal = yaml.slice(0, start) + '  ' + yaml.slice(end)
-    setView('edit')
-    setYaml(newVal)
-    onYamlChange(newVal)
-    // Restore cursor position after React re-render
-    requestAnimationFrame(() => {
-      el.selectionStart = el.selectionEnd = start + 2
-    })
   }
 
   const isDirty = yaml !== automation.yaml
@@ -169,7 +140,7 @@ export default function AutomationPanel({ automation, onConfirm, onDismiss, onYa
             className={styles.editor}
             value={yaml}
             onChange={handleChange}
-            onKeyDown={handleTabKey}
+            onKeyDown={handleTab}
             aria-label="Draft YAML"
             spellCheck={false}
             autoComplete="off"

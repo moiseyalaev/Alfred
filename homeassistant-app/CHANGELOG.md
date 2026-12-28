@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.12.2
+
+- Every message and error in the chat has a button that copies it, also over plain http.
+- In Home Assistant's Mac app, a double click selects a word, a third click the paragraph, and Command+C copies the selected text, also where the app itself doesn't do it. Selected text is easier to see everywhere.
+- Writing to Alfred works like any other text box when the message starts with `/`. Double click selects a word instead of erasing the message, and Shift, Option and Command with the up and down arrows select text instead of moving through the list. Escape closes the list and keeps what you wrote.
+- Option+Enter starts a new line, like Shift+Enter, and Enter no longer sends while it only finishes a character, such as in Japanese.
+- In a draft's YAML, undo also takes back Tab, Tab moves all selected lines instead of replacing them, and Shift+Tab moves them back.
+- When Alfred finishes answering, he no longer takes you out of a draft you are writing in.
+- The conversation stays where you left it when you look at another tab of Alfred or another part of Home Assistant: at the same line, or at the end with any new replies. A message you haven't sent and edits to a draft are kept too.
+- When the microphone needs HTTPS or is blocked, Alfred now gives the right steps in Home Assistant's Mac, iPhone and iPad apps. Before, he gave the Android app's steps in all of them.
+
 ## 1.12.1
 
 - Alfred's daily look for ideas now runs apart from the rest of him and needs less memory. Before, it needed more with every week of history, and could slow Alfred down or get him ended on a small device. If there isn't enough memory for it, the look is skipped until the next day, and Alfred goes on.

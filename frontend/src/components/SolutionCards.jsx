@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowUp, Check, ChevronDown, Search } from 'lucide-react'
 import { solutionOptions, somethingElse } from '../hooks/solutionOptions'
+import { isWriting } from '../hooks/textKeys'
 import useDraftDiff from '../hooks/useDraftDiff'
 import useMediaQuery, { TOUCH_QUERY } from '../hooks/useMediaQuery'
 import DraftDiff from './DraftDiff'
@@ -23,12 +24,6 @@ function Change({ draft }) {
       )}
     </div>
   )
-}
-
-/** Whether someone is in the middle of writing something. */
-function isWriting() {
-  const focused = document.activeElement
-  return !!focused?.matches('input, textarea') && !!focused.value
 }
 
 /**
@@ -66,6 +61,7 @@ export default function SolutionCards({ id, problem, solutions, together, picked
     if (e.ctrlKey || e.metaKey || e.altKey || isOff || e.target.closest('[data-change]')) return
     const rows = [...listRef.current.querySelectorAll('[data-option]')]
     const isInField = e.target.matches('input')
+    if (isInField && e.shiftKey) return // selects what they wrote
     const step = { ArrowDown: 1, ArrowUp: -1 }[e.key]
     if (step) {
       e.preventDefault()
