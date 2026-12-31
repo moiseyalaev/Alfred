@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.12.4
+
+- Alfred needs about half as much memory, and starts faster. Most of it went to a library for talking to Claude, which is now a small part of Alfred himself. While idle he also leaves more of his memory untouched, so that a device that is short of it has less to fetch back from its disk.
+- Moving, renaming or hiding many devices no longer makes Alfred read the whole home again after each one, which cost him and Home Assistant memory every time.
+- If a part of Alfred is ended for lack of memory again and again, he keeps trying to start it, with a growing wait of up to a minute. Before, all of him stopped after the second time.
+
 ## 1.12.3
 
 - A light you switch on the home screen no longer jumps back for a moment. A room of Hue lights tells Home Assistant that it is off more than a second after its lamps are, and Alfred took that for a failure. He now waits up to 5 seconds before he says that a light didn't follow, in the chat too.
