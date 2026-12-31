@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.12.4
+## 1.12.5
 
 - Alfred needs about half as much memory, and starts faster. Most of it went to a library for talking to Claude, which is now a small part of Alfred himself. While idle he also leaves more of his memory untouched, so that a device that is short of it has less to fetch back from its disk.
 - Moving, renaming or hiding many devices no longer makes Alfred read the whole home again after each one, which cost him and Home Assistant memory every time.
