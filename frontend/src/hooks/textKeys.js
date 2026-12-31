@@ -73,3 +73,44 @@ export function wordAt(text, position) {
   if (i > 0 && !parts[i].isWordLike && parts[i].index === position && parts[i - 1].isWordLike) i -= 1
   return parts[i] ? [parts[i].index, parts[i].index + parts[i].segment.length] : [0, 0]
 }
+
+const ARROWS = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'backward', ArrowDown: 'forward' }
+
+/**
+ * What a Mac does with an arrow key, Backspace or Delete in a text box: how far it goes and which way, and
+ * whether it selects or deletes that. Null for keys that aren't pressed with Shift, Option or Command.
+ */
+export function macMove(e) {
+  const isDelete = e.key === 'Backspace' || e.key === 'Delete'
+  const direction = isDelete ? (e.key === 'Delete' ? 'right' : 'left') : ARROWS[e.key]
+  if (!direction || (e.altKey && e.metaKey) || (e.ctrlKey && !e.altKey)) return null
+  const isUpOrDown = direction === 'backward' || direction === 'forward'
+  let by
+  if (e.altKey) by = isUpOrDown ? 'paragraphboundary' : 'word'
+  else if (e.metaKey) by = isUpOrDown ? 'documentboundary' : 'lineboundary'
+  else if (e.shiftKey && !isDelete) by = isUpOrDown ? 'line' : 'character'
+  else return null
+  return { by, direction, action: isDelete ? 'delete' : e.shiftKey ? 'extend' : 'move' }
+}
+
+/** Does what `macMove` says in the text box that has the focus. */
+export function handleMacMove(e) {
+  const move = !isComposing(e) && macMove(e)
+  if (!move) return
+  e.preventDefault()
+  const el = e.target
+  const selection = window.getSelection()
+  const place = () => `${el.selectionStart} ${el.selectionEnd}`
+  const before = place()
+  if (move.action === 'delete') {
+    if (el.selectionStart === el.selectionEnd) selection.modify('extend', move.direction, move.by)
+    if (el.selectionStart !== el.selectionEnd) document.execCommand('delete')
+    return
+  }
+  selection.modify(move.action, move.direction, move.by)
+  // Already at the end of a paragraph: on to the end of the next one
+  if (move.by === 'paragraphboundary' && place() === before) {
+    selection.modify(move.action, move.direction, 'character')
+    selection.modify(move.action, move.direction, move.by)
+  }
+}

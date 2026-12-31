@@ -1,9 +1,20 @@
+import { homeAssistantApp } from './webView.js'
+
 /**
- * Copies text, or returns false. The Clipboard API doesn't exist over plain http on a home network, and
- * Home Assistant's Mac app is known to copy an empty text, so the copy itself is given the text.
+ * Whether Home Assistant's Mac app is too old to copy anything out of Alfred. Until 2026.9.1 it drops what a
+ * page inside Home Assistant's copies, and says that it worked. Newer ones offer `clipboardWrite` for it.
+ */
+export function cannotCopy() {
+  return homeAssistantApp(navigator.userAgent) === 'mac' && !window.webkit?.messageHandlers?.clipboardWrite
+}
+
+/**
+ * Copies text, or returns false. The Clipboard API doesn't exist over plain http on a home network, except
+ * where Home Assistant's apps add it. The older way gives the copy its text, because some copy an empty one.
  */
 export async function copyText(text) {
-  if (navigator.clipboard && window.isSecureContext) {
+  if (cannotCopy()) return false
+  if (navigator.clipboard?.writeText) {
     try {
       await navigator.clipboard.writeText(text)
       return true

@@ -1,6 +1,7 @@
 package ha
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -47,6 +48,11 @@ func (rc *RegistryClient) Run() {
 		if loaded {
 			backoff = rc.timing.minBackoff
 		}
+		if errors.Is(err, errRegistryChanged) {
+			// Changes often come many at a time, and in a large home each reading is megabytes for us and for HA
+			time.Sleep(rc.timing.settle)
+			continue
+		}
 		log.Printf("registry client: error: %v — retrying in %s", err, backoff)
 		time.Sleep(backoff)
 		backoff = min(backoff*2, rc.timing.maxBackoff)
@@ -63,6 +69,8 @@ type wsMessage struct {
 		Message string `json:"message"`
 	} `json:"error"`
 }
+
+var errRegistryChanged = errors.New("a registry changed")
 
 // connect performs one full connection cycle: authenticate + fetch registries,
 // then hold the connection until it fails. loaded reports whether the registries
@@ -99,7 +107,7 @@ func (rc *RegistryClient) connect() (loaded bool, err error) {
 			return true, fmt.Errorf("connection lost: %w", err)
 		}
 	}
-	return true, errors.New("a registry changed")
+	return true, errRegistryChanged
 }
 
 // registrySession sends commands on one connection and notes changes that are announced in between.
@@ -286,43 +294,33 @@ func (s *registrySession) fetchDevices() ([]Device, error) {
 		return nil, err
 	}
 
-	var raw []struct {
-		ID           string  `json:"id"`
-		Name         *string `json:"name"`
-		NameByUser   *string `json:"name_by_user"`
-		AreaID       *string `json:"area_id"`
-		ParentID     *string `json:"parent_device_id"`
-		Manufacturer *string `json:"manufacturer"`
-		Model        *string `json:"model"`
-	}
+	var raw []rawDevice
 	if err := json.Unmarshal(result, &raw); err != nil {
 		return nil, err
 	}
-
 	devices := make([]Device, 0, len(raw))
 	for _, r := range raw {
-		d := Device{ID: r.ID}
-		if r.Name != nil {
-			d.Name = *r.Name
-		}
-		if r.NameByUser != nil && *r.NameByUser != "" {
-			d.Name = *r.NameByUser
-		}
-		if r.ParentID != nil {
-			d.ParentID = *r.ParentID
-		}
-		if r.AreaID != nil {
-			d.AreaID = *r.AreaID
-		}
-		if r.Manufacturer != nil {
-			d.Manufacturer = *r.Manufacturer
-		}
-		if r.Model != nil {
-			d.Model = *r.Model
-		}
-		devices = append(devices, d)
+		devices = append(devices, r.device())
 	}
 	return devices, nil
+}
+
+// rawDevice is a device as HA lists it, and as it answers a change.
+type rawDevice struct {
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	NameByUser   string `json:"name_by_user"`
+	AreaID       string `json:"area_id"`
+	ParentID     string `json:"parent_device_id"`
+	Manufacturer string `json:"manufacturer"`
+	Model        string `json:"model"`
+}
+
+func (r rawDevice) device() Device {
+	return Device{
+		ID: r.ID, Name: cmp.Or(r.NameByUser, r.Name), AreaID: r.AreaID, ParentID: r.ParentID,
+		Manufacturer: r.Manufacturer, Model: r.Model,
+	}
 }
 
 // fetchEntities sends the entity registry list request and parses the response.
@@ -332,31 +330,33 @@ func (s *registrySession) fetchEntities() ([]EntityMeta, error) {
 		return nil, err
 	}
 
-	var raw []struct {
-		ID       string  `json:"id"`
-		UniqueID string  `json:"unique_id"`
-		EntityID string  `json:"entity_id"`
-		DeviceID *string `json:"device_id"`
-		AreaID   *string `json:"area_id"`
-		Category string  `json:"entity_category"`
-		HiddenBy *string `json:"hidden_by"`
-	}
+	var raw []rawEntity
 	if err := json.Unmarshal(result, &raw); err != nil {
 		return nil, err
 	}
-
 	entities := make([]EntityMeta, 0, len(raw))
 	for _, r := range raw {
-		e := EntityMeta{EntityID: r.EntityID, RegistryID: r.ID, UniqueID: r.UniqueID, Category: r.Category, Hidden: r.HiddenBy != nil}
-		if r.DeviceID != nil {
-			e.DeviceID = *r.DeviceID
-		}
-		if r.AreaID != nil {
-			e.AreaID = *r.AreaID
-		}
-		entities = append(entities, e)
+		entities = append(entities, r.meta())
 	}
 	return entities, nil
+}
+
+// rawEntity is an entity as HA lists it, and as it answers a change.
+type rawEntity struct {
+	ID       string  `json:"id"`
+	UniqueID string  `json:"unique_id"`
+	EntityID string  `json:"entity_id"`
+	DeviceID string  `json:"device_id"`
+	AreaID   string  `json:"area_id"`
+	Category string  `json:"entity_category"`
+	HiddenBy *string `json:"hidden_by"`
+}
+
+func (r rawEntity) meta() EntityMeta {
+	return EntityMeta{
+		EntityID: r.EntityID, RegistryID: r.ID, UniqueID: r.UniqueID, DeviceID: r.DeviceID, AreaID: r.AreaID,
+		Category: r.Category, Hidden: r.HiddenBy != nil,
+	}
 }
 
 // toWSURL converts http:// to ws:// and https:// to wss://.

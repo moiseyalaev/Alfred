@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { indent, sendsMessage, wordAt } from './textKeys.js'
+import { indent, macMove, sendsMessage, wordAt } from './textKeys.js'
 
 /** Presses Tab in text where [ and ] mark the selection, or | the caret. */
 function tab(marked, isBack = false) {
@@ -57,4 +57,30 @@ test('finds the word around a position, also just behind it', () => {
   assert.equal(word(14), 'off')
   assert.equal(word(text.length), 'please')
   assert.deepEqual(wordAt('', 0), [0, 0])
+})
+
+test('arrows with Option, Control+Option, Command and Shift go as far as on a Mac', () => {
+  const press = (key, ...held) => {
+    const move = macMove({ key, ...Object.fromEntries(held.map(k => [`${k}Key`, true])) })
+    return move && `${move.action} ${move.direction} ${move.by}`
+  }
+  assert.equal(press('ArrowLeft', 'alt'), 'move left word')
+  assert.equal(press('ArrowLeft', 'alt', 'shift'), 'extend left word')
+  assert.equal(press('ArrowRight', 'ctrl', 'alt'), 'move right word')
+  assert.equal(press('ArrowRight', 'ctrl', 'alt', 'shift'), 'extend right word')
+  assert.equal(press('ArrowUp', 'alt', 'shift'), 'extend backward paragraphboundary')
+  assert.equal(press('ArrowRight', 'meta'), 'move right lineboundary')
+  assert.equal(press('ArrowDown', 'meta', 'shift'), 'extend forward documentboundary')
+  assert.equal(press('ArrowUp', 'shift'), 'extend backward line')
+  assert.equal(press('Backspace', 'alt'), 'delete left word')
+  assert.equal(press('Backspace', 'meta'), 'delete left lineboundary')
+  assert.equal(press('Delete', 'alt'), 'delete right word')
+})
+
+test('keys that do something else, or nothing special, are left alone', () => {
+  assert.equal(macMove({ key: 'ArrowLeft' }), null)
+  assert.equal(macMove({ key: 'ArrowLeft', ctrlKey: true }), null) // another space on the Mac
+  assert.equal(macMove({ key: 'Backspace' }), null)
+  assert.equal(macMove({ key: 'Backspace', shiftKey: true }), null)
+  assert.equal(macMove({ key: 'a', altKey: true }), null)
 })

@@ -57,6 +57,31 @@ def test_starts_only_the_service_that_ended_again(monkeypatch, tmp_path, capsys)
     assert "memory ran out" in said and "soon after its start (exit code 1)" in said
 
 
+def test_keeps_trying_while_memory_is_short(monkeypatch, capsys):
+    """The backend is killed 10 seconds after each start, until memory is back. The bridge isn't started again."""
+    started, now = [], [0.0]
+
+    class Running(Service):
+        def __init__(self, command, cwd, env):
+            self.name, self.born = "bridge" if command[0] == launch.BRIDGE else "backend", now[0]
+            started.append((self.name, now[0]))
+
+        def poll(self):
+            if self.name == "bridge" or now[0] < self.born + 10:
+                return None
+            return -9 if len(started) < 8 else 1
+
+    monkeypatch.setattr(launch.subprocess, "Popen", Running)
+    monkeypatch.setattr(launch, "_wait_for_bridge", Mock())
+    monkeypatch.setattr(launch.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(launch.time, "sleep", lambda seconds: now.__setitem__(0, now[0] + seconds))
+    assert launch.run({}) == 1
+    assert [name for name, _ in started] == ["bridge"] + ["backend"] * 7
+    times = [at for _, at in started[1:]]
+    assert [round(b - a - 10) for a, b in zip(times, times[1:])] == [5, 15, 30, 60, 60, 60]
+    assert "Trying again in 60 seconds" in capsys.readouterr().out
+
+
 def test_only_this_computer_gets_in_by_default(started):
     launch.run({})
     bridge, backend = started

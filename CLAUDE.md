@@ -83,7 +83,8 @@ FastAPI backend (:8000)          Python, .venv/
   ├── versions.py                version history in SQLite; every HA write goes through deploy()
   ├── stopping.py                the Stop button: which replies are running, and ending one
   ├── replies.py                 runs each reply on its own, so that it goes on while the page is closed
-  ├── claude_client.py           Anthropic SDK agentic loop — streams text, dispatches tools
+  ├── claude_client.py           the agentic loop — streams text, dispatches tools
+  ├── claude_api.py              the request to Claude itself: streaming, retries, errors
   ├── context_builder.py         one stable system prompt per model, plus the live context of each message
   ├── usage.py                   tokens and dollars per API request, in the sessions database
   ├── budget.py                  the most one message may cost, over all requests of its reply
@@ -165,7 +166,7 @@ Home Assistant (:8123)
 
 **On Home Assistant:** `homeassistant-app/start.py` turns the app's options into environment variables and calls `launch.run`. The page is served under a path, so the frontend's URLs never start with a slash (`fetch('api/…')`; ESLint checks). `TRUSTED_PEER` replaces the checks in `access.py`: only the Supervisor's address gets in, because Home Assistant does the login. The Supervisor says who that is in `X-Remote-User-Id`, `-Name` and `-Display-Name`; believe these only while `TRUSTED_PEER` is set, because anyone can send them otherwise. `config.yaml` must not gain ports or permissions; a test lists what it has. Bump its `version` to release.
 
-**Small devices:** Alfred also runs on 2 GB shared with Home Assistant. Start anything that needs much memory with `extras.FIRST_TO_GO`, so that Linux ends it and not Alfred, and don't try it again right after that. `launch.py` starts a service again that ended by itself after a minute or more. Time limits grow outwards: `backend/bridge_client.py` waits longer than `ha-bridge/ha/client.go`, or a save is reported as failed and then made after all.
+**Small devices:** Alfred also runs on 2 GB shared with Home Assistant. Start anything that needs much memory with `extras.FIRST_TO_GO`, so that Linux ends it and not Alfred, and don't try it again right after that. `launch.py` starts a service again that ended by itself after a minute or more, and one that is killed keeps being tried. Look at what an import costs before adding a library to the backend: Anthropic's took 50 of its 90 MB, which is why `claude_api.py` exists. `gc.freeze()` in `main.py` keeps the searches for garbage away from what was loaded at the start, so that it can stay in swap. Pass on from the bridge only the fields that are used, and don't read the registries again after a change: `apply` in `ha-bridge/ha/registry.go` takes Home Assistant's answer. Time limits grow outwards: `backend/bridge_client.py` waits longer than `ha-bridge/ha/client.go`, or a save is reported as failed and then made after all.
 
 **Expired sign-in in the sidebar:** Home Assistant's sign-in for the page ends 15 minutes after its last renewal, such as while a computer sleeps. The Supervisor then answers `401: Unauthorized` as plain text, and the backend never sees the request. `reach` in `request.js` waits for the renewal and sends it again. Only a 401 in JSON is the backend's own and shows the sign-in form, so call the API through `request.js`.
 
@@ -295,7 +296,7 @@ At phone width (`PHONE_QUERY` in `hooks/useMediaQuery.js`) the split becomes Cha
 
 **Keys in text boxes:** `hooks/textKeys.js` has what Alfred's text boxes do with keys. A handler for arrows, Enter or Escape must let keys with Shift, Option, Ctrl or Command and unfinished characters (`isComposing`) through, or selecting text breaks. Change text from a key with `document.execCommand`, as `handleTab` does, because setting the value loses undo.
 
-**Copying and Home Assistant's Mac app:** copy with `copyText` in `hooks/copyText.js`, because the Clipboard API is missing over plain http. The Mac app is an iPad app whose web view is reported to fail at copying and double clicks; `hooks/macApp.js` steps in only when it did nothing.
+**Copying and Home Assistant's Mac app:** copy with `copyText` in `hooks/copyText.js`, because the Clipboard API is missing over plain http. The Mac app is an iPad app, so `hooks/macApp.js` does there what its web view leaves out: double clicks, and arrows with Shift, Option and Command (`handleMacMove`). In every Mac browser but Firefox, `helpMacKeys` adds Control+Option with arrows and Control+C, which do nothing there otherwise. Cmd+C, Cmd+X and Cmd+V never reach the page, because the app takes them. Before 2026.9.1 the app drops everything copied out of Alfred, and no page can change that: `cannotCopy` recognizes it, and the copy button asks for an update of the app.
 
 ### Session state
 

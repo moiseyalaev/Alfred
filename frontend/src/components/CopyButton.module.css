@@ -1,4 +1,6 @@
 .button {
+  position: relative;
+  font-family: inherit;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -17,4 +19,20 @@
 .button:focus-visible {
   background: var(--bg-hover);
   color: var(--text-primary);
+}
+
+.note {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  z-index: 10;
+  width: 190px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: left;
 }

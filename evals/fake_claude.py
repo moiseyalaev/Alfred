@@ -83,7 +83,7 @@ class FakeClaude:
                     else:
                         fake.script.pop(0)
                 except Exception as exc:
-                    # 400, because the SDK would quietly retry a server error or a dropped connection
+                    # 400, because the app would quietly retry a server error or a dropped connection
                     fake.errors.append(f"no scripted reply for this request: {exc!r}")
                     self.send_error(400, fake.errors[-1])
                     return

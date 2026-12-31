@@ -19,7 +19,7 @@ def used(output=0, fresh=0, write=0, read=0):
 
 def stream(stop_reason, *blocks, **counts):
     made = FakeStream(stop_reason, *blocks)
-    made.final.usage = used(**counts)
+    made.message.usage = used(**counts)
     return made
 
 

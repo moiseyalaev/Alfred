@@ -6,6 +6,21 @@
 - Locks, doors and blinds show "Locking" or "Closing" until they report that they are done. Before, a lock could show "Locked" for a moment and then jump back. A garage door that is still closing counts as open.
 - Media players and thermostats no longer jump back for a moment when they report late, and play and pause show at once.
 
+## 1.12.5
+
+- Alfred needs about half as much memory, and starts faster. Most of it went to a library for talking to Claude, which is now a small part of Alfred himself. While idle he also leaves more of his memory untouched, so that a device that is short of it has less to fetch back from its disk.
+- Moving, renaming or hiding many devices no longer makes Alfred read the whole home again after each one, which cost him and Home Assistant memory every time.
+- If a part of Alfred is ended for lack of memory again and again, he keeps trying to start it, with a growing wait of up to a minute. Before, all of him stopped after the second time.
+
+## 1.12.4
+
+- The message box grows with what you write, up to a quarter of the window, also in Home Assistant's Mac app and older versions of Safari. When you are at the end of the conversation, the latest message stays in view.
+- In Home Assistant's Mac app, the arrow keys with Shift, Option, Control+Option and Command move and select in text boxes as in other Mac apps, and Option or Command with Backspace deletes a word or the line.
+- In Chrome and Safari on a Mac, Control+Option with an arrow moves by words like Option alone, and Control+C copies, besides Command+C.
+- The copy buttons work in Home Assistant's Mac app from version 2026.9.1, also over plain http, and so does Control+C. Older versions of that app drop everything copied out of Alfred, so the button now asks you to update the app instead of saying "Copied".
+- The 3D map shows the weather and time of day outside, with a garden and trees around your home. The garden is only decoration. The colored specks on the ground should be gone in Safari and Home Assistant's Mac app.
+- In the drawn house, Outdoors is now on the left with a garden and trees. The front porch stays on the right.
+
 ## 1.12.3
 
 - A light you switch on the home screen no longer jumps back for a moment. A room of Hue lights tells Home Assistant that it is off more than a second after its lamps are, and Alfred took that for a failure. He now waits up to 5 seconds before he says that a light didn't follow, in the chat too.
