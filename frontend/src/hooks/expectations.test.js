@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { settle } from './expectations.js'
+import { alsoChanged, settle } from './expectations.js'
 
 const off = { state: 'off' }
 const room = (more = {}) => ({ 'light.room': { guess: off, answeredAt: 1000, isUnknown: false, ...more } })
@@ -53,4 +53,26 @@ test('knows how each kind of device says that it followed', () => {
   assert.ok(!isDone({ state: 'playing' }, 'media_player', 'paused'))
   assert.ok(isDone({ target: 21 }, 'climate', 'heat', { target: 21.5 }))
   assert.ok(!isDone({ target: 21 }, 'climate', 'heat', { target: 18 }))
+})
+
+const lamp = (state, more = {}) => ({ state, dimmable: true, members: [], ...more })
+const group = (state, ...members) => lamp(state, { members })
+
+test('a press on a group counts for the lamps in it', () => {
+  const devices = { room: group('on', 'a', 'b', 'c'), a: lamp('on'), b: lamp('off'), c: lamp('unavailable'), other: lamp('on') }
+  assert.deepEqual(alsoChanged(['room'], off, devices), ['room', 'a', 'b'])
+  assert.deepEqual(alsoChanged(['a'], { state: 'on' }, devices), ['a'])
+})
+
+test('a group goes off with the last of its lamps', () => {
+  const devices = { room: group('on', 'a', 'b'), home: group('on', 'room', 'a', 'b', 'c'), a: lamp('on'), b: lamp('on'), c: lamp('on') }
+  assert.deepEqual(alsoChanged(['a'], off, devices), ['a'])
+  assert.deepEqual(alsoChanged(['a', 'b'], off, devices), ['a', 'b', 'room'])
+  assert.deepEqual(alsoChanged(['b'], off, { ...devices, a: lamp('off') }), ['b', 'room'])
+  assert.deepEqual(alsoChanged(['room', 'c'], off, devices).sort(), ['a', 'b', 'c', 'home', 'room'])
+})
+
+test('a brightness counts only for lamps that can have one', () => {
+  const devices = { room: group('on', 'a', 'plug'), a: lamp('on'), plug: lamp('on', { dimmable: false }) }
+  assert.deepEqual(alsoChanged(['room'], { state: 'on', level: 40 }, devices), ['room', 'a'])
 })

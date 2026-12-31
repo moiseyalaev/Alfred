@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.12.7
+
+- When you switch off a room's lights, the glow in the house and on the map goes off at once, together with the switch. It used to stay until every lamp had reported.
+
 ## 1.12.6
 
 - Alfred now says so when a lock, cover, valve, thermostat, humidifier, media player, alarm, vacuum or lawn mower doesn't do what it was told. Before, he only noticed it for lights, switches, fans and sirens, and otherwise reported nothing wrong.

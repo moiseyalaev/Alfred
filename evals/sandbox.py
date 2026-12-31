@@ -146,7 +146,11 @@ class Sandbox:
         shutil.copytree(ROOT / "custom_components/alfred", config / "custom_components/alfred")
         if self._every_device:
             with open(config / "configuration.yaml", "a") as file:
-                file.write("\nvirtual_devices:\n")
+                file.write("""
+virtual_devices:
+light:
+  - {platform: group, name: Test Room, unique_id: test_room, entities: [light.test_lamp, light.test_spotlight]}
+""")
         self._spawn(
             "home-assistant",
             ["uvx", "--python", "3.14", "--from", f"homeassistant=={HA_VERSION}", "hass", "-c", str(config)],

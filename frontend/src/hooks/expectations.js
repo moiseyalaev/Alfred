@@ -22,6 +22,28 @@ const isReported = (guess, device) => Boolean(device) && Object.entries(guess).e
     : Math.abs(device[key] - value) <= 1) // a thermostat rounds
 
 /**
+ * The devices that a press on `ids` changes: those inside a group too, such as the lamps of a room,
+ * and a group whose last lamp goes off. Otherwise the room would go on glowing until they report.
+ * `devices`: what is shown now, by id.
+ */
+export function alsoChanged(ids, guess, devices) {
+  const canFollow = (id) => {
+    const device = devices[id]
+    return device && !['unavailable', 'unknown'].includes(device.state) && (guess.level === undefined || device.dimmable)
+  }
+  const membersOf = (id) => devices[id]?.members ?? []
+  const all = new Set([...ids, ...ids.flatMap(membersOf).filter(canFollow)])
+  if (guess.state === 'off') {
+    const isOff = (id) => all.has(id) || !canFollow(id) || devices[id].state === 'off'
+    for (const id of Object.keys(devices)) {
+      const inside = membersOf(id).filter(member => !membersOf(member).length) // a group inside says nothing of its own
+      if (canFollow(id) && inside.some(member => all.has(member)) && inside.every(isOff)) all.add(id)
+    }
+  }
+  return [...all]
+}
+
+/**
  * `waiting`: by entity id, { guess, answeredAt, isUnknown }. `answeredAt` is null until the
  * backend answers, `isUnknown` when it never did. `devices`: what Home Assistant reported, by id,
  * in the answer to a request sent at `readAt`.

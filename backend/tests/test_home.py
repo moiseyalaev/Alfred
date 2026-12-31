@@ -48,6 +48,20 @@ def test_lists_rooms_with_what_people_use():
     assert seen["is_night"] and [s["name"] for s in seen["scenes"]] == ["Film", "Leave"]
 
 
+def test_a_group_names_the_devices_in_it():
+    lamps = [entity("light.a"), entity("light.b"), entity("light.hidden", hidden=True)]
+    room = entity("light.room", entity_id=["light.a", "light.b", "light.hidden", "light.gone"])
+    everything = entity("light.all", entity_id=["light.room"])
+    listed = {d["id"]: sorted(d["members"]) for d in rooms(home.describe([*lamps, room, everything], True, is_admin=True))[""]["devices"]}
+    assert listed == {"light.a": [], "light.b": [], "light.room": ["light.a", "light.b"], "light.all": ["light.a", "light.b", "light.room"]}
+
+
+def test_a_group_does_not_tell_members_about_devices_kept_from_them(monkeypatch):
+    lamps = [entity("light.a"), entity("light.secret"), entity("light.room", entity_id=["light.a", "light.secret"])]
+    monkeypatch.setattr(admin_only, "visible", lambda entities, _: [e for e in entities if e["entity_id"] != "light.secret"])
+    assert "light.secret" not in json.dumps(home.describe(lamps, True, is_admin=False))
+
+
 def test_scenes_name_the_room_they_are_in():
     seen = home.describe([entity("scene.relax", area="Office", id="1"), entity("scene.away", id="2")], True, is_admin=True)
     assert {s["id"]: s["room"] for s in seen["scenes"]} == {"scene.relax": "Office", "scene.away": ""}
