@@ -189,7 +189,7 @@ type Area struct {
 type Device struct {
 	ID           string
 	Name         string // the user's own name for it, if they gave it one
-	AreaID       string // Set fills in the parent's if it has none
+	AreaID       string // its own; roomOf also looks at the parent's
 	ParentID     string // of a part of a bigger device, such as one outlet of a power strip
 	Manufacturer string
 	Model        string
@@ -250,12 +250,6 @@ func (rc *RegistryCache) Set(areas []Area, devices []Device, entities []EntityMe
 	for _, d := range devices {
 		deviceMap[d.ID] = d
 	}
-	for id, d := range deviceMap {
-		if d.AreaID == "" && d.ParentID != "" { // a parent has no parent itself
-			d.AreaID = deviceMap[d.ParentID].AreaID
-			deviceMap[id] = d
-		}
-	}
 
 	entityMap := make(map[string]EntityMeta, len(entities))
 	byRegID := make(map[string]string, len(entities))
@@ -273,6 +267,29 @@ func (rc *RegistryCache) Set(areas []Area, devices []Device, entities []EntityMe
 	rc.entities = entityMap
 	rc.byRegID = byRegID
 	rc.ready = true
+}
+
+// SetDevice replaces one device, after a change.
+func (rc *RegistryCache) SetDevice(d Device) {
+	rc.mu.Lock()
+	defer rc.mu.Unlock()
+	rc.devices[d.ID] = d
+}
+
+// SetEntity replaces one entity, after a change that left its entity id as it was.
+func (rc *RegistryCache) SetEntity(e EntityMeta) {
+	rc.mu.Lock()
+	defer rc.mu.Unlock()
+	rc.entities[e.EntityID] = e
+}
+
+// roomOf returns the area a device is in: its own, or else that of the device it is a part of.
+// The caller holds the lock.
+func (rc *RegistryCache) roomOf(d Device) string {
+	if d.AreaID == "" && d.ParentID != "" { // a parent has no parent itself
+		return rc.devices[d.ParentID].AreaID
+	}
+	return d.AreaID
 }
 
 // IsReady returns true once the first successful registry fetch has completed.
@@ -300,7 +317,7 @@ func (rc *RegistryCache) WithRegistry(e Entity) EnrichedEntity {
 	out.RegistryID, out.Category, out.Hidden = meta.RegistryID, meta.Category, meta.Hidden
 	areaID := meta.AreaID
 	if areaID == "" {
-		areaID = rc.devices[meta.DeviceID].AreaID
+		areaID = rc.roomOf(rc.devices[meta.DeviceID])
 	}
 	out.FloorLevel = rc.areas[areaID].FloorLevel
 	return out
@@ -326,7 +343,7 @@ func (rc *RegistryCache) Enrich(entityID string) (areaName, deviceName, manufact
 			manufacturer = dev.Manufacturer
 			model = dev.Model
 			if resolvedAreaID == "" {
-				resolvedAreaID = dev.AreaID
+				resolvedAreaID = rc.roomOf(dev)
 			}
 		}
 	}
@@ -373,7 +390,7 @@ func (rc *RegistryCache) Resolve(id string) (Resolved, bool) {
 		sort.Strings(deviceEntities)
 		rc.mu.RLock()
 		dev := rc.devices[id]
-		area := rc.areas[dev.AreaID].Name
+		area := rc.areas[rc.roomOf(dev)].Name
 		rc.mu.RUnlock()
 		return Resolved{ID: id, Type: "device", EntityIDs: deviceEntities, DeviceName: dev.Name, AreaName: area}, true
 	}

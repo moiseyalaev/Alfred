@@ -511,6 +511,5 @@ def test_nothing_is_written_to_home_assistant_or_sent_to_claude(client, bridge, 
         raise AssertionError("shadow mode must only note")
     for name in ("call_service", "write_automation", "write_script", "write_scene"):
         monkeypatch.setattr(f"backend.bridge_client.{name}", refuse)
-    monkeypatch.setattr("anthropic.resources.messages.AsyncMessages.stream", refuse)
-    monkeypatch.setattr("anthropic.resources.messages.AsyncMessages.create", refuse)
+    monkeypatch.setattr("backend.claude_api.Client.stream", refuse)
     assert client.post("/api/ideas/look").status_code == 200

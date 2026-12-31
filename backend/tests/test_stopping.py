@@ -27,11 +27,10 @@ class SlowStream(FakeStream):
     async def __aexit__(self, *_exc):
         SlowStream.closed = True
 
-    @property
-    def current_message_snapshot(self):
-        used = SimpleNamespace(input_tokens=1000, cache_creation_input_tokens=0, cache_read_input_tokens=0, output_tokens=1)
-        used.model_copy = lambda update: SimpleNamespace(**{**vars(used), **update})
-        return SimpleNamespace(content=self.final.content, usage=used)
+    def __init__(self, *reply):
+        super().__init__(*reply)
+        self.message.usage = SimpleNamespace(
+            input_tokens=1000, cache_creation_input_tokens=0, cache_read_input_tokens=0, output_tokens=1)
 
 
 @pytest.fixture

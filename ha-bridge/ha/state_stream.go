@@ -26,6 +26,8 @@ type streamTiming struct {
 	// readTimeout is how long the connection may be silent before it is considered
 	// dead. It must exceed pingEvery, since a quiet HA still answers pings.
 	readTimeout time.Duration
+	// settle is how long to wait before reading the registries again after a change.
+	settle time.Duration
 }
 
 var defaultStreamTiming = streamTiming{
@@ -33,6 +35,7 @@ var defaultStreamTiming = streamTiming{
 	maxBackoff:  60 * time.Second,
 	pingEvery:   20 * time.Second,
 	readTimeout: 45 * time.Second,
+	settle:      3 * time.Second,
 }
 
 // streamMessage is any message HA sends on the state stream.

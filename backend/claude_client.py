@@ -1,4 +1,4 @@
-"""Anthropic SDK wrapper — agentic loop with model routing, tool use and SSE streaming.
+"""The agentic loop with model routing, tool use and SSE streaming.
 
 Every message starts with the inexpensive chat model. It controls devices and answers
 questions itself, and calls hand_off for building or debugging. The rest of that reply then
@@ -18,10 +18,10 @@ import re
 import time
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
-
-import anthropic
+from types import SimpleNamespace
 
 from .budget import Budget, OverLimit
+from .claude_api import Client
 from .config import settings
 from . import devices
 from . import tools as tool_module
@@ -30,10 +30,7 @@ from .stopping import Stop, Stopped
 
 log = logging.getLogger(__name__)
 
-# While Claude answers, something arrives every few seconds, so a long silence is a lost connection.
-# A request that is refused because Claude is busy is tried again, with a growing wait.
-client = anthropic.AsyncAnthropic(
-    api_key=settings.anthropic_api_key, timeout=anthropic.Timeout(120, connect=15), max_retries=4)
+client = Client(settings.anthropic_api_key)
 
 CONTEXT_DOMAINS = (
     "light,switch,climate,cover,automation,media_player,scene,script,input_boolean,"
@@ -183,7 +180,7 @@ async def _ask(role: Role, prompt: str, messages: list[dict], budget: Budget) ->
     """
     max_tokens = budget.max_tokens(role.model, role.max_tokens, prompt, role.tools, messages)
     asked_at = time.monotonic()
-    async with client.messages.stream(
+    async with client.stream(
         model=role.model,
         max_tokens=max_tokens,
         system=[{"type": "text", "text": prompt, "cache_control": role.prompt_cache}],
@@ -198,10 +195,10 @@ async def _ask(role: Role, prompt: str, messages: list[dict], budget: Budget) ->
             async for event in stream:
                 has_started = True
                 yield event
-            final = await stream.get_final_message()
+            final = stream.message
         except (asyncio.CancelledError, GeneratorExit):
             if has_started:
-                _record_unfinished(role, stream.current_message_snapshot)
+                _record_unfinished(role, stream.message)
             raise
     log.info("timing: %s took %.2fs", role.name, time.monotonic() - asked_at)
     _record(role, final.usage)
@@ -220,7 +217,7 @@ def _record_unfinished(role: Role, message) -> None:
     """Claude counts the output only at the end, so go by its length: about 4 characters per token."""
     written = len(json.dumps([_block_to_dict(b) for b in message.content], default=str)) // 4
     output = max(message.usage.output_tokens, written)
-    _record(role, message.usage.model_copy(update={"output_tokens": output}))
+    _record(role, SimpleNamespace(**{**vars(message.usage), "output_tokens": output}))
 
 
 def _over_limit(budget: Budget) -> str:
@@ -303,7 +300,7 @@ async def stream_chat(
 
         answered_at = time.monotonic()
         # Serialize content to dicts for storage and replay.
-        # Only include fields the API accepts — model_dump() adds internal fields that cause 400s.
+        # Only include fields the API accepts.
         content_dicts = [_block_to_dict(b) for b in final.content]
         # Thinking has to be replayed within this loop, but it is only valid after exactly the
         # same request, so it is never saved.

@@ -1,4 +1,5 @@
 import asyncio
+import gc
 import json
 import logging
 from collections.abc import AsyncIterator, Iterable
@@ -6,7 +7,6 @@ from collections.abc import AsyncIterator, Iterable
 from contextlib import asynccontextmanager
 from typing import Literal
 
-import anthropic
 import httpx
 import yaml as pyyaml
 from fastapi import Depends, FastAPI, Query, Request
@@ -18,7 +18,7 @@ from .access import AccessMiddleware
 from .auth import AuthMiddleware, Refused, current_user, invalid_response, refused_response
 from .auth import router as auth_router
 from . import (
-    activity, admin_only, assist, connections, for_now, home, house_map, ideas, logs, organize, page, questions, repairs, replies, scenes,
+    activity, admin_only, assist, claude_api, connections, for_now, home, house_map, ideas, logs, organize, page, questions, repairs, replies, scenes,
     setup_forms, simple_commands, speech, spending_alert, stopping, tools, usage, users, versions, workshop,
 )
 from .bridge_client import (
@@ -33,6 +33,8 @@ from .bridge_client import (
     list_scenes,
     list_scripts,
 )
+from .claude_api import ClaudeError
+from .claude_client import client as claude
 from .claude_client import CHAT, CONTEXT_DOMAINS, MEMBER, SPOKEN, stream_chat
 from . import devices
 from .context_builder import (
@@ -98,12 +100,17 @@ async def lifespan(app: FastAPI):
     if settings.version_sync_seconds > 0:
         tasks += [asyncio.create_task(versions.sync_forever(settings.version_sync_seconds)),
                   asyncio.create_task(ideas.look_forever())]
+    # What was loaded stays until the end, so Python needn't search it for garbage. On a device that is short of
+    # memory, each search would bring all of it back from the disk.
+    gc.collect()
+    gc.freeze()
     yield
     for task in tasks:
         task.cancel()
     spending_alert.stop()
     speech.stop()
     await close_client()
+    await claude.close()
 
 
 app = FastAPI(
@@ -192,15 +199,13 @@ def _add_key(problem: str) -> str:
     return f"{problem} {where} You get a key at [platform.claude.com](https://platform.claude.com/settings/keys)."
 
 
-def _claude_problem(exc: anthropic.APIError) -> str | None:
+def _claude_problem(exc: ClaudeError) -> str | None:
     """What to tell someone when it isn't Alfred's fault and trying again helps."""
-    if isinstance(exc, anthropic.APIConnectionError):  # also when it took too long
+    if exc.kind == claude_api.NO_CONNECTION:  # also when it took too long
         return "The connection to Claude was lost. Check the internet connection and try again."
-    # An error in the middle of an answer comes without a status of its own
-    kind = ((exc.body or {}).get("error") or {}).get("type") if isinstance(exc.body, dict) else None
-    if isinstance(exc, anthropic.RateLimitError) or kind == "rate_limit_error":
+    if exc.kind == "rate_limit_error":
         return "Claude gets too many requests from your account right now. Try again in a minute."
-    if isinstance(exc, anthropic.InternalServerError) or kind in ("overloaded_error", "api_error"):
+    if exc.kind in ("overloaded_error", "api_error", "timeout_error"):
         return "Claude is overloaded right now. This isn't your home or Alfred. Try again in a minute."
     return None
 
@@ -212,15 +217,15 @@ async def _explain_problems(reply: AsyncIterator[str]) -> AsyncIterator[str]:
             async for chunk in reply:
                 yield chunk
             return
-        except anthropic.AuthenticationError:
+        except ClaudeError as exc:
+            if exc.kind != "authentication_error":
+                if not (problem := _claude_problem(exc)):
+                    raise
+                log.warning("Claude could not answer: %s", exc)
+                yield f"data: {json.dumps({'error': problem})}\n\n"
+                return
             log.warning("Claude refused the API key")
             text = _add_key("Claude did not accept the Anthropic API key.")
-        except anthropic.APIError as exc:
-            if not (problem := _claude_problem(exc)):
-                raise
-            log.warning("Claude could not answer: %r", exc)
-            yield f"data: {json.dumps({'error': problem})}\n\n"
-            return
     else:
         text = _add_key("I need an Anthropic API key before I can answer.")
     yield f"data: {json.dumps({'text': text})}\n\n"

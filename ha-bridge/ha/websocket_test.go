@@ -62,7 +62,7 @@ func TestRegistry_readsAgainAfterAChange(t *testing.T) {
 	f := newFakeHA(t)
 	cache := NewRegistryCache()
 	rc := NewRegistryClient(f.URL, "token", cache)
-	rc.timing.minBackoff = 10 * time.Millisecond
+	rc.timing.settle = 10 * time.Millisecond
 	go rc.Run()
 
 	next := func() *fakeConn {

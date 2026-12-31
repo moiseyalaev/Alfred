@@ -1,11 +1,64 @@
 package ha
 
 import (
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
 	"testing"
 )
+
+func TestChangeRegistry_takesTheAnswersWithoutReadingEverythingAgain(t *testing.T) {
+	c := fakeTraceServer(t, func(req map[string]interface{}) map[string]interface{} {
+		var result any
+		switch req["type"] {
+		case "config/device_registry/update":
+			result = map[string]any{"id": "d", "name": "LCT001", "name_by_user": nil, "area_id": req["area_id"]}
+		case "config/entity_registry/update":
+			result = map[string]any{"entity_entry": map[string]any{
+				"id": "abc", "entity_id": "light.x", "device_id": "d", "area_id": nil, "hidden_by": "user"}}
+		default:
+			t.Errorf("asked for %s", req["type"])
+		}
+		return map[string]interface{}{"success": true, "result": result}
+	})
+	cache := NewRegistryCache()
+	cache.Set([]Area{{ID: "attic", Name: "Attic"}, {ID: "hall", Name: "Hall"}},
+		[]Device{{ID: "d", Name: "Lamp", AreaID: "attic"}, {ID: "part", ParentID: "d"}},
+		[]EntityMeta{{EntityID: "light.x", RegistryID: "abc", DeviceID: "d"}, {EntityID: "light.part", DeviceID: "part"}})
+	done, err := c.ChangeRegistry([]RegistryChange{
+		{"device_registry/update", map[string]any{"device_id": "d", "area_id": "hall"}},
+		{"entity_registry/update", map[string]any{"entity_id": "light.x", "hidden_by": "user"}},
+	}, cache)
+	if done != 2 || err != nil {
+		t.Fatalf("got %d, %v", done, err)
+	}
+	for _, id := range []string{"light.x", "light.part"} { // a part of the device moves with it
+		if got := cache.WithRegistry(Entity{EntityID: id}); got.AreaName != "Hall" || got.Hidden != (id == "light.x") {
+			t.Errorf("%s: %+v", id, got)
+		}
+	}
+}
+
+func TestFetchRegistry_passesOnOnlyWhatIsNeeded(t *testing.T) {
+	c := fakeTraceServer(t, func(req map[string]interface{}) map[string]interface{} {
+		result := []map[string]any{{"id": "d", "entity_id": "light.x", "name": nil, "original_name": "Lamp", "area_id": "hall",
+			"capabilities": map[string]any{"effects": "many"}, "sw_version": "1"}}
+		return map[string]interface{}{"success": true, "result": result}
+	})
+	registry, err := c.FetchRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	devices, _ := json.Marshal(registry.Devices)
+	entities, _ := json.Marshal(registry.Entities)
+	if want := `[{"id":"d","name":null,"name_by_user":null,"area_id":"hall","parent_device_id":null}]`; string(devices) != want {
+		t.Errorf("devices: %s", devices)
+	}
+	if want := `[{"entity_id":"light.x","device_id":null,"area_id":"hall","name":null,"original_name":"Lamp"}]`; string(entities) != want {
+		t.Errorf("entities: %s", entities)
+	}
+}
 
 func TestChangeRegistry_changesAndReadsAgain(t *testing.T) {
 	var asked []string

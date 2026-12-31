@@ -14,7 +14,7 @@ Browser  (React + Vite)
    │  POST /api/validate  → YAML and entity checks
    ▼
 Backend  (Python, FastAPI)          :8000
-   ├─ agent loop with tool use (Anthropic SDK)
+   ├─ agent loop with tool use (Claude API)
    ├─ system prompt built from your live entity list
    ├─ per-session history and the pending automation, saved in SQLite
    └─ the human-confirm gate
