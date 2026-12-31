@@ -26,6 +26,13 @@ test('puts bedrooms upstairs, and the garage beside the house', () => {
   assert.ok(at(plan, 'Garage').x >= plan.house.x + plan.house.w)
 })
 
+test('puts the yard left of the house, and the porch right of it', () => {
+  const plan = housePlan(rooms('Kitchen', 'Front Porch', 'Outdoors'), WIDE)
+  const yard = at(plan, 'Outdoors')
+  assert.ok(yard.x + yard.w <= plan.house.x)
+  assert.equal(at(plan, 'Front Porch').x, plan.house.x + plan.house.w)
+})
+
 test('on a phone the garage is on the ground floor and the garden in front of the house', () => {
   const plan = housePlan(rooms('Bedroom', 'Kitchen', 'Garage', 'Garden'), PHONE)
   assert.equal(at(plan, 'Garage').y, at(plan, 'Kitchen').y)
@@ -44,7 +51,7 @@ test('never has more than three stories', () => {
   for (const home of [rooms(...HOME), tall, rooms(...Array.from({ length: 24 }, (_, i) => `Bedroom ${i}`))]) {
     for (const size of [WIDE, PHONE]) {
       const { house, rooms: placed } = housePlan(home, size)
-      const inside = placed.filter(r => r.y >= house.y && r.y < house.y + house.h && r.x < house.x + house.w)
+      const inside = placed.filter(r => r.y >= house.y && r.y < house.y + house.h && r.x >= house.x && r.x < house.x + house.w)
       assert.ok(new Set(inside.map(r => r.y)).size <= 3)
     }
   }
