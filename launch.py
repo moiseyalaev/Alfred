@@ -18,6 +18,12 @@ from pathlib import Path
 APP = Path(__file__).resolve().parent
 BRIDGE = APP / "ha-bridge/bin/ha-bridge"
 STAYS_UP = 60  # seconds; a service that ends sooner would only end again
+WAIT_FOR_MEMORY = (5, 15, 30, 60)  # seconds before each try, while a service is killed again and again
+# So that what is freed goes back to the system at once, instead of being kept for the next time.
+# The bridge (Go) tidies up at 1.5 instead of 2 times what it needs.
+USE_LITTLE_MEMORY = {
+    "MALLOC_ARENA_MAX": "1", "MALLOC_TRIM_THRESHOLD_": "65536", "MALLOC_MMAP_THRESHOLD_": "65536", "GOGC": "50",
+}
 
 
 def _wait_for_bridge(bridge: subprocess.Popen, port: str) -> None:
@@ -35,22 +41,25 @@ def _wait_for_bridge(bridge: subprocess.Popen, port: str) -> None:
 def run(env: dict[str, str], dev: bool = False) -> int:
     """Run the app until it is stopped, and start a service again when it ends by itself.
 
-    One that ended for lack of memory, for example, doesn't take the others with it. When a service
-    can't stay up, the app stops, so that the reason isn't buried under endless tries.
+    One that ended for lack of memory, for example, doesn't take the others with it, and is tried for as
+    long as it takes, because memory comes back. When a service can't stay up for another reason, the app
+    stops, so that the reason isn't buried under endless tries.
 
     env overrides this process's environment. dev adds the frontend's server with hot reload.
     """
-    env = {**os.environ, **env}
+    env = {**USE_LITTLE_MEMORY, **os.environ, **env}
     bridge_port = env.get("BRIDGE_PORT") or "8080"
     # It skips every confirm step, so nothing outside this computer or container may reach it
     env |= {"BRIDGE_HOST": "127.0.0.1", "BRIDGE_PORT": bridge_port, "BRIDGE_URL": f"http://127.0.0.1:{bridge_port}"}
     host, port = env.get("APP_HOST") or "127.0.0.1", env.get("APP_PORT") or "8000"
     backend = [sys.executable, "-m", "uvicorn", "backend.main:app", "--host", host, "--port", port,
-               "--timeout-graceful-shutdown", "3"]
+               "--timeout-graceful-shutdown", "3", "--ws", "none"]
     if env.get("TRUSTED_PEER"):
         backend.append("--no-proxy-headers")  # they would replace the address that TRUSTED_PEER is compared with
     services: dict[str, subprocess.Popen] = {}
     started: dict[str, float] = {}
+    killed: dict[str, int] = {}  # how often in a row, soon after a start
+    due: dict[str, float] = {}  # when to start those that wait for memory
     commands = {"bridge": ([BRIDGE], APP), "backend": (backend, APP)}
     if dev:
         commands["frontend"] = (["npm", "run", "dev"], APP / "frontend")
@@ -66,11 +75,24 @@ def run(env: dict[str, str], dev: bool = False) -> int:
             start(name)
         while True:
             for name in commands:
+                if name in due:
+                    if time.monotonic() >= due[name]:
+                        del due[name]
+                        start(name)
+                    continue
                 code = services[name].poll()
                 if code is None:
                     continue
-                reason = "it was killed, probably because memory ran out" if code == -signal.SIGKILL else f"exit code {code}"
-                if time.monotonic() - started[name] < STAYS_UP:
+                was_killed = code == -signal.SIGKILL
+                reason = "it was killed, probably because memory ran out" if was_killed else f"exit code {code}"
+                ended_soon = time.monotonic() - started[name] < STAYS_UP
+                killed[name] = killed.get(name, 0) + 1 if ended_soon else 0
+                if ended_soon and was_killed:
+                    wait = WAIT_FOR_MEMORY[min(killed[name], len(WAIT_FOR_MEMORY)) - 1]
+                    print(f"Alfred's {name} stopped ({reason}). Trying again in {wait} seconds.", flush=True)
+                    due[name] = time.monotonic() + wait
+                    continue
+                if ended_soon:
                     print(f"Alfred's {name} stopped soon after its start ({reason}), so Alfred stops.", flush=True)
                     return 1
                 print(f"Alfred's {name} stopped ({reason}). Starting it again.", flush=True)

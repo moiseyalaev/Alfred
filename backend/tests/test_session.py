@@ -4,7 +4,6 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
-from anthropic.types import TextBlock, ThinkingBlock, ToolUseBlock
 
 from backend.tests.conftest import OWNER
 from backend import claude_client, main, session, tools
@@ -20,15 +19,15 @@ def restart():
 
 
 def text(value):
-    return TextBlock(type="text", text=value)
+    return SimpleNamespace(type="text", text=value)
 
 
 def note(value):
-    return ThinkingBlock(type="thinking", thinking=value, signature="s")
+    return SimpleNamespace(type="thinking", thinking=value, signature="s")
 
 
 def tool_use(name, inp, id="toolu_1"):
-    return ToolUseBlock(type="tool_use", id=id, name=name, input=inp)
+    return SimpleNamespace(type="tool_use", id=id, name=name, input=inp)
 
 
 USAGE = SimpleNamespace(
@@ -37,13 +36,12 @@ USAGE = SimpleNamespace(
 
 
 class FakeClaude:
-    """Plays scripted replies, built from real SDK blocks, through the streaming interface."""
+    """Plays scripted replies, through the interface of claude_api.Client."""
 
     def __init__(self, *replies):
         self.replies = list(replies)
         self.requests = []
         self.kwargs = []
-        self.messages = self
 
     def stream(self, *, messages, **kwargs):
         self.requests.append(json.loads(json.dumps(messages)))
@@ -56,7 +54,7 @@ class FakeClaude:
 
 class FakeStream:
     def __init__(self, stop_reason, *blocks):
-        self.final = SimpleNamespace(type="message", stop_reason=stop_reason, content=list(blocks), usage=USAGE)
+        self.message = SimpleNamespace(type="message", stop_reason=stop_reason, content=list(blocks), usage=USAGE)
 
     async def __aenter__(self):
         return self
@@ -65,15 +63,12 @@ class FakeStream:
         return False
 
     async def __aiter__(self):
-        for block in self.final.content:
+        for block in self.message.content:
             yield SimpleNamespace(type="content_block_start", content_block=block)
             if block.type == "text":
                 yield SimpleNamespace(type="text", text=block.text)
             if block.type == "thinking":
                 yield SimpleNamespace(type="thinking", thinking=block.thinking)
-
-    async def get_final_message(self):
-        return self.final
 
 
 @pytest.fixture

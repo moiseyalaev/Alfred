@@ -44,6 +44,8 @@ COPY simulator/ ./simulator/
 COPY speech/ ./speech/
 # backend/version.py reads the release number from it
 COPY homeassistant-app/config.yaml ./homeassistant-app/
+# Done once here, and not at every first start on a small device
+RUN python -m compileall -q launch.py extras.py backend
 COPY --from=frontend /app/frontend-dist ./frontend-dist/
 COPY --from=bridge /app/ha-bridge/bin/ha-bridge ./ha-bridge/bin/
 ENV PYTHONUNBUFFERED=1

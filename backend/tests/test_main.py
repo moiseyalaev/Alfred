@@ -2,12 +2,12 @@ from pathlib import Path
 from unittest.mock import patch
 
 import json
-import anthropic
 import httpx
 import pytest
 import respx
 
-from backend import main
+from backend import claude_api, main
+from backend.claude_api import ClaudeError
 from backend.claude_client import CONTEXT_DOMAINS
 from backend.config import settings
 
@@ -90,8 +90,7 @@ def test_load_for_edit_resets_session_and_loads_yaml(client):
 async def test_says_what_to_do_about_the_api_key(key, peer, problem, place, monkeypatch):
     async def refused():
         assert key, "Claude was asked without a key"
-        response = httpx.Response(401, request=httpx.Request("POST", "https://api.anthropic.com"))
-        raise anthropic.AuthenticationError("invalid x-api-key", response=response, body=None)
+        raise ClaudeError("authentication_error", "invalid x-api-key")
         yield
 
     monkeypatch.setattr(settings, "anthropic_api_key", key)
@@ -101,11 +100,9 @@ async def test_says_what_to_do_about_the_api_key(key, peer, problem, place, monk
 
 
 @pytest.mark.parametrize("error, says", [
-    (anthropic.APITimeoutError(httpx.Request("POST", "https://api.anthropic.com")), "connection to Claude"),
-    (anthropic.InternalServerError("busy", response=httpx.Response(529, request=httpx.Request("POST", "https://api.anthropic.com")), body=None), "overloaded"),
-    # In the middle of an answer, after a status of 200
-    (anthropic.APIStatusError("busy", response=httpx.Response(200, request=httpx.Request("POST", "https://api.anthropic.com")),
-                              body={"type": "error", "error": {"type": "overloaded_error"}}), "overloaded"),
+    (ClaudeError(claude_api.NO_CONNECTION, "ReadTimeout"), "connection to Claude"),
+    (ClaudeError("overloaded_error", "Overloaded"), "overloaded"),
+    (ClaudeError("rate_limit_error", "Slow down"), "too many requests"),
 ])
 async def test_says_when_claude_is_what_does_not_answer(error, says, monkeypatch):
     async def cut_off():
