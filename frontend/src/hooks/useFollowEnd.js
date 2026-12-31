@@ -14,7 +14,8 @@ function rowsIn(box) {
 /**
  * Keeps a chat scrolled to its end while a reply comes in, until the reader scrolls up.
  * Scrolling back down to the end, or sending something, follows it again. A chat that was hidden, or
- * became wider or narrower, shows what the reader had in view. With a `key`, also after a reload.
+ * became wider or narrower, shows what the reader had in view. At its end it stays there when the text box
+ * below it grows. With a `key`, also after a reload.
  * Returns the ref for the scrolling element.
  */
 export default function useFollowEnd({ messages, isLoading, isStreaming }, key = null) {
@@ -58,7 +59,7 @@ export default function useFollowEnd({ messages, isLoading, isStreaming }, key =
     // Told before the browser paints, so nobody sees the chat move
     const observer = new ResizeObserver(() => {
       if (!element.clientHeight) isPlaced.current = false
-      else if (!isPlaced.current || element.clientWidth !== width) putBack()
+      else if (!isPlaced.current || element.clientWidth !== width || place.current.isFollowing) putBack()
       width = element.clientWidth
     })
     observer.observe(element)

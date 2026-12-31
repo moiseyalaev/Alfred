@@ -115,6 +115,16 @@ export default function ChatInput({
 
   const handleClosePicker = () => setIsPickerClosed(true) // what they wrote stays
 
+  const hint =
+    isListening ? 'Listening...'
+    : isStopping ? 'Stopping…'
+    : isDeploying ? 'Deploying to Home Assistant — please wait…'
+    : disabled ? 'Waiting for response…'
+    : placeholder ? placeholder
+    : !canEdit ? 'Control a device or ask about the home…'
+    : isTouch ? 'Control a device or describe an automation…'
+    : 'Control a device, describe an automation, or type / to edit one…'
+
   return (
     <>
       <form className={styles.form} onSubmit={handleSubmit}>
@@ -128,29 +138,22 @@ export default function ChatInput({
               inputRef={inputRef}
             />
           )}
-          <textarea
-            ref={inputRef}
-            className={`${styles.input} ${isListening ? styles.interim : ''}`}
-            value={shownText}
-            readOnly={isListening}
-            onChange={(e) => {
-              setText(e.target.value)
-              onClearVoiceError()
-            }}
-            onKeyDown={handleKeyDown}
-            placeholder={
-              isListening ? 'Listening...'
-              : isStopping ? 'Stopping…'
-              : isDeploying ? 'Deploying to Home Assistant — please wait…'
-              : disabled ? 'Waiting for response…'
-              : placeholder ? placeholder
-              : !canEdit ? 'Control a device or ask about the home…'
-              : isTouch ? 'Control a device or describe an automation…'
-              : 'Control a device, describe an automation, or type / to edit one…'
-            }
-            disabled={disabled}
-            rows={1}
-          />
+          <div className={styles.grow} data-text={shownText || hint}>
+            <textarea
+              ref={inputRef}
+              className={`${styles.input} ${isListening ? styles.interim : ''}`}
+              value={shownText}
+              readOnly={isListening}
+              onChange={(e) => {
+                setText(e.target.value)
+                onClearVoiceError()
+              }}
+              onKeyDown={handleKeyDown}
+              placeholder={hint}
+              disabled={disabled}
+              rows={1}
+            />
+          </div>
           <div className={styles.buttons}>
             {hasRecognition && (
               <button

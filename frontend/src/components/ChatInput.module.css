@@ -22,20 +22,40 @@
   box-shadow: 0 0 0 3px var(--accent-glow);
 }
 
-.input {
+/* Grows with the text: a hidden copy of it gives the box its height. `field-sizing: content` would do,
+   but older Safari, and so Home Assistant's Mac app, doesn't have it. */
+.grow {
   flex: 1;
+  min-width: 0;
+  display: grid;
+}
+
+.grow::after {
+  content: attr(data-text) ' ';  /* the space gives an empty last line its height */
+  visibility: hidden;
+  overflow: hidden;
+}
+
+.input,
+.grow::after {
+  grid-area: 1 / 1;
+  min-width: 0;
+  min-height: 36px;
+  max-height: max(120px, 40dvh);
+  padding: 6px 0;
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+
+.input {
   background: none;
   border: none;
   outline: none;
   color: var(--text-primary);
-  font-family: inherit;
-  font-size: 14px;
-  line-height: 1.5;
   resize: none;
-  min-height: 36px;
-  max-height: 120px;
-  field-sizing: content;  /* grow with the text, so a long dictation can be read */
-  padding: 6px 0;
 }
 
 .interim {
@@ -157,7 +177,8 @@
   .form {
     padding: 8px 10px 10px;
   }
-  .input {
+  .input,
+  .grow::after {
     font-size: 16px;
   }
   .btn {
