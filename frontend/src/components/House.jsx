@@ -5,7 +5,7 @@ import { isActive, isEntry } from '../hooks/deviceControls'
 import { gradientId, lightColor } from '../hooks/lightColors'
 import useSize from '../hooks/useSize'
 import { weatherLook } from '../hooks/weather'
-import RoomScene from './RoomScene'
+import RoomScene, { Garden } from './RoomScene'
 import { Falling, Sky, WeatherLabel } from './Weather'
 import styles from './House.module.css'
 
@@ -19,7 +19,7 @@ function describe(room) {
 
 function Drawing({ size, rooms, selected, onSelect, isNarrow, isNight, weather }) {
   const { width, height } = size
-  const { ground, roof, house, rooms: placed } = useMemo(
+  const { ground, front, roof, house, rooms: placed } = useMemo(
     () => housePlan(rooms, { width, height, isNarrow }), [rooms, width, height, isNarrow])
   const clip = useId()
   const right = house.x + house.w
@@ -51,7 +51,10 @@ function Drawing({ size, rooms, selected, onSelect, isNarrow, isNight, weather }
           className={styles.hill}
         />
         <Falling width={width} height={height} weather={weather} />
+        {!isNarrow && <><Garden x={0} w={house.x} ground={ground} /><Garden x={right} w={width - right} ground={ground} /></>}
         <rect y={isNarrow ? house.y + house.h - 2 : ground} width={width} height={height} className={styles.lawn} />
+
+        {isNarrow && !isLow(front) && <Garden x={0} w={width} ground={ground} size={front / 130} />}
 
         <rect x={right - house.w * 0.24} y={top + roof * 0.1} width={roof * 0.3} height={roof * 0.8} className={styles.wall} />
         <path d={`M${house.x - eaves} ${house.y + 3} ${house.x + house.w * 0.24} ${top}H${right - house.w * 0.24}L${right + eaves} ${house.y + 3}Z`} className={styles.roof} />

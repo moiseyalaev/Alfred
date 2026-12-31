@@ -91,8 +91,8 @@ function storiesOf(rooms, perStory) {
 
 /**
  * Where everything goes, in pixels, for a drawing of this size:
- * { ground, roof, house: { x, y, w, h }, rooms: [{ room, kind, variant, x, y, w, h }] }.
- * `ground` is the height of the lawn. `variant` counts the rooms of one kind, so that they can differ.
+ * { ground, front, roof, house: { x, y, w, h }, rooms: [{ room, kind, variant, x, y, w, h }] }.
+ * `ground` is the height of the lawn, `front` how much of it lies in front of the house. `variant` counts the rooms of one kind, so that they can differ.
  * The yard is left of the house, everything else outside right of it, next to the hall.
  * In a narrow drawing the garage is part of the house and the garden lies in front of it.
  */
@@ -146,5 +146,5 @@ export default function housePlan(allRooms, { width, height, isNarrow }) {
   }
   if (attic) rooms.push({ ...attic, x: x + w * 0.28, y: y - roof * 0.72, w: w * 0.44, h: roof * 0.72 })
 
-  return { ground, roof, house: { x, y, w, h }, rooms }
+  return { ground, front, roof, house: { x, y, w, h }, rooms }
 }
