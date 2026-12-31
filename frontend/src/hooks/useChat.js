@@ -26,6 +26,7 @@ function newRequestId() {
 // Waits before each try to pick up a reply again after the connection broke, such as when a phone wakes up
 const REJOIN_MS = [500, 1500, 4000]
 const MAX_BREAKS = 10
+const CUT_OFF = 'The rest of this reply is gone, most likely because Alfred was restarted. Check whether anything changed, then ask him to go on.'
 const BROKEN = 'The connection to Alfred broke, so part of this reply may be missing. Reload the page to see all of it.'
 
 const NEW_REPLY = { role: 'assistant', content: '', isStreaming: true }
@@ -81,6 +82,13 @@ export default function useChat(userId) {
     setPendingAutomation(automation)
   }, [DISMISSED_KEY, forgetEdits])
 
+  /** The draft is in Home Assistant now, so there is nothing left to confirm. */
+  const closeSaved = useCallback((id) => {
+    if (savedDraftRef.current?.id !== id) return
+    forgetEdits()
+    setPendingAutomation(null)
+  }, [forgetEdits])
+
   const startRequest = useCallback((controller, id = newRequestId()) => {
     abortRef.current = controller
     setCanStop(true)
@@ -111,12 +119,13 @@ export default function useChat(userId) {
       }
       if (data.pending_action) setPendingAction(data.pending_action)
       if (data.automation) showAutomation(data.automation)
+      if (data.saved_draft) closeSaved(data.saved_draft)
       if (data.error) setError(data.error)
       if (data.done) isDone = true
       setMessages(prev => [...prev.slice(0, -1), withEvent(prev.at(-1), data)])
     }
     if (!isDone) throw new Error(BROKEN)
-  }, [rememberSession, showAutomation])
+  }, [rememberSession, showAutomation, closeSaved])
 
   /** Show a reply to its end. The backend goes on with it when the connection breaks, so ask for the rest. */
   const follow = useCallback(async (resp, running) => {
@@ -129,7 +138,8 @@ export default function useChat(userId) {
         signal.throwIfAborted()
         const answer = await reach(`${url()}?after=${running.seen}`, { signal }).catch(() => null)
         if (answer?.ok) return answer
-        if (answer) break // the backend no longer has it
+        if (answer?.status === 404) throw new Error(CUT_OFF) // it ended with the backend
+        if (answer) break
       }
       signal.throwIfAborted()
       throw new Error(BROKEN)

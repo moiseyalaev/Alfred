@@ -403,15 +403,16 @@ await step('Comes back after its backend is killed for memory in the middle of a
   await isShown(desktop, 'Let me look at that')
   await steer('kill', 'backend')
   await answered(desktop, 30000)
+  await isShown(desktop, 'The rest of this reply is gone')
   await shot('chat')
   await until(() => steer('app', 'GET', '/api/home').then(r => r.status === 200, () => false), 'Alfred to be back', 20000)
   await goTo(desktop, 'Home')
   await room(desktop, 'Office').click()
   await pressAndWatch(desktop, 'Desk Lamp', 'light.desk_lamp', 'off')
   await goTo(desktop, 'Chat')
-  await desktop.reload() // which the message in the chat tells people to do
+  await desktop.reload()
   await isShown(desktop, 'why is the hallway dark?')
-  expect(await desktop.getByText('Let me look at that').isVisible(), 'after a reload, the part of the reply that had come is gone')
+  await isShown(desktop, 'I was interrupted before the end of this reply')
 }, { expects: [/Alfred's backend stopped/, /ERR_CONNECTION_REFUSED|ERR_EMPTY_RESPONSE|ERR_CONNECTION_RESET|ERR_INCOMPLETE/, /404.*\/reply\/|status of 404/] })
 
 await finish()

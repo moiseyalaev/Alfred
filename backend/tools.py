@@ -666,6 +666,8 @@ HARD_TOOLS = TOOLS
 _MEMBER_TOOL_NAMES = {"control_device", "get_entity_details", "find_entities", "get_history", "get_activity"}
 MEMBER_TOOLS = [t for t in TOOLS if t["name"] in _MEMBER_TOOL_NAMES]
 
+_REQUIRED = {t["name"]: t["input_schema"].get("required", []) for t in TOOLS}
+
 MAX_ACTION_HOURS = 72  # a busy home does thousands of actions a day
 MAX_FOUND = 40  # keeps one lookup cheap in a home with hundreds of sensors
 
@@ -688,6 +690,8 @@ async def dispatch(block, session: dict, confirmed: bool, *, is_admin: bool, rea
     """Run a tool. `read_outside_text`: the model has read a log in this reply, see OUTSIDE_TEXT_TOOLS."""
     name = block.name
     inp = block.input
+    if missing := [field for field in _REQUIRED.get(name, []) if field not in inp]:
+        return f"Nothing was done: {', '.join(f'`{m}`' for m in missing)} is missing. Call {name} again with all it needs."
 
     # Assist opens on a locked phone, so it tells an admin no more than it would tell a member
     sees_all = is_admin and not session.get("spoken")
