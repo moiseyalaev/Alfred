@@ -1,11 +1,16 @@
 import { useCallback, useEffect, useState } from 'react'
-import { sendJson } from './request'
+import { sendJson, Unreachable } from './request'
 
 const ASK_MS = 120000 // like the backend's PENDING_TTL_SECONDS
 
+export const DONE = 'done'
+export const NOT_DONE = 'not done'
+export const UNKNOWN = 'unknown'
+
 /**
  * Sends what a control does to the backend. `asking` is what the person has to confirm
- * first, such as opening the garage. `onDone` runs after every answer.
+ * first, such as opening the garage. `onDone` runs after every answer. `send` returns how it
+ * went: DONE, NOT_DONE, or UNKNOWN when no answer came, so it may have been done.
  */
 export default function useAsking(onDone) {
   const [asking, setAsking] = useState(null)
@@ -22,15 +27,21 @@ export default function useAsking(onDone) {
     setAsking(null)
     setError(null)
     let problem = null
+    let outcome = NOT_DONE
     try {
       const answer = await sendJson('POST', url, body)
       if (answer.confirm) setAsking(answer.confirm)
-      else problem = answer.problem
+      else {
+        problem = answer.problem
+        if (!problem) outcome = DONE
+      }
     } catch (err) {
       problem = err.message
+      if (err instanceof Unreachable) outcome = UNKNOWN
     }
     await onDone()
     setError(problem)
+    return outcome
   }, [onDone])
 
   const answer = useCallback((approve) => {
@@ -38,5 +49,7 @@ export default function useAsking(onDone) {
     setAsking(null)
   }, [asking, send])
 
-  return { asking, error, send, answer }
+  const clearError = useCallback(() => setError(null), [])
+
+  return { asking, error, clearError, send, answer }
 }

@@ -1,6 +1,7 @@
 """The home screen: does it show the home as it is, and do its controls follow the chat's rules?"""
 import random
 import sqlite3
+import threading
 import time
 
 import pytest
@@ -41,6 +42,22 @@ def test_shows_a_change_made_elsewhere(app, home):
 def test_dims_a_light(app, home):
     assert press(app, "light.desk_lamp", "turn_on", data={"brightness_pct": 20}).json() == {"problem": None}
     assert home.brightness("light.desk_lamp") == 51
+
+
+def test_waits_for_lights_that_report_late(app, sandbox, home):
+    """A room of Hue lights says that it is on or off more than a second after its lamps."""
+    late = threading.Timer(2, sandbox.set_sensor, ("light.shed_lamp", "on"))
+    late.start()
+    try:
+        assert press(app, "light.shed_lamp", "turn_on").json() == {"problem": None}
+        assert devices(app)["light.shed_lamp"]["state"] == "on"
+    finally:
+        late.join()
+        sandbox.set_sensor("light.shed_lamp", "off")
+
+
+def test_says_when_a_light_does_not_follow(app, home):
+    assert "still reports off" in press(app, "light.shed_lamp", "turn_on").json()["problem"]
 
 
 def test_the_door_unlocks_only_after_confirming(app, home):
