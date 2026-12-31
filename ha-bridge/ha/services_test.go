@@ -108,10 +108,32 @@ func TestCallService_waitsOnlyUntilTheDeviceReports(t *testing.T) {
 }
 
 func TestCallService_givesUpOnADeviceThatNeverReports(t *testing.T) {
-	settleTimeout, settlePoll = 20*time.Millisecond, time.Millisecond
-	defer func() { settleTimeout, settlePoll = time.Second, 100*time.Millisecond }()
+	switchTimeout, settlePoll = 20*time.Millisecond, time.Millisecond
+	defer func() { switchTimeout, settlePoll = 5*time.Second, 100*time.Millisecond }()
 	c := lateLamp(t, `{"entity_id":"light.desk","state":"off"}`)
 	states, err := c.CallService("light", "turn_on", []string{"light.desk"}, nil)
+	if err != nil || len(states) != 1 || states[0].State != "off" {
+		t.Fatalf("states = %+v, err = %v", states, err)
+	}
+}
+
+// Like a room of Hue lights: its brightness changes during the call, and that it is off comes last.
+func TestCallService_waitsForAGroupThatReportsAfterItsLamps(t *testing.T) {
+	settleTimeout, settlePoll = 5*time.Millisecond, 2*time.Millisecond
+	defer func() { settleTimeout, settlePoll = time.Second, 100*time.Millisecond }()
+	start := time.Now()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == "POST":
+			w.Write([]byte(`[{"entity_id":"light.living_room","state":"on","attributes":{"brightness":20}}]`))
+		case time.Since(start) < 50*time.Millisecond: // much later than settleTimeout
+			w.Write([]byte(`{"entity_id":"light.living_room","state":"on"}`))
+		default:
+			w.Write([]byte(`{"entity_id":"light.living_room","state":"off"}`))
+		}
+	}))
+	defer srv.Close()
+	states, err := NewClient(srv.URL, "token", NewCache()).CallService("light", "turn_off", []string{"light.living_room"}, nil)
 	if err != nil || len(states) != 1 || states[0].State != "off" {
 		t.Fatalf("states = %+v, err = %v", states, err)
 	}

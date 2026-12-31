@@ -1,9 +1,14 @@
 # Changelog
 
-## 1.12.3
+## 1.12.4
 
 - In Home Assistant's Mac app, the arrow keys with Shift, Option, Control+Option and Command move and select in text boxes as in other Mac apps, and Option or Command with Backspace deletes a word or the line.
 - The copy buttons work in Home Assistant's Mac app from version 2026.9.1, also over plain http, and so does Control+C. Older versions of that app drop everything copied out of Alfred, so the button now asks you to update the app instead of saying "Copied".
+
+## 1.12.3
+
+- A light you switch on the home screen no longer jumps back for a moment. A room of Hue lights tells Home Assistant that it is off more than a second after its lamps are, and Alfred took that for a failure. He now waits up to 5 seconds before he says that a light didn't follow, in the chat too.
+- When Alfred is interrupted while he switches something, the home screen no longer goes back to the old state. It says that Alfred can't be reached, and shows what the device really did once he is back.
 
 ## 1.12.2
 

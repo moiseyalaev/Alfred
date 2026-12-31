@@ -19,3 +19,7 @@ test('names conditions, also ones it does not know', () => {
   assert.equal(weatherText('partlycloudy'), 'Partly cloudy')
   assert.equal(weatherText('dust-storm'), 'dust storm')
 })
+
+test('rain and snow stay on the ground', () => {
+  assert.deepEqual(['sunny', 'pouring', 'snowy-rainy', 'cloudy'].map(condition => weatherLook({ condition }).ground), ['dry', 'wet', 'snow', 'dry'])
+})

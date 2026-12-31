@@ -1,3 +1,4 @@
+.sky { position: absolute; inset: 0; pointer-events: none; }
 .scene { position: absolute; inset: 0; pointer-events: none; }
 .no3d {
   z-index: 2;

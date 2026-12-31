@@ -613,6 +613,71 @@ def tree():
     return m.finish()
 
 
+def leaves(m, rand, blobs, detail=3, rough=0.11, kind="main"):
+    """Clumps of leaves, each at (x, y, z) with its radius."""
+    bm = bmesh.new()
+    for x, y, z, r in blobs:
+        for v in bmesh.ops.create_icosphere(bm, subdivisions=detail, radius=r)["verts"]:
+            v.co *= rand.uniform(1 - rough, 1 + rough * 0.6)
+            v.co.z *= 0.86
+            v.co += Vector((x, -y, z))
+    m.add(bm, kind, 22)
+
+
+def oak():
+    m = Model("oak")
+    rand = random.Random(5)
+    m.loft((0, 1.4), [(0.2, 0.2, 2, 0), (0.12, 0.12, 2, 0.25), (0.1, 0.1, 2, 1), (0.07, 0.07, 2, 1.5)], "darkwood", 9)
+    around = [(math.cos(i * 1.257) * 0.72, 1.4 + math.sin(i * 1.257) * 0.72, 1.55 + 0.16 * (i % 2), rand.uniform(0.6, 0.72)) for i in range(5)]
+    leaves(m, rand, [*around, (0.1, 1.35, 2.15, 0.82), (-0.3, 1.6, 2.4, 0.5)])
+    return m.finish()
+
+
+def birch():
+    m = Model("birch")
+    rand = random.Random(9)
+    m.loft((0, 0.8), [(0.09, 0.09, 2, 0), (0.06, 0.06, 2, 0.3), (0.05, 0.05, 2, 1.6)], "linen", 8)
+    leaves(m, rand, [(0.12, 0.8, 1.25, 0.5), (-0.22, 0.7, 1.7, 0.52), (0.2, 0.95, 2.05, 0.5), (0, 0.8, 2.55, 0.42), (0, 0.8, 2.9, 0.24)])
+    return m.finish()
+
+
+def fir():
+    m = Model("fir")
+    rand = random.Random(4)
+    m.leg(0, 0.8, 0.6, "darkwood", 0.09)
+    bm = bmesh.new()
+    for k in range(7):
+        t = k / 6
+        r, z = 0.78 * (1 - t) ** 0.85 + 0.09, 0.42 + 2.2 * t
+        tip = bm.verts.new((0, -0.8, z + 0.72 - 0.2 * t))
+        ring = []
+        for i in range(22):
+            way, far = math.pi * i / 11 + k * 0.5, r * (rand.uniform(0.92, 1.04) if i % 2 == 0 else rand.uniform(0.66, 0.76))
+            ring.append(bm.verts.new((math.cos(way) * far, -0.8 + math.sin(way) * far, z - (0.09 if i % 2 == 0 else 0))))
+        under = bm.verts.new((0, -0.8, z + 0.12))
+        for i in range(22):
+            bm.faces.new((tip, ring[i], ring[(i + 1) % 22]))
+            bm.faces.new((under, ring[(i + 1) % 22], ring[i]))
+    m.add(bm, "main", 25)
+    return m.finish()
+
+
+def bush():
+    m = Model("bush")
+    leaves(m, random.Random(2), [(-0.27, 0.4, 0.22, 0.3), (0.26, 0.45, 0.2, 0.29), (0.02, 0.36, 0.36, 0.33)], 2)
+    return m.finish()
+
+
+def flowers():
+    m = Model("flowers")
+    rand = random.Random(6)
+    m.box((-0.8, 0.8), (0, 0.5), (0, 0.07), "soil", 0.03, cuts=2)
+    leaves(m, rand, [(-0.7 + 0.155 * i, 0.25 + (0.1 if i % 2 else -0.1), 0.12, rand.uniform(0.11, 0.15)) for i in range(10)], 1)
+    for kind in ("pink", "linen", "gold"):
+        leaves(m, rand, [(rand.uniform(-0.7, 0.7), rand.uniform(0.08, 0.42), rand.uniform(0.21, 0.3), rand.uniform(0.032, 0.048)) for _ in range(8)], 1, 0.05, kind)
+    return m.finish()
+
+
 def rug():
     m = Model("rug")
     m.box((-1, 1), (0, 1.4), (0, 0.012), "main", 0.005, cuts=3)
@@ -646,7 +711,7 @@ def bake(models):
 bpy.ops.wm.read_factory_settings(use_empty=True)
 models = [
     bed("bed1", 1.0, 1), bed("bed2", 1.6, 2), sofa("sofa1", 1), sofa("sofa2", 2), sofa("sofa3", 3), chair(), table(), round_table(), desk(), tv(), media_wall(), cabinet(), shelf(), rack(), cupboard(), display(), clothes(),
-    kitchen("counter"), kitchen("sink"), kitchen("stove"), fridge(), washer(), toilet(), bath(), shower(), plant(), tree(), rug(),
+    kitchen("counter"), kitchen("sink"), kitchen("stove"), fridge(), washer(), toilet(), bath(), shower(), plant(), tree(), rug(), oak(), birch(), fir(), bush(), flowers(),
 ]
 bake(models)
 for m in models:

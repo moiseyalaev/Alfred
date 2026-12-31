@@ -9,7 +9,7 @@ const LAMP = /lamp|bedside|desk|table|floor|night/i
 
 const C = {
   low: '#323845', mid: '#3e4556', light: '#525a6e', pale: '#7b8397', dark: '#10151c',
-  wood: '#6b5746', woodDark: '#4f4238', teal: '#3b5466', blue: '#4a6679', sage: '#4f6f5b', leaf: '#3d5b48',
+  wood: '#6b5746', woodDark: '#4f4238', teal: '#3b5466', blue: '#4a6679', sage: '#4f6f5b', leaf: '#3d5b48', pine: '#2f4a40',
   clay: '#8a5f4f', plum: '#655274', mustard: '#8c7745', cream: '#a89f8c', fire: '#d98f4e', screenOn: '#2f5f7a', screen: '#1b2731',
 }
 const BEDDING = ['teal', 'plum', 'sage', 'clay', 'mustard']
@@ -495,9 +495,54 @@ const Fence = ({ x, count }) => (
   </>
 )
 
+const Pine = ({ x }) => (
+  <g className={styles.tree} style={{ transformOrigin: `${x}px 0` }}>
+    <Box x={x - 3} y={-14} w={6} h={14} c="woodDark" />
+    <Shape d={`M${x} -84l15 27h-7l12 22h-8l12 23H${x - 24}l12-23h-8l12-22h-7Z`} c="pine" />
+  </g>
+)
+const Bush = ({ x }) => <Shape d={`M${x - 18} 0q-3-13 9-14 4-10 14-5 13-2 13 19Z`} c="sage" />
+const Flower = ({ x, y = -13, c }) => (
+  <><Line d={`M${x} 0V${y}M${x} -3l4-4`} c="sage" width={2} /><Dot x={x} y={y} r={3.5} c={c} /><Dot x={x} y={y} r={1.3} c="cream" /></>
+)
+/** A raised bed with vegetables and flowers. */
+const GardenBed = ({ x }) => (
+  <>
+    <g transform={`translate(${x} -10)`}>
+      <Flower x={6} y={-17} c="plum" /><Flower x={15} y={-12} c="mustard" />
+      <Line d="M28 0v-25" c="wood" width={2} />
+      <Shape d="M28 0q-10-4-7-13 0-9 7-11 8 3 7 12 2 8-7 12Z" c="sage" />
+      <Dot x={25} y={-9} r={2.5} c="clay" /><Dot x={31} y={-14} r={2.5} c="clay" /><Dot x={27} y={-18} r={2.5} c="clay" />
+      <Flower x={41} y={-13} c="clay" /><Flower x={49} y={-18} c="mustard" />
+    </g>
+    <Box x={x} y={-12} w={55} h={12} c="wood" /><Line d={`M${x + 3} -6h49`} c="woodDark" width={1.5} />
+  </>
+)
+
+const PLANTS = [[Pine, 0.95], [Tree, 0.8], [Bush, 0.9], [Pine, 0.7], [Tree, 1]]
+const FLOWERS = ['clay', 'mustard', 'plum', 'cream']
+
+/** Trees, bushes and flowers on the lawn from `x` on, `w` wide. Drawn behind the house and what stands beside it. */
+export function Garden({ x, w, ground, size = 1 }) {
+  const step = 46 * size
+  return (
+    <g transform={`translate(${x} ${ground})`}>
+      {Array.from({ length: Math.ceil(w / step) }, (_, i) => {
+        const [Planted, scale] = PLANTS[i % PLANTS.length]
+        return (
+          <g key={i} transform={`translate(${(i + 0.45) * step} ${-(6 + i * 5 % 9) * size}) scale(${scale * size})`}><Planted x={0} /></g>
+        )
+      })}
+      {Array.from({ length: Math.floor(w / (step / 3)) }, (_, i) => i % 4 !== 3 && (
+        <g key={i} transform={`translate(${(i + 0.5) * step / 3} 0) scale(${size * 0.8})`}><Flower x={0} y={-10 - i * 5 % 7} c={FLOWERS[i % 3 + (i >> 2) % 2]} /></g>
+      ))}
+    </g>
+  )
+}
+
 const OUTDOORS = {
   yard: ({ variant }) => variant % 2 === 0
-    ? <><Tree x={30} /><Fence x={52} count={4} /></>
+    ? <><Fence x={2} count={4} /><Tree x={26} /><GardenBed x={46} /></>
     : <><Shape d="M4 0q2-26 20-24 8-14 24-4 20-6 22 28Z" c="leaf" /><Dot x={22} y={-14} r={4} c="clay" /><Dot x={38} y={-20} r={4} c="mustard" /><Dot x={54} y={-12} r={4} c="plum" /><Tree x={84} /></>,
   patio: () => (
     <>

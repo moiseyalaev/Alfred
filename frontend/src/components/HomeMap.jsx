@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Box, Check, Map as FloorPlan, Maximize2, MoveHorizontal, Pencil, RotateCcw, RotateCw, Undo2 } from 'lucide-react'
 import { areaOf, cameraOf, STEEP, viewOf } from '../hooks/mapCamera'
+import { weatherLook } from '../hooks/weather'
 import { isSameName, namePlace, roomAt, sidesOf, withoutOverlaps } from '../hooks/mapGeometry'
 import { isActive, isEntry, isOffline, isSwitch, nameIn, powerService, stateText } from '../hooks/deviceControls'
 import useGlide from '../hooks/useGlide'
 import useSize from '../hooks/useSize'
 import MapIcon from './MapIcon'
 import MapScene from './MapScene'
-import { WeatherLabel } from './Weather'
+import { Falling, Sky, WeatherLabel } from './Weather'
 import house from './House.module.css'
 import styles from './HomeMap.module.css'
 
@@ -46,7 +47,7 @@ function Bubble({ device, room, x, y, width, onPress }) {
   )
 }
 
-function Drawing({ size, home, rooms, selected, onSelect, onPress, isNarrow, isNight }) {
+function Drawing({ size, home, rooms, selected, onSelect, onPress, isNarrow, isNight, weather }) {
   const { map, floor, spots, devices, note, isEditing, picked } = home
   const isResizing = isEditing && home.tool === 'rooms'
   const adding = isEditing && picked && !spots[picked] ? devices.find(d => d.id === picked) : null
@@ -268,7 +269,12 @@ function Drawing({ size, home, rooms, selected, onSelect, onPress, isNarrow, isN
 
   return (
     <>
-      <MapScene size={size} map={map} floor={floor} camera={camera} lamps={lit} chosen={looksAt} view={shown} isNight={isNight} />
+      {/* Behind the rooms, so that it never rains into them, and moved by the browser without drawing the rooms again */}
+      <svg width={size.width} height={size.height} className={styles.sky} aria-hidden="true">
+        {!isAbove && <Sky {...size} isNight={isNight} weather={weather} />}
+        <Falling {...size} weather={weather} isNear={!weatherLook(weather).isFoggy} />
+      </svg>
+      <MapScene size={size} map={map} floor={floor} camera={camera} lamps={lit} chosen={looksAt} view={shown} isNight={isNight} weather={weather} />
       <svg
         ref={svg} width={size.width} height={size.height} className={`${styles.map} ${adding ? styles.placing : ''}`} onContextMenu={e => e.preventDefault()}
         onPointerDown={e => onDown(e)} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}
@@ -352,9 +358,10 @@ function compass(top, project) {
 /** The home as a map in 3D: its real rooms, and every device where it is. */
 export default function HomeMap({ isNight, weather, ...rest }) {
   const [ref, size] = useSize()
+  const { isGrey, isSnowy } = weatherLook(weather)
   return (
-    <div ref={ref} className={`${house.stage} ${isNight ? house.night : house.day}`}>
-      {size?.width > 0 && size.height > 0 && rest.home.map && <Drawing size={size} isNight={isNight} {...rest} />}
+    <div ref={ref} className={`${house.stage} ${isNight ? house.night : house.day} ${isGrey ? house.grey : ''} ${isSnowy ? house.white : ''}`}>
+      {size?.width > 0 && size.height > 0 && rest.home.map && <Drawing size={size} isNight={isNight} weather={weather} {...rest} />}
       <WeatherLabel weather={weather} isShort={rest.isNarrow} />
     </div>
   )

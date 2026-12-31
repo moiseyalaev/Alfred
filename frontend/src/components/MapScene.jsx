@@ -4,14 +4,19 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { modelsOf } from '../hooks/furniture'
+import { gardenOf, hidesRoom } from '../hooks/garden'
 import { lightColor } from '../hooks/lightColors'
+import { CONTACT, contactPixels, cornerPixels, floorPixels, glowPixels } from '../hooks/mapTextures'
 import { wallBoxes, wallsOf, wallTops } from '../hooks/mapGeometry'
+import { weatherLook } from '../hooks/weather'
 import { loadFurniture, placed } from './mapFurniture'
 import styles from './HomeMap.module.css'
 
 const FLOORS = { tile: '#c3c8c9', wood: '#bd9670', carpet: '#b3aca3' }
-const OUTSIDE = '#7d8a80'
-const COLORS = { wall: '#ece7df', door: '#a87c56', box: '#a4a8b0', frame: '#f6f4f0', slab: '#7b7f87', ground: '#3d474a' }
+const OUTSIDE = { dry: '#7d8a80', wet: '#5d6a66', snow: '#c3ccd3' }
+const COLORS = { wall: '#ece7df', door: '#a87c56', box: '#a4a8b0', frame: '#f6f4f0', slab: '#7b7f87' }
+const GROUND = { dry: '#4b5e4b', wet: '#34443c', snow: '#a9b5bf' }
+const STONES = { dry: '#8b8d86', wet: '#5c6263', snow: '#aeb8c0' }
 const WALL_TOP = '#565d6b' // darker, so that the plan of the home stands out
 const SLAB = 0.14
 const LAMP_HEIGHT = 1.05
@@ -34,70 +39,14 @@ function box({ x0, x1, y0, y1, z0, z1 }, color, { isSoft, top = color } = {}) {
   return shape
 }
 
-function drawn(width, paint) {
-  const canvas = Object.assign(document.createElement('canvas'), { width, height: width })
-  paint(canvas.getContext('2d'))
-  const texture = new THREE.CanvasTexture(canvas)
-  texture.colorSpace = THREE.SRGBColorSpace
+function textureOf({ data, size }) {
+  const texture = new THREE.DataTexture(data, size, size)
+  Object.assign(texture, { colorSpace: THREE.SRGBColorSpace, magFilter: THREE.LinearFilter, minFilter: THREE.LinearMipmapLinearFilter, generateMipmaps: true, needsUpdate: true })
   return texture
 }
 
-/** 1.6 m of floor, as shades of white, so that the material gives it its color. */
-const floorTexture = (surface) => {
-  const texture = drawn(512, (c) => {
-    c.scale(2, 2)
-    c.fillStyle = '#fff'
-    c.fillRect(0, 0, 256, 256)
-    if (surface === 'carpet') for (let i = 0; i < 40000; i++) {
-      c.fillStyle = `rgba(0,0,0,${Math.random() * 0.07})`
-      c.fillRect(Math.random() * 256, Math.random() * 256, 1, 1)
-    }
-    if (surface === 'wood') [0.03, 0.12, 0.06, 0.15, 0, 0.1, 0.05, 0.13].forEach((dark, row) => {
-      c.fillStyle = `rgba(60,35,10,${dark})`
-      c.fillRect(0, row * 32, 256, 32)
-      for (let i = 0; i < 26; i++) { // the grain
-        c.fillStyle = `rgba(60,35,10,${Math.random() * 0.07})`
-        c.fillRect(Math.random() * 256, row * 32 + Math.random() * 31, 40 + Math.random() * 120, 0.7)
-      }
-      c.fillStyle = 'rgba(30,18,8,.4)'
-      c.fillRect(0, row * 32, 256, 1)
-      c.fillRect((row * 97) % 256, row * 32, 1, 32)
-    })
-    if (surface === 'tile') for (const at of [0, 128]) {
-      c.fillStyle = 'rgba(20,30,40,.3)'
-      c.fillRect(at, 0, 1.5, 256)
-      c.fillRect(0, at, 256, 1.5)
-    }
-  })
-  texture.wrapS = texture.wrapT = THREE.RepeatWrapping
-  texture.anisotropy = 8
-  return texture
-}
-
-/** The soft shadow where furniture meets the floor. */
-const contactTexture = () => drawn(64, (c) => {
-  // Only its shadow falls into the picture. Safari has no blur filter
-  Object.assign(c, { shadowColor: 'rgba(0,0,0,.6)', shadowBlur: 12, shadowOffsetX: 100 })
-  c.fillRect(12 - 100, 12, 40, 40)
-})
-const CONTACT = 12 / 40 // how far the picture goes beyond the furniture on each side
-
-/** The same along a wall, across its thickness. */
-const cornerTexture = () => drawn(64, (c) => {
-  const shade = c.createLinearGradient(0, 0, 0, 64)
-  for (const [at, dark] of [[0, 0], [0.3, 0.14], [0.42, 0.42], [0.58, 0.42], [0.7, 0.14], [1, 0]]) shade.addColorStop(at, `rgba(0,0,0,${dark})`)
-  c.fillStyle = shade
-  c.fillRect(0, 0, 64, 64)
-})
-const CORNER = 0.34 // meters on each side of the wall
-
-/** Light that fades outwards: a lamp, or with `ground` how the garden ends. */
-const glowTexture = (stops) => drawn(128, (c) => {
-  const glow = c.createRadialGradient(64, 64, 0, 64, 64, 64)
-  stops.forEach(([at, alpha]) => glow.addColorStop(at, `rgba(255,255,255,${alpha})`))
-  c.fillStyle = glow
-  c.fillRect(0, 0, 128, 128)
-})
+const floorTexture = (surface) => Object.assign(textureOf(floorPixels(surface)), { wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, anisotropy: 8 })
+const CORNER = 0.34 // meters of shadow on each side of a wall
 
 function flat(x, y, w, h, z) {
   const plane = new THREE.PlaneGeometry(w, h)
@@ -158,7 +107,7 @@ function buildWalls(map, floor, tops, { wall, glass: pane }) {
 }
 
 /** The floors and furniture, the ground, and the shadows of the walls. */
-function build(map, floor, textures, models) {
+function build(map, floor, textures, models, ground) {
   const group = new THREE.Group()
   const walls = wallBoxes(map, floor, wallsOf(map, floor)).filter(b => b.kind !== 'glass')
   add(group, walls.map(b => box(b, COLORS.wall)), { colorWrite: false, depthWrite: false }, { hasShadow: true, isShaded: false })
@@ -185,9 +134,37 @@ function build(map, floor, textures, models) {
   for (const r of rooms) {
     const shape = flat(r.x, r.y, r.w, r.h, 0.002), { uv, position } = shape.attributes
     for (let i = 0; i < uv.count; i++) uv.setXY(i, position.getX(i) / 1.6, -position.getZ(i) / 1.6)
-    add(group, [shape], { color: r.is_outside ? OUTSIDE : FLOORS[r.surface], map: textures[r.is_outside ? 'wood' : r.surface], roughness: r.surface === 'carpet' ? 1 : 0.55 })
+    add(group, [shape], { color: r.is_outside ? OUTSIDE[ground] : FLOORS[r.surface], map: textures[r.is_outside ? 'wood' : r.surface], roughness: r.surface === 'carpet' ? 1 : 0.55 })
   }
   return group
+}
+
+/** The garden. Every tree is a mesh of its own, so that one that hides a room can go. */
+function buildGarden(map, floor, models, ground) {
+  const group = new THREE.Group()
+  const { trees, plants, stones } = gardenOf(map, floor, ground === 'snow')
+  const leaves = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 })
+  add(group, stones.map(({ x, y, r }) => {
+    const stone = new THREE.CylinderGeometry(r, r * 1.05, 0.05, 9)
+    stone.translate(x, 0.02 - SLAB, y)
+    return stone
+  }), { color: STONES[ground], roughness: ground === 'wet' ? 0.4 : 0.95 })
+  const shapes = pieces => pieces.flatMap(p => placed(models[p.model], { ...p, bottom: -SLAB }).map(part => part.geometry))
+  add(group, shapes(plants), leaves, { hasShadow: true })
+  for (const tree of trees) {
+    add(group, shapes([tree]), leaves, { hasShadow: true })
+    group.children.at(-1).userData.tree = tree
+  }
+  return group
+}
+
+/** Leaves out the trees that stand in the way. */
+function showTrees({ garden, renderer }, rooms, view) {
+  for (const mesh of garden?.children ?? []) {
+    const isSeen = !mesh.userData.tree || !hidesRoom(mesh.userData.tree, rooms, view)
+    if (mesh.visible !== isSeen) renderer.shadowMap.needsUpdate = true
+    mesh.visible = isSeen
+  }
 }
 
 function createWorld(canvas) {
@@ -211,8 +188,8 @@ function createWorld(canvas) {
   Object.assign(sun.shadow, { bias: -0.0006, normalBias: 0.03, radius: 4 })
   scene.add(sky, sun, sun.target, lamps)
   const textures = { ...Object.fromEntries(['wood', 'tile', 'carpet'].map(k => [k, floorTexture(k)])), 
-    contact: contactTexture(), corner: cornerTexture(), mirrored,
-    lamp: glowTexture([[0, 1], [0.13, 1], [0.2, 0.45], [0.5, 0.12], [1, 0]]), ground: glowTexture([[0, 1], [0.62, 0.9], [1, 0]]),
+    contact: textureOf(contactPixels()), corner: textureOf(cornerPixels()), mirrored,
+    lamp: textureOf(glowPixels([[0, 1], [0.13, 1], [0.2, 0.45], [0.5, 0.12], [1, 0]])), ground: textureOf(glowPixels([[0, 1], [0.62, 0.9], [1, 0]])),
   }
   // These stay while the walls change, or the browser would prepare them anew with every turn
   const materials = {
@@ -232,7 +209,8 @@ function createWorld(canvas) {
 }
 
 /** The rooms in 3D. It draws only when something changed, so a map that nobody touches costs nothing. */
-export default function MapScene({ size, map, floor, camera, lamps, chosen, view, isNight }) {
+export default function MapScene({ size, map, floor, camera, lamps, chosen, view, isNight, weather }) {
+  const { ground, isGrey, isFoggy, clouds } = weatherLook(weather)
   const canvas = useRef(null)
   const world = useRef(null)
   const [models, setModels] = useState(null)
@@ -275,14 +253,19 @@ export default function MapScene({ size, map, floor, camera, lamps, chosen, view
   useEffect(() => {
     if (!world.current) return undefined
     const { scene, sun, textures, renderer, draw, empty } = world.current
-    const group = build(map, floor, textures, models)
+    const group = build(map, floor, textures, models, ground)
     scene.add(group)
     const middle = new THREE.Box3().setFromObject(group).getBoundingSphere(new THREE.Sphere())
     const wide = middle.radius * 3.2
-    add(group, [flat(middle.center.x - wide / 2, middle.center.z - wide / 2, wide, wide, -SLAB)], { color: COLORS.ground, map: textures.ground, transparent: true, depthWrite: false, roughness: 1 })
+    add(group, [flat(middle.center.x - wide / 2, middle.center.z - wide / 2, wide, wide, -SLAB)], { color: GROUND[ground], map: textures.ground, transparent: true, opacity: isFoggy ? 0.3 : 0.62, depthWrite: false, roughness: ground === 'wet' ? 0.45 : 1 })
+    if (models) {
+      const garden = buildGarden(map, floor, models, ground)
+      group.add(garden)
+      world.current.garden = garden
+    }
     sun.target.position.copy(middle.center)
     sun.position.copy(middle.center).add(new THREE.Vector3(-0.4, 0.92, -0.34).multiplyScalar(middle.radius * 2))
-    const reach = middle.radius
+    const reach = middle.radius * 1.3 // with the trees
     Object.assign(sun.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: 0.1, far: reach * 4 })
     sun.shadow.camera.updateProjectionMatrix()
     renderer.shadowMap.needsUpdate = true
@@ -290,8 +273,9 @@ export default function MapScene({ size, map, floor, camera, lamps, chosen, view
     return () => {
       scene.remove(group)
       empty(group)
+      if (world.current) world.current.garden = null
     }
-  }, [map, floor, models])
+  }, [map, floor, models, ground, isFoggy])
 
   const tops = wallTops(map, floor, wallsOf(map, floor), view, chosen).join()
   useEffect(() => {
@@ -307,11 +291,15 @@ export default function MapScene({ size, map, floor, camera, lamps, chosen, view
 
   useEffect(() => {
     if (!world.current) return
-    world.current.sky.intensity = isNight ? 0.6 : 1
-    world.current.sun.intensity = isNight ? 0.85 : 2.2
-    world.current.scene.environmentIntensity = isNight ? 0.32 : 0.55
-    world.current.draw()
-  }, [isNight])
+    const { sky, sun, scene, draw } = world.current
+    // Clouds take the edge off the shadows, and their light comes from everywhere
+    sun.intensity = (isNight ? 0.85 : 2.4) * (isGrey ? 0.55 : clouds ? 0.9 : 1)
+    sun.color.set(isNight || isGrey ? '#e6ebf0' : '#fbeed8')
+    sun.shadow.intensity = isGrey ? 0.55 : 1
+    sky.intensity = (isNight ? 0.6 : 1) * (isGrey ? 1.15 : 1)
+    scene.environmentIntensity = isNight ? 0.32 : 0.55
+    draw()
+  }, [isNight, isGrey, clouds])
 
   // As text, because the states come anew every few seconds
   const lit = JSON.stringify(lamps.map(l => [l.x, l.y, lightColor(l.device), l.device.level ?? 100, Boolean(l.isSpread)]))
@@ -343,9 +331,10 @@ export default function MapScene({ size, map, floor, camera, lamps, chosen, view
 
   useEffect(() => {
     if (!world.current) return
+    showTrees(world.current, map.rooms.filter(r => r.floor === floor), view)
     world.current.camera = camera.camera
     world.current.draw()
-  }, [camera, size, map, floor, tops, models])
+  }, [camera, view, size, map, floor, tops, models, ground, isFoggy])
 
   return (
     <>
