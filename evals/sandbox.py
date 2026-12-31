@@ -210,7 +210,8 @@ light:
 
     def _create_account(self) -> httpx.Client:
         """Set the app up as a new user does, and return a client signed in as its first admin."""
-        app = httpx.Client(base_url=self.app_url, timeout=30)
+        # The app closes idle connections after 5 seconds. Let go of them first, or a test uses one that is just closing
+        app = httpx.Client(base_url=self.app_url, timeout=30, limits=httpx.Limits(keepalive_expiry=2))
         assert app.get("/api/auth/status").json()["needs_setup"]
         code = re.search(r"in the app: (\w+)", (self.dir / "app.log").read_text())[1]
         app.post("/api/auth/setup", json={
