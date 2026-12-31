@@ -93,6 +93,7 @@ function storiesOf(rooms, perStory) {
  * Where everything goes, in pixels, for a drawing of this size:
  * { ground, roof, house: { x, y, w, h }, rooms: [{ room, kind, variant, x, y, w, h }] }.
  * `ground` is the height of the lawn. `variant` counts the rooms of one kind, so that they can differ.
+ * The yard is left of the house, everything else outside right of it, next to the hall.
  * In a narrow drawing the garage is part of the house and the garden lies in front of it.
  */
 export default function housePlan(allRooms, { width, height, isNarrow }) {
@@ -122,7 +123,9 @@ export default function housePlan(allRooms, { width, height, isNarrow }) {
   const annex = isNarrow || !garden.length ? 0 : Math.min(130, (width - margin * 2) * 0.45 / garden.length)
   const widest = Math.max(...stories.map(s => s.row.length), 1)
   const w = Math.min(width - margin * 2 - annex * garden.length, widest * story * (isNarrow ? 3 : 1.7))
-  const x = (width - w - annex * garden.length) / 2
+  const yards = isNarrow ? [] : garden.filter(r => r.kind === 'yard')
+  const start = (width - w - annex * garden.length) / 2
+  const x = start + annex * yards.length
 
   const rooms = stories.flatMap(({ row }, i) => {
     const space = w - WALL * (row.length + 1)
@@ -134,9 +137,13 @@ export default function housePlan(allRooms, { width, height, isNarrow }) {
       return placed
     })
   })
-  garden.forEach((r, i) => rooms.push(isNarrow
-    ? { ...r, x: margin + i * (width - margin * 2) / garden.length, y: height - lawn - front + 4, w: (width - margin * 2) / garden.length, h: front - 4 }
-    : { ...r, x: x + w + i * annex, y: ground - Math.min(story, 150), w: annex, h: Math.min(story, 150) }))
+  const beside = (r, left) => ({ ...r, x: left, y: ground - Math.min(story, 150), w: annex, h: Math.min(story, 150) })
+  if (isNarrow) {
+    garden.forEach((r, i) => rooms.push({ ...r, x: margin + i * (width - margin * 2) / garden.length, y: height - lawn - front + 4, w: (width - margin * 2) / garden.length, h: front - 4 }))
+  } else {
+    yards.forEach((r, i) => rooms.push(beside(r, start + i * annex)))
+    garden.filter(r => r.kind !== 'yard').forEach((r, i) => rooms.push(beside(r, x + w + i * annex)))
+  }
   if (attic) rooms.push({ ...attic, x: x + w * 0.28, y: y - roof * 0.72, w: w * 0.44, h: roof * 0.72 })
 
   return { ground, roof, house: { x, y, w, h }, rooms }

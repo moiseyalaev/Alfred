@@ -30,7 +30,8 @@ function Drawing({ size, rooms, selected, onSelect, isNarrow, isNight, weather }
   const linesIn = (h) => h > 26 ? 2 : 1
   const topOf = (h) => isLow(h) ? 0 : linesIn(h) * LINE + (h >= 84 ? 6 : 2)
   const colors = [...new Set(rooms.flatMap(r => r.devices).filter(d => d.kind === 'light').map(lightColor)), lightColor()]
-  const outside = isNarrow ? { x: 0, y: house.y + house.h, w: width } : { x: right + eaves, y: 0, w: width }
+  const outside = isNarrow ? [{ x: 0, y: house.y + house.h, w: width }]
+    : [{ x: 0, y: 0, w: Math.max(house.x - eaves, 0) }, { x: right + eaves, y: 0, w: width }]
 
   return (
     <>
@@ -42,7 +43,7 @@ function Drawing({ size, rooms, selected, onSelect, isNarrow, isNight, weather }
               <stop offset="1" stopColor={color} stopOpacity=".05" />
             </linearGradient>
           ))}
-          <clipPath id={`${clip}-outside`}><rect x={outside.x} y={outside.y} width={outside.w} height={height} /></clipPath>
+          <clipPath id={`${clip}-outside`}>{outside.map(o => <rect key={o.x} x={o.x} y={o.y} width={o.w} height={height} />)}</clipPath>
         </defs>
         <Sky width={width} height={height} isNight={isNight} weather={weather} />
         <path
