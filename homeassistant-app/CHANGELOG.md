@@ -2,6 +2,7 @@
 
 ## 1.12.4
 
+- The message box grows with what you write, up to a quarter of the window, also in Home Assistant's Mac app and older versions of Safari. When you are at the end of the conversation, the latest message stays in view.
 - In Home Assistant's Mac app, the arrow keys with Shift, Option, Control+Option and Command move and select in text boxes as in other Mac apps, and Option or Command with Backspace deletes a word or the line.
 - In Chrome and Safari on a Mac, Control+Option with an arrow moves by words like Option alone, and Control+C copies, besides Command+C.
 - The copy buttons work in Home Assistant's Mac app from version 2026.9.1, also over plain http, and so does Control+C. Older versions of that app drop everything copied out of Alfred, so the button now asks you to update the app instead of saying "Copied".
