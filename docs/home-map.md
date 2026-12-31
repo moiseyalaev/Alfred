@@ -25,6 +25,8 @@ Tap a room to look inside, and a device in it to see its state or switch it. Lam
 - **Zoom and move:** pinch or scroll to zoom, and drag with two fingers or the right mouse button to move.
 - **Buttons:** turn left or right, look from above as on a floor plan, and **Reset view** to get back to the start.
 
+Around the home you see the weather and time of day from Home Assistant: rain, snow, fog, clouds, sun or stars. The garden is only decoration. Its trees, flowers and paths don't come from your map, and a tree that would hide a room goes away as you turn.
+
 The map needs a browser with WebGL, which every current one has. It loads only when you open it and draws only when something changes.
 
 ## Change it

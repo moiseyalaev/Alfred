@@ -16,7 +16,7 @@ export function Sky({ width, height, isNight, weather }) {
   const { isGrey, clouds, isStormy, isWindy } = weatherLook(weather)
   const isWide = width > 640
   const size = isWide ? 1.6 : 0.75
-  const x = width - (isWide ? 60 : 26)
+  const x = width - (isWide ? 190 : 150) // beside the switch between House and Map
   const y = isWide ? 54 : 20
   return (
     <>
