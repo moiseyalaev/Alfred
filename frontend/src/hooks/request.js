@@ -1,6 +1,13 @@
 const UNREACHABLE =
   "Can't reach Alfred. Check that the computer or Home Assistant it runs on is on, and that Tailscale is connected if you use it."
 
+/** No answer came from the backend, so it isn't known whether it did what it was asked. */
+export class Unreachable extends Error {
+  constructor(options) {
+    super(UNREACHABLE, options)
+  }
+}
+
 const NOT_RENEWED =
   "Home Assistant's sign-in for this page has expired. If this message stays, reload the page. You don't need a password for Alfred."
 
@@ -14,7 +21,7 @@ async function fetchOrExplain(url, options) {
     return await fetch(url, options)
   } catch (err) {
     if (err.name === 'AbortError') throw err
-    throw new Error(UNREACHABLE, { cause: err })
+    throw new Unreachable({ cause: err })
   }
 }
 
@@ -32,7 +39,7 @@ export async function reach(url, options) {
     resp = await fetchOrExplain(url, options)
   }
   if (resp.status === 401 && isFromProxy(resp)) throw new Error(NOT_RENEWED)
-  if ([502, 503, 504].includes(resp.status) && isFromProxy(resp)) throw new Error(UNREACHABLE)
+  if ([502, 503, 504].includes(resp.status) && isFromProxy(resp)) throw new Unreachable()
   if (resp.status === 401 && url !== 'api/auth/login') window.dispatchEvent(new Event(SIGNED_OUT))
   return resp
 }

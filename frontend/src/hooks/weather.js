@@ -14,6 +14,7 @@ export function weatherLook(weather) {
   const rain = { rainy: 1, 'lightning-rainy': 2, pouring: 2, 'snowy-rainy': 1, hail: 1 }[condition] ?? 0
   return {
     isSnowy, rain,
+    ground: isSnowy ? 'snow' : rain ? 'wet' : 'dry',
     isFoggy: condition === 'fog',
     isWindy: condition.startsWith('windy'),
     isStormy: condition.startsWith('lightning'),

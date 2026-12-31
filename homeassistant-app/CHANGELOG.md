@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.12.3
+
+- A light you switch on the home screen no longer jumps back for a moment. A room of Hue lights tells Home Assistant that it is off more than a second after its lamps are, and Alfred took that for a failure. He now waits up to 5 seconds before he says that a light didn't follow, in the chat too.
+- When Alfred is interrupted while he switches something, the home screen no longer goes back to the old state. It says that Alfred can't be reached, and shows what the device really did once he is back.
+
 ## 1.12.2
 
 - Every message and error in the chat has a button that copies it, also over plain http.
