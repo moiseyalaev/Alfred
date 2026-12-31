@@ -233,11 +233,11 @@ async def test_keeps_who_did_it_but_not_which_person_or_where(bridge):
     now = time.time() - 60
     bridge["get_logbook"].side_effect = None
     bridge["get_logbook"].return_value = [
-        entry(now, "scene.movie", "2026-12-23T20:00:00", context_user_id="u1", context_domain="scene"),
-        entry(now + 1, "light.hallway", "off", context_user_id="u1", context_domain="scene"),
-        entry(now + 2, "light.hallway", "on", context_user_id="u1", context_entity_id="automation.x"),
+        entry(now, "scene.movie", "2026-12-23T20:00:00", context_user_id="user-of-anna", context_domain="scene"),
+        entry(now + 1, "light.hallway", "off", context_user_id="user-of-anna", context_domain="scene"),
+        entry(now + 2, "light.hallway", "on", context_user_id="user-of-anna", context_entity_id="automation.x"),
         entry(now + 2.5, "binary_sensor.door", "on", context_entity_id="person.anna"),
-        entry(now + 3, "light.hallway", "off", context_user_id="u1", context_domain="light"),
+        entry(now + 3, "light.hallway", "off", context_user_id="user-of-anna", context_domain="light"),
         entry(now + 4, "light.hallway", "on"),
         entry(now + 5, "person.anna", "Dr. Smith's office"),
         {"when": entry(now, "", "")["when"], "entity_id": "automation.x", "name": "X", "message": "triggered"},
@@ -252,7 +252,7 @@ async def test_keeps_who_did_it_but_not_which_person_or_where(bridge):
     ]
     file = Path(settings.session_db_path).with_name("changes.db")
     assert file.stat().st_mode & 0o777 == 0o600
-    assert b"u1" not in file.read_bytes() and b"Smith" not in file.read_bytes()
+    assert b"user-of-anna" not in file.read_bytes() and b"Smith" not in file.read_bytes()
     asked = {i for call in bridge["get_logbook"].await_args_list for i in call.args[0]}
     assert asked == {"light.hallway", "binary_sensor.door", "binary_sensor.motion", "person.anna", "scene.movie"}
 
