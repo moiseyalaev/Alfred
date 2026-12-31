@@ -90,6 +90,10 @@ test:
 sandbox: build
     .venv/bin/python -m evals.sandbox
 
+# The same for an agent that tests the app in a browser, see .claude/skills/qa. Free: Claude's replies are scripted
+qa *args: build
+    .venv/bin/python -m evals.qa {{args}}
+
 # Run the virtual home checks with the real Claude model. Costs money
 evals *args:
     cd ha-bridge && go build -o bin/ha-bridge .
