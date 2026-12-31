@@ -294,7 +294,7 @@ At phone width (`PHONE_QUERY` in `hooks/useMediaQuery.js`) the split becomes Cha
 
 **Keys in text boxes:** `hooks/textKeys.js` has what Alfred's text boxes do with keys. A handler for arrows, Enter or Escape must let keys with Shift, Option, Ctrl or Command and unfinished characters (`isComposing`) through, or selecting text breaks. Change text from a key with `document.execCommand`, as `handleTab` does, because setting the value loses undo.
 
-**Copying and Home Assistant's Mac app:** copy with `copyText` in `hooks/copyText.js`, because the Clipboard API is missing over plain http. The Mac app is an iPad app whose web view is reported to fail at copying and double clicks; `hooks/macApp.js` steps in only when it did nothing.
+**Copying and Home Assistant's Mac app:** copy with `copyText` in `hooks/copyText.js`, because the Clipboard API is missing over plain http. The Mac app is an iPad app, so `hooks/macApp.js` does there what its web view leaves out: double clicks, and arrows with Shift, Option and Command (`handleMacMove`). In every Mac browser but Firefox, `helpMacKeys` adds Control+Option with arrows and Control+C, which do nothing there otherwise. Cmd+C, Cmd+X and Cmd+V never reach the page, because the app takes them. Before 2026.9.1 the app drops everything copied out of Alfred, and no page can change that: `cannotCopy` recognizes it, and the copy button asks for an update of the app.
 
 ### Session state
 

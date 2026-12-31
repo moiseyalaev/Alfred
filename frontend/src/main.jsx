@@ -2,10 +2,11 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import '@fontsource-variable/inter/wght.css'
 import './index.css'
-import { helpMacApp } from './hooks/macApp'
+import { helpMacApp, helpMacKeys } from './hooks/macApp'
 import Gate from './Gate.jsx'
 
 helpMacApp()
+helpMacKeys()
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
