@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.12.3
+
+- In Home Assistant's Mac app, the arrow keys with Shift, Option, Control+Option and Command move and select in text boxes as in other Mac apps, and Option or Command with Backspace deletes a word or the line.
+- The copy buttons work in Home Assistant's Mac app from version 2026.9.1, also over plain http, and so does Control+C. Older versions of that app drop everything copied out of Alfred, so the button now asks you to update the app instead of saying "Copied".
+
 ## 1.12.2
 
 - Every message and error in the chat has a button that copies it, also over plain http.

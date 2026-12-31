@@ -1,10 +1,11 @@
 import { copyText } from './copyText'
-import { lineStart, wordAt } from './textKeys'
+import { handleMacMove, lineStart, wordAt } from './textKeys'
 import { homeAssistantApp } from './webView'
 
 // Home Assistant's Mac app is an iPad app in a window. Its web view is reported to miss double clicks and
-// Cmd+C, which work in every browser: https://github.com/home-assistant/iOS/issues/4448
-// Everything here only steps in when the web view itself did nothing.
+// keys that work in every browser: https://github.com/home-assistant/iOS/issues/4448
+// Cmd+C, Cmd+X and Cmd+V never reach the page: the app takes them, and since 2026.8.0 it also looks for
+// selected text in pages inside Home Assistant's, such as this one.
 
 const isField = (el) => el.matches?.('textarea, input:not([type=checkbox], [type=radio], [type=range], [type=password])')
 
@@ -38,7 +39,7 @@ function selectAt(e, clicks) {
   selection.addRange(range)
 }
 
-/** Makes selecting by click and copying work in Home Assistant's Mac app. Does nothing elsewhere. */
+/** Makes selecting, moving by keys and copying work in Home Assistant's Mac app. Does nothing elsewhere. */
 export function helpMacApp() {
   if (homeAssistantApp(navigator.userAgent) !== 'mac') return
 
@@ -51,19 +52,19 @@ export function helpMacApp() {
     last = { time: e.timeStamp, x: e.clientX, y: e.clientY, clicks, selected: clicks > 1 ? selectedText() : '' }
   })
 
-  let wasCopied = false
   document.addEventListener('copy', (e) => {
     const text = selectedText()
     if (!text) return
     e.clipboardData.setData('text/plain', text) // reported to be left out by the app
     e.preventDefault()
-    wasCopied = true
   })
   document.addEventListener('keydown', (e) => {
-    if (e.key.toLowerCase() !== 'c' || !e.metaKey || e.shiftKey || e.altKey || e.ctrlKey) return
-    const text = selectedText()
-    if (!text) return
-    wasCopied = false
-    setTimeout(() => { if (!wasCopied) copyText(text) }, 50)
+    if (e.defaultPrevented) return
+    if (e.key === 'c' && e.ctrlKey && !e.metaKey && !e.altKey) { // as on other computers
+      const text = selectedText()
+      if (text) copyText(text)
+    } else if (isField(e.target)) {
+      handleMacMove(e)
+    }
   })
 }
