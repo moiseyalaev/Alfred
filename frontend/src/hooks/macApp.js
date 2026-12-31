@@ -39,7 +39,7 @@ function selectAt(e, clicks) {
   selection.addRange(range)
 }
 
-/** Makes selecting, moving by keys and copying work in Home Assistant's Mac app. Does nothing elsewhere. */
+/** Makes selecting by click and copying work in Home Assistant's Mac app. Does nothing elsewhere. */
 export function helpMacApp() {
   if (homeAssistantApp(navigator.userAgent) !== 'mac') return
 
@@ -58,12 +58,23 @@ export function helpMacApp() {
     e.clipboardData.setData('text/plain', text) // reported to be left out by the app
     e.preventDefault()
   })
+}
+
+/**
+ * Keys on a Mac. Browsers there do nothing for Control+Option with an arrow, which moves by words here like
+ * Option alone, or for Control+C. The Mac app also leaves out what browsers do for the others.
+ */
+export function helpMacKeys() {
+  const { userAgent } = navigator
+  const isApp = homeAssistantApp(userAgent) === 'mac'
+  if (!isApp && (!/\bMacintosh\b/.test(userAgent) || /\bFirefox\b/.test(userAgent))) return // it can't move by words in a text box
+
   document.addEventListener('keydown', (e) => {
     if (e.defaultPrevented) return
     if (e.key === 'c' && e.ctrlKey && !e.metaKey && !e.altKey) { // as on other computers
       const text = selectedText()
       if (text) copyText(text)
-    } else if (isField(e.target)) {
+    } else if (isField(e.target) && (isApp || (e.ctrlKey && e.altKey))) {
       handleMacMove(e)
     }
   })
