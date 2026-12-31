@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import request from './request'
 import useAsking, { ASKED, NOT_DONE, UNKNOWN } from './useAsking'
 import { expectedState, isEntry, stillToDo } from './deviceControls'
-import { settle } from './expectations'
+import { alsoChanged, settle } from './expectations'
 
 const EVERY_MS = 3000
 const FOR_NOW_MS = 60000 // what is usual changes with the time of day
@@ -15,6 +15,7 @@ export default function useHome({ isShown, isAdmin }) {
   const [waiting, setWaiting] = useState({}) // by entity id, until Home Assistant reports it; see expectations.js
   const waitingNow = useRef(waiting)
   const lastRead = useRef(null)
+  const shownNow = useRef([]) // the devices as they are on the screen, with what is still expected of them
   const [changes, setChanges] = useState(null)
   const [forNow, setForNow] = useState([])
   const latest = useRef(0)
@@ -120,7 +121,9 @@ export default function useHome({ isShown, isAdmin }) {
     const isStateful = !ids[0].startsWith('scene.')
     // Those are asked about first
     const isAsked = ids.some(id => id.startsWith('valve.') || (lastRead.current?.devices[id] && isEntry(lastRead.current.devices[id])))
-    return sendExpecting(isStateful ? ids : [], expectedState(service, data), !isAsked, 'api/devices', { entity_ids: ids, service, data })
+    const guess = expectedState(service, data)
+    const shown = Object.fromEntries(shownNow.current.map(d => [d.id, d]))
+    return sendExpecting(isStateful ? alsoChanged(ids, guess, shown) : [], guess, !isAsked, 'api/devices', { entity_ids: ids, service, data })
   }, [sendExpecting])
 
   // Something they asked for aloud, through Home Assistant's voice assistant
@@ -135,6 +138,7 @@ export default function useHome({ isShown, isAdmin }) {
   const rooms = useMemo(() => home?.rooms.map(room => ({
     ...room, devices: room.devices.map(d => waiting[d.id] ? { ...d, ...waiting[d.id].guess } : d),
   })), [home, waiting])
+  useEffect(() => { shownNow.current = rooms?.flatMap(r => r.devices) ?? [] }, [rooms])
 
   return {
     forNow: rooms ? stillToDo(forNow, rooms) : [],

@@ -160,13 +160,19 @@ def describe(entities: list[dict], registry_available: bool, *, is_admin: bool) 
             any(map(devices.is_risky_itself, admin_only.reach(entity, home)))
             or admin_only.is_refused([entity["entity_id"]], {}, home, registry_available))
 
+    shown = {e["entity_id"] for e in seen if _is_shown(e)}
+
+    def members(entity: dict) -> list[str]:
+        # A press on a group, such as a room of Hue lights, changes these too
+        return [i for e in admin_only.reach(entity, home) if (i := e["entity_id"]) in shown and i != entity["entity_id"]]
+
     areas: dict[str, list[dict]] = {}
     for entity in seen:
         areas.setdefault(entity.get("area_name") or "", []).append(entity)
 
     rooms = []
     for name, inside in areas.items():
-        found = sorted((_device(e, may_use=may_use(e)) for e in inside if _is_shown(e)),
+        found = sorted((_device(e, may_use=may_use(e)) | {"members": members(e)} for e in inside if _is_shown(e)),
                        key=lambda d: (d["name"].lower(), d["id"]))
         temperature = _temperature(inside) if name else None
         if found or temperature is not None:

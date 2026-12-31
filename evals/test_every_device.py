@@ -84,6 +84,14 @@ def test_every_device_that_does_not_follow_is_reported(place, listens):
     assert shown(place).items() >= BEFORE.items()
 
 
+def test_a_group_names_its_lamps(place):
+    """The page shows them off together, because a room of lamps reports later than its switch is pressed."""
+    rooms = place.app.get("/api/home").raise_for_status().json()["rooms"]
+    members = {d["id"]: d["members"] for r in rooms for d in r["devices"]}
+    assert sorted(members["light.test_room"]) == ["light.test_lamp", "light.test_spotlight"]
+    assert members["light.test_lamp"] == []
+
+
 def test_a_refusal_is_passed_on(place, listens):
     listens("refuses")
     assert all("The device said no" in (p or "") for p in press_all(place).values())

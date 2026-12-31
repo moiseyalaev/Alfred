@@ -7,7 +7,7 @@ virtual_devices.set_mode, for all of them:
   never    it takes every command and does nothing, like a device without power
   refuses  Home Assistant answers with an error
 
-Not in configuration.yaml: `Sandbox(every_device=True)` adds it.
+Not in configuration.yaml: `Sandbox(every_device=True)` adds it, with a group of its two lamps.
 """
 from homeassistant.components.alarm_control_panel import AlarmControlPanelEntity, AlarmControlPanelEntityFeature, AlarmControlPanelState
 from homeassistant.components.climate import ClimateEntity, ClimateEntityFeature, HVACMode
@@ -38,17 +38,18 @@ async def async_setup(hass, config):
 
     async def put_back(call):
         hass.data[DOMAIN] = {"mode": "now", "seconds": 0}
-        for device in devices.values():
+        for device in [*devices.values(), spotlight]:
             device.put_back()
 
     hass.services.async_register(DOMAIN, "set_mode", set_mode)
     hass.services.async_register(DOMAIN, "put_back", put_back)
+    spotlight = Spotlight()
     devices = {
         "light": Lamp(), "switch": Pump(), "fan": Fan(), "humidifier": Humidifier(), "lock": Lock(),
         "cover": Blind(), "valve": Valve(), "climate": Radiator(), "media_player": Speaker(), "vacuum": Vacuum(),
         "alarm_control_panel": Alarm(), "siren": Siren(), "lawn_mower": Mower(), "water_heater": Boiler(),
     }
-    for domain, device in devices.items():
+    for domain, device in [*devices.items(), ("light", spotlight)]:
         await hass.data[DATA_INSTANCES][domain].async_add_entities([device])
     return True
 
@@ -115,6 +116,10 @@ class Lamp(OnOff, LightEntity):
 
     async def async_turn_on(self, **kwargs):
         await self._go(is_on=True, brightness=kwargs.get(ATTR_BRIGHTNESS, self._attr_brightness))
+
+
+class Spotlight(Lamp):
+    """Another lamp for the group, light.test_room."""
 
 
 class Pump(OnOff, SwitchEntity):
