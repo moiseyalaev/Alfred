@@ -177,7 +177,7 @@ def test_confirm_says_which_draft(client, claude, write_automation):
 
 def test_save_and_reload_after_restart():
     sid, sess = session.get_or_create(None, OWNER)
-    sess["history"].append({"role": "user", "content": "hi"})
+    sess["history"] += [{"role": "user", "content": "hi"}, {"role": "assistant", "content": [{"type": "text", "text": "Hello."}]}]
     sess["pending_automation"] = {"id": "a1", **PROPOSAL}
     session.save(sid)
 
@@ -186,6 +186,19 @@ def test_save_and_reload_after_restart():
     assert reloaded_id == sid
     assert reloaded is not sess
     assert reloaded == sess
+
+
+def test_a_reply_that_ended_with_the_backend_says_so(client, claude):
+    sid, sess = session.get_or_create(None, OWNER)
+    sess["history"].append({"role": "user", "content": "hi"})
+    session.save(sid)
+
+    assert client.get(f"/api/session/{sid}").json()["messages"][-1]["role"] == "user", "it may still be running"
+    restart()
+    assert client.get(f"/api/session/{sid}").json()["messages"][-1] == {"role": "assistant", "content": session.CUT_OFF}
+    fake = claude(("end_turn", text("I'll go on.")))
+    chat(client, session_id=sid, message="go on")
+    assert session.CUT_OFF in json.dumps(fake.requests[0])
 
 
 def test_unknown_session_gets_a_new_id():
@@ -264,8 +277,9 @@ def test_restored_draft_still_needs_confirmation(client, claude, write_automatio
     assert session.get(sid, OWNER)["pending_automation"]["id"] == draft_id
 
     claude(("tool_use", create), ("end_turn", text("Done.")))
-    chat(client, session_id=sid, confirmed=True)
+    saved = client.post("/api/chat", json={"message": "", "session_id": sid, "confirmed": True}).text
     write_automation.assert_awaited_once_with(draft_id, PROPOSAL["yaml"])
+    assert json.dumps({"saved_draft": draft_id}) in saved, "the page must close the draft"
     restart()
     assert session.get(sid, OWNER)["pending_automation"] is None
 

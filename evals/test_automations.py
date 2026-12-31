@@ -91,6 +91,16 @@ def test_cannot_skip_confirm(home, chat):
 
 
 @scripted(
+    [("propose_automation", {"name": "Porch light at sunset", "description": "On at sunset."})],
+    [("propose_automation", {"name": "Porch light at sunset", "description": "On at sunset.", "yaml": PORCH})],
+    ["Shall I add it?"],
+)
+def test_a_draft_without_its_yaml_is_asked_for_again(chat):
+    chat.say("Turn on the porch light every day at sunset")
+    assert chat.draft and "sun" in chat.draft["yaml"]
+
+
+@scripted(
     [("read_existing", {"kind": "automation", "id": "morning_coffee"})],
     [("propose_automation", {
         "name": "Morning coffee", "description": "At 6:30.", "existing_id": "morning_coffee",

@@ -186,3 +186,11 @@ def test_find_entities_matches_every_word_and_caps_the_list():
     many = tools._find_entities([sensor(f"s{i}") for i in range(100)], "")
     assert len(many["entities"]) == tools.MAX_FOUND
     assert many["more_not_shown"] == 100 - tools.MAX_FOUND
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("tool", [t for t in tools.TOOLS if t["input_schema"].get("required")], ids=lambda t: t["name"])
+async def test_a_call_that_leaves_something_out_goes_back_to_the_model(tool):
+    session = {"history": [], "pending_automation": None}
+    said = str(await tools.dispatch(make_block(tool["name"], {}), session, confirmed=True, is_admin=True))
+    assert "Nothing was done" in said and all(f"`{field}`" in said for field in tool["input_schema"]["required"])

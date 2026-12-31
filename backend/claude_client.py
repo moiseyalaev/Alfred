@@ -365,6 +365,7 @@ async def stream_chat(
 
             if block.name in tool_module.CREATE_TOOLS and draft_before and not session.get("pending_automation"):
                 changes.append(f"Saved to Home Assistant: {draft_before['name']}")
+                yield f"data: {json.dumps({'saved_draft': draft_before['id']})}\n\n"  # so that the page closes it
             elif block.name in tool_module.CREATE_TOOLS and result_str.startswith("Error writing"):
                 changes.append(f"Saving {draft_before['name']} failed, so check it in Home Assistant")
             for event in devices.drain_events(session):

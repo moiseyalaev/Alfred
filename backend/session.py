@@ -21,6 +21,8 @@ from .config import settings
 
 log = logging.getLogger(__name__)
 
+CUT_OFF = "I was interrupted before the end of this reply. Check whether anything changed, then ask me to go on."
+
 sessions: dict[str, dict[str, Any]] = {}
 
 
@@ -48,6 +50,12 @@ def init() -> None:
     Path(settings.session_db_path).chmod(0o600)  # chats say who is home and when
 
 
+def _end_cut_off_reply(history: list[dict]) -> None:
+    """A reply that was running when the backend ended never comes back, so say so to the person and to Claude."""
+    if history and history[-1]["role"] == "user":
+        history.append({"role": "assistant", "content": [{"type": "text", "text": CUT_OFF}], "cut_short": True})
+
+
 def get(session_id: str, user_id: str) -> Optional[dict]:
     """Return this person's session from memory or, after a restart, from the database."""
     if session_id not in sessions:
@@ -57,8 +65,10 @@ def get(session_id: str, user_id: str) -> Optional[dict]:
             ).fetchone()
         if row is None:
             return None
+        history = json.loads(row[0])
+        _end_cut_off_reply(history)
         sessions[session_id] = {
-            "history": json.loads(row[0]),
+            "history": history,
             "pending_automation": json.loads(row[1]),
             "user_id": row[2],
         }
