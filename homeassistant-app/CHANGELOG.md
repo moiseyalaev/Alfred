@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.12.4
+## 1.12.6
 
 - Alfred now says so when a lock, cover, valve, thermostat, humidifier, media player, alarm, vacuum or lawn mower doesn't do what it was told. Before, he only noticed it for lights, switches, fans and sirens, and otherwise reported nothing wrong.
 - Locks, doors and blinds show "Locking" or "Closing" until they report that they are done. Before, a lock could show "Locked" for a moment and then jump back. A garage door that is still closing counts as open.
