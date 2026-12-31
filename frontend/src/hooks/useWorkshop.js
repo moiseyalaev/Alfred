@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import request, { sendJson } from './request'
 import useAsking from './useAsking'
 
+const EVERY_MS = 20000
+
 function useList(path, key) {
   const [data, setData] = useState(null)
   const [error, setError] = useState(null)
@@ -42,6 +44,18 @@ export default function useWorkshop({ isShown, isAllowed }) {
       refreshIdeas()
     }
   }, [isAllowed, isShown, refreshConnections, refreshIdeas])
+
+  // Something can be found, break or run while someone is looking at the lists
+  useEffect(() => {
+    if (!isAllowed || !isShown) return
+    const look = () => { if (!document.hidden) refresh() }
+    const timer = setInterval(look, EVERY_MS)
+    document.addEventListener('visibilitychange', look)
+    return () => {
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', look)
+    }
+  }, [isAllowed, isShown, refresh])
 
   // The first look reads ten days, which can take minutes
   const isLooking = Boolean(ideas.data?.is_looking)

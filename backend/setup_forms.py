@@ -183,7 +183,11 @@ def describe(step: dict, texts: dict[str, str], flow: str, integration: str) -> 
 
     kind = step.get("type")
     if kind == "create_entry":
-        return {"status": "done", "title": "Fixed." if flow == "repair" else f"{step.get('title') or 'It'} is connected."}
+        if flow == "repair":
+            return {"status": "done", "title": "Fixed."}
+        entry = step.get("result")
+        return {"status": "done", "title": f"{step.get('title') or 'It'} is connected.",
+                "entry_id": entry.get("entry_id") if isinstance(entry, dict) else None}
     if kind == "abort":
         reason = step.get("reason") or ""
         return {"status": "done" if _SUCCESS.search(reason) else "stopped",

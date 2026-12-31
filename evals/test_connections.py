@@ -121,7 +121,10 @@ def test_connects_a_new_hub_without_seeing_its_password(home, chat):
     step = chat.start_setup()
     assert [f["type"] for f in step["fields"]] == ["text", "password"] and step["fields"][0]["value"] == "192.168.1.51"
     assert chat.fill_in(step, host="192.168.1.51", password="wrong-one")["error"]
-    assert chat.fill_in(step, host="192.168.1.51", password="hunter2-virtual")["status"] == "done"
+    done = chat.fill_in(step, host="192.168.1.51", password="hunter2-virtual")
+    assert done["status"] == "done"
+    connections = chat._app.get("/api/connections").json()["connections"]
+    assert "Connected" in next(c["status"] for c in connections if c["id"] == done["entry_id"]), "the workshop opens it"
     assert home.hubs()[0]["state"] == "loaded"
     assert not chat.leaves_traces_of("wrong-one"), "a password must not be in the app's databases or logs"
     assert not chat.leaves_traces_of("hunter2-virtual")
