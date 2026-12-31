@@ -134,8 +134,8 @@ def bridge():
     async def get_entity(entity_id):
         return next(e for e in HOME if e["entity_id"] == entity_id)
 
-    call_service = AsyncMock(side_effect=lambda domain, service, ids, data: [
-        {"entity_id": i, "state": service.removeprefix("turn_"), "attributes": {}} for i in ids])
+    call_service = AsyncMock(side_effect=lambda domain, service, ids, data, expected: [
+        {"entity_id": i, "state": {"unlock": "unlocked"}.get(service, service.removeprefix("turn_")), "attributes": {}} for i in ids])
     with patch.multiple(devices.bridge, get_entity=get_entity, call_service=call_service,
                         get_entities=AsyncMock(return_value=(HOME, True))):
         yield call_service
@@ -147,7 +147,7 @@ def press(client, entity_id, service, **more):
 
 def test_a_press_changes_an_ordinary_device(client, bridge):
     assert press(client, "light.desk", "turn_on", data={"brightness_pct": 30}).json() == {"problem": None}
-    bridge.assert_awaited_once_with("light", "turn_on", ["light.desk"], {"brightness_pct": 30})
+    assert bridge.await_args.args[:4] == ("light", "turn_on", ["light.desk"], {"brightness_pct": 30})
 
 
 def test_a_lock_needs_a_yes_and_only_once(client, bridge):
@@ -155,7 +155,7 @@ def test_a_lock_needs_a_yes_and_only_once(client, bridge):
     assert asked["text"] == "Unlock: Front door"
     bridge.assert_not_awaited()
     assert client.post("/api/confirm", json={"id": asked["id"]}).json() == {"problem": None}
-    bridge.assert_awaited_once_with("lock", "unlock", ["lock.front"], {})
+    assert bridge.await_args.args[:4] == ("lock", "unlock", ["lock.front"], {})
     assert client.post("/api/confirm", json={"id": asked["id"]}).status_code == 409
     bridge.assert_awaited_once()
 

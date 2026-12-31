@@ -94,11 +94,13 @@ def _free_port() -> int:
 class Sandbox:
     """The running stack. Use as a context manager."""
 
-    def __init__(self, app_port: int | None = None, backend_env: dict[str, str] | None = None):
+    def __init__(self, app_port: int | None = None, backend_env: dict[str, str] | None = None,
+                 every_device: bool = False):
         self.app_url = f"http://localhost:{app_port or _free_port()}"
         self.ha_url = f"http://127.0.0.1:{_free_port()}"
         self.bridge_url = f"http://127.0.0.1:{_free_port()}"
         self._backend_env = backend_env or {}
+        self._every_device = every_device  # one more of each kind; see home/custom_components/virtual_devices
         self._processes: list[subprocess.Popen] = []
 
     def __enter__(self) -> Sandbox:
@@ -142,6 +144,9 @@ class Sandbox:
         config = self.dir / "ha"
         shutil.copytree(HOME, config)
         shutil.copytree(ROOT / "custom_components/alfred", config / "custom_components/alfred")
+        if self._every_device:
+            with open(config / "configuration.yaml", "a") as file:
+                file.write("\nvirtual_devices:\n")
         self._spawn(
             "home-assistant",
             ["uvx", "--python", "3.14", "--from", f"homeassistant=={HA_VERSION}", "hass", "-c", str(config)],

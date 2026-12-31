@@ -3,14 +3,23 @@
 
 const PATIENCE_MS = 5000 // after the answer; then what Home Assistant says is shown, whatever it is
 
-const isReported = (guess, device) => Boolean(device) && Object.entries(guess).every(([key, value]) =>
-  key === 'level' ? Math.abs(device.level - value) <= 1 : device[key] === value)
+const NOT_RUNNING = ['off', 'standby', 'unavailable', 'unknown']
+const ENDS = { opening: 'open', closing: 'closed', locking: 'locked', unlocking: 'unlocked' }
 
-/**
- * Whether to go on showing the guess after the answer. Never for a lock, which must not look
- * locked before it is, nor where the guess is only roughly right, such as for a speaker.
- */
-export const canWait = (id, guess) => /^(light|switch|fan|humidifier)\./.test(id) || 'target' in guess
+/** Whether the device is in the state that was guessed, or already past it. */
+function isIn(state, device) {
+  if (device.state === state || device.state === ENDS[state]) return true
+  if (!['climate', 'media_player'].includes(device.kind)) return false
+  // Turned on, a heater says "heat" and a speaker "idle"
+  if (state === 'on') return !NOT_RUNNING.includes(device.state)
+  if (state === 'off') return NOT_RUNNING.includes(device.state)
+  return state === 'paused' ? device.state !== 'playing' : device.state === 'buffering'
+}
+
+const isReported = (guess, device) => Boolean(device) && Object.entries(guess).every(([key, value]) =>
+  key === 'state' ? isIn(value, device)
+    : key === 'level' ? Math.abs(device.level - value) <= 1
+    : Math.abs(device[key] - value) <= 1) // a thermostat rounds
 
 /**
  * `waiting`: by entity id, { guess, answeredAt, isUnknown }. `answeredAt` is null until the

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import request from './request'
-import useAsking, { NOT_DONE, UNKNOWN } from './useAsking'
-import { expectedState, stillToDo } from './deviceControls'
-import { canWait, settle } from './expectations'
+import useAsking, { ASKED, NOT_DONE, UNKNOWN } from './useAsking'
+import { expectedState, isEntry, stillToDo } from './deviceControls'
+import { settle } from './expectations'
 
 const EVERY_MS = 3000
 const FOR_NOW_MS = 60000 // what is usual changes with the time of day
@@ -98,26 +98,39 @@ export default function useHome({ isShown, isAdmin }) {
     }
   }, [states, isAdmin, isShown])
 
-  // Something they asked for aloud, through Home Assistant's voice assistant
-  const askedAloud = asking ? null : home?.asking
-  const answerAloud = useCallback(
-    approve => send('api/confirm', { id: askedAloud.id, approve }), [askedAloud, send])
-  const press = useCallback(async (ids, service, data = {}) => {
-    const guess = expectedState(service, data)
-    const isStateful = !ids[0].startsWith('scene.')
-    if (isStateful) {
-      const entry = { guess, answeredAt: null, isUnknown: false }
-      change({ ...waitingNow.current, ...Object.fromEntries(ids.map(id => [id, entry])) })
-    }
-    const outcome = await send('api/devices', { entity_ids: ids, service, data })
+  const held = useRef(null) // the press that waits for their yes
+  /** Send something, and show what it should lead to until Home Assistant reports it. */
+  const sendExpecting = useCallback(async (ids, guess, isShownAtOnce, url, body) => {
+    const show = () => change({
+      ...waitingNow.current, ...Object.fromEntries(ids.map(id => [id, { guess, answeredAt: null, isUnknown: false }])),
+    })
+    if (isShownAtOnce) show()
+    const outcome = await send(url, body)
+    held.current = outcome === ASKED ? { ids, guess } : null
     const answeredAt = Date.now()
     change(Object.fromEntries(Object.entries(waitingNow.current).flatMap(([id, entry]) => {
       if (entry.guess !== guess) return [[id, entry]] // another press
-      if (outcome === NOT_DONE || !canWait(id, guess)) return []
+      if (outcome === NOT_DONE || outcome === ASKED) return []
       return [[id, { guess, answeredAt, isUnknown: outcome === UNKNOWN }]]
     })))
     settleNow()
   }, [send, change, settleNow])
+
+  const press = useCallback((ids, service, data = {}) => {
+    const isStateful = !ids[0].startsWith('scene.')
+    // Those are asked about first
+    const isAsked = ids.some(id => id.startsWith('valve.') || (lastRead.current?.devices[id] && isEntry(lastRead.current.devices[id])))
+    return sendExpecting(isStateful ? ids : [], expectedState(service, data), !isAsked, 'api/devices', { entity_ids: ids, service, data })
+  }, [sendExpecting])
+
+  // Something they asked for aloud, through Home Assistant's voice assistant
+  const askedAloud = asking ? null : home?.asking
+  const answerAloud = useCallback(
+    approve => send('api/confirm', { id: askedAloud.id, approve }), [askedAloud, send])
+  const answerPress = useCallback((approve) => {
+    if (!approve || !held.current) return answer(approve)
+    return sendExpecting(held.current.ids, held.current.guess, true, 'api/confirm', { id: asking.id })
+  }, [answer, asking, sendExpecting])
 
   const rooms = useMemo(() => home?.rooms.map(room => ({
     ...room, devices: room.devices.map(d => waiting[d.id] ? { ...d, ...waiting[d.id].guess } : d),
@@ -127,6 +140,6 @@ export default function useHome({ isShown, isAdmin }) {
     forNow: rooms ? stillToDo(forNow, rooms) : [],
     rooms, scenes: home?.scenes ?? [], isNight: home?.is_night ?? true, weather: home?.weather ?? null,
     readError, pressError, changes, press, refresh,
-    asking: asking ?? askedAloud, answer: askedAloud ? answerAloud : answer,
+    asking: asking ?? askedAloud, answer: askedAloud ? answerAloud : answerPress,
   }
 }

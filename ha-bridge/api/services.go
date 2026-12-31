@@ -3,6 +3,8 @@ package api
 import (
 	"encoding/json"
 	"net/http"
+
+	"github.com/moiseyalaev/ha-bridge/ha"
 )
 
 type callServiceRequest struct {
@@ -10,6 +12,7 @@ type callServiceRequest struct {
 	Service   string                 `json:"service"`
 	EntityIDs []string               `json:"entity_ids"`
 	Data      map[string]interface{} `json:"data"`
+	Expect    *ha.Expectation        `json:"expect"` // null if there is no telling
 }
 
 // CallService changes device states: POST /services
@@ -39,7 +42,7 @@ func (h *Handler) CallService(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "ha client unavailable", http.StatusBadGateway)
 		return
 	}
-	states, err := h.client.CallService(req.Domain, req.Service, req.EntityIDs, req.Data)
+	states, err := h.client.CallService(req.Domain, req.Service, req.EntityIDs, req.Data, req.Expect)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return

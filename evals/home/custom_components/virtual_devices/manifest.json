@@ -1,0 +1,9 @@
+{
+  "domain": "virtual_devices",
+  "name": "Virtual devices",
+  "version": "1.0.0",
+  "documentation": "https://github.com/moiseyalaev/Alfred",
+  "codeowners": [],
+  "iot_class": "calculated",
+  "dependencies": ["light", "switch", "fan", "humidifier", "lock", "cover", "valve", "climate", "media_player", "vacuum", "alarm_control_panel", "siren", "lawn_mower", "water_heater"]
+}

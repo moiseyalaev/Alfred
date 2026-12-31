@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.12.4
+
+- Alfred now says so when a lock, cover, valve, thermostat, humidifier, media player, alarm, vacuum or lawn mower doesn't do what it was told. Before, he only noticed it for lights, switches, fans and sirens, and otherwise reported nothing wrong.
+- Locks, doors and blinds show "Locking" or "Closing" until they report that they are done. Before, a lock could show "Locked" for a moment and then jump back. A garage door that is still closing counts as open.
+- Media players and thermostats no longer jump back for a moment when they report late, and play and pause show at once.
+
 ## 1.12.3
 
 - A light you switch on the home screen no longer jumps back for a moment. A room of Hue lights tells Home Assistant that it is off more than a second after its lamps are, and Alfred took that for a failure. He now waits up to 5 seconds before he says that a light didn't follow, in the chat too.
