@@ -112,9 +112,10 @@ export default function SetupCard({ kind, integration, id, name, onDone }) {
   }, [step, url, integration])
 
   const isDone = step?.status === 'done'
+  const entryId = step?.entry_id // of what was connected just now
   useEffect(() => {
-    if (isDone) onDone?.()
-  }, [isDone, onDone])
+    if (isDone) onDone?.(entryId)
+  }, [isDone, entryId, onDone])
 
   const cancel = () => {
     if (step.ours) fetch(url, { method: 'DELETE' }).catch(() => {})

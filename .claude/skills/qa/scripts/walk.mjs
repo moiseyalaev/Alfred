@@ -291,17 +291,22 @@ await step('Workshop reconnects a hub', desktop, async ({ shot }) => {
   await desktop.getByRole('button', { name: /Greenhouse Hub Connected/ }).waitFor() // and the list follows
 }, { expects: [/virtual_hub|closed the connection/] })
 
-await step('Workshop connects a new hub and keeps its password out of the logs', desktop, async () => {
-  await steer('call', 'virtual_hub.discover', { host: '192.168.1.51' })
-  await goTo(desktop, 'Home') // the workshop reads its lists when it is opened
+await step('Workshop connects a new hub and keeps its password out of the logs', desktop, async ({ shot }) => {
   await goTo(desktop, 'Workshop')
   await desktop.getByRole('button', { name: 'Connections', exact: true }).click()
-  await desktop.getByRole('button', { name: /Greenhouse Hub/ }).click()
+  const reading = await desktop.getByRole('heading', { level: 2 }).textContent()
+  await steer('call', 'virtual_hub.discover', { host: '192.168.1.51' })
+  await desktop.getByRole('button', { name: /Greenhouse Hub New/ }).waitFor({ timeout: 25000 }) // found while the list is open
+  expect(await desktop.getByRole('heading', { level: 2 }).textContent() === reading, 'the list opened something else by itself')
+  await desktop.getByRole('button', { name: /Greenhouse Hub New/ }).click()
   await desktop.getByRole('button', { name: 'Start', exact: true }).click()
   await desktop.locator('input[type=password]').fill('hunter2-virtual')
   await desktop.getByRole('button', { name: 'Continue' }).click()
   await until(async () => (await steer('hubs'))[0]?.state === 'loaded', 'the hub to be connected')
   await desktop.getByRole('button', { name: /Greenhouse Hub New/ }).waitFor({ state: 'hidden' })
+  await desktop.getByRole('heading', { name: /Greenhouse Hub/ }).waitFor() // and it stays open
+  await isShown(desktop, 'Connected')
+  await shot('connected')
   expect(!(await steer('log', {}, true)).some(l => l.startsWith('app:') && l.includes('hunter2')), "the password is in Alfred's log")
 }, { expects: [/virtual_hub/] })
 

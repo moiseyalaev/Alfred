@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { ChevronLeft, CircleCheck, CirclePlus, CirclePower, Lightbulb, Sparkles, TriangleAlert } from 'lucide-react'
 import ActionConfirm from './ActionConfirm'
 import AutomationDetail from './AutomationDetail'
@@ -55,6 +55,19 @@ export default function WorkshopView({ workshop, isPhone, tab, onTab, picked, on
   const rows = items?.map({ automations: rowOf, connections: i => i, ideas: ideaRow, improvements: improvementRow }[tab]) ?? []
   const needy = rows.filter(r => r.level === 'problem' || r.level === 'new')
   const item = items?.find(i => i.id === picked) ?? (isPhone ? null : items?.[0])
+
+  // The lists are read again while they are shown, and what someone is reading must stay when another becomes the first
+  const shownId = item?.id
+  useEffect(() => {
+    if (shownId && shownId !== picked) onPick(shownId)
+  }, [shownId, picked, onPick])
+
+  // What was found gets another id once it is connected
+  const { refresh } = workshop
+  const showConnected = useCallback(async (entryId) => {
+    await refresh()
+    if (entryId) onPick(entryId)
+  }, [refresh, onPick])
 
   const listOf = some => (
     <ul>
@@ -120,7 +133,7 @@ export default function WorkshopView({ workshop, isPhone, tab, onTab, picked, on
       {(workshop.error || listError) && <p className={styles.alert} role="alert">{workshop.error || listError}</p>}
       {workshop.asking && <ActionConfirm key={workshop.asking.id} actions={[workshop.asking.text]} onAnswer={workshop.answer} />}
       {tab === 'automations' && <AutomationDetail key={item.id} item={item} onTurn={workshop.turn} onAsk={onAsk} onEdit={onEdit} />}
-      {tab === 'connections' && <ConnectionDetail key={item.id} item={item} onRepair={workshop.repair} onAsk={onAsk} onDone={workshop.refresh} />}
+      {tab === 'connections' && <ConnectionDetail key={item.id} item={item} onRepair={workshop.repair} onAsk={onAsk} onDone={showConnected} />}
       {tab === 'improvements' && (
         <ImprovementDetail key={item.id} item={item} automation={workshop.automations.list?.find(a => a.entity_id === item.entity_id)}
           onAsk={onAsk} onJudge={verdict => workshop.changeIdeas('PUT', `/${item.id}`, { verdict })} />

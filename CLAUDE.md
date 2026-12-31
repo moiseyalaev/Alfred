@@ -262,7 +262,7 @@ Risky `control_device` calls (locks, alarms, garage doors, valves, sirens, and s
 
 ### Workshop
 
-`WorkshopView.jsx` lists automations (`GET /api/workshop`) and connections (`GET /api/connections`), for admins. Neither uses Claude, so opening it is free.
+`WorkshopView.jsx` lists automations (`GET /api/workshop`) and connections (`GET /api/connections`), for admins. Neither uses Claude, so opening it is free. Both are read again every 20 seconds while it is shown, so what is shown first counts as picked: it must not change under someone's hands.
 
 - `workshop.py` reports only what is certainly wrong, such as an entity that no longer exists. Whether an automation does what someone wanted is for Claude: "Find a fix" sends a message to the chat. Better miss a problem than show a false one.
 - `evals/test_find_a_fix.py` has a case for each kind of problem and tries every suggested fix on the virtual home. A new kind needs one.
