@@ -30,9 +30,11 @@ Tests (see "Testing" in README.md):
 ```bash
 just test     # backend, bridge, and evals/ on a virtual Home Assistant with scripted Claude replies
 just sandbox  # the app on that virtual home, to try by hand
+just qa       # that virtual home for the `qa` skill, which uses every feature in a browser
 just evals    # evals/ with the real model — costs money, so only when asked
 ```
 A change to a tool, the system prompt or device control needs a case in `evals/`.
+A change to what people see or press needs a step in `.claude/skills/qa/scripts/walk.mjs`. Run the steps it touches before opening a pull request.
 Never run the live evals on every PR. Suggest them only when a change could affect how Claude behaves, limited to the affected cases. Every live run needs its own yes from Moisey, given in chat after hearing the branch, the cases and the estimated cost; a yes covers one run. Then start it on GitHub, where the key is (`only` is required, `all` runs everything):
 ```bash
 gh api -X POST repos/{owner}/{repo}/dispatches -f event_type=live-evals \

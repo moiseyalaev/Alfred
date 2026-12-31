@@ -345,10 +345,13 @@ Everything can be tested without touching your home. `evals/` starts a real Home
 ```bash
 just test      # unit tests, then the whole app on the virtual home with scripted Claude replies (free)
 just sandbox   # open the app on the virtual home and try things by hand (uses your ANTHROPIC_API_KEY)
+just qa        # the same virtual home, for Claude Code to test in a browser (free)
 just evals     # the same checks as `just test`, but with the real Claude model (costs money)
 ```
 
 The checks look at what happened in Home Assistant, not at the wording of a reply. For a broken automation, that means applying the recommended fix, repeating what went wrong and seeing whether the device now does the right thing. Scripted replies show that the app works; only `just evals` shows how well the model understands you. To add a case, copy a test in `evals/test_control.py` or `evals/test_automations.py`.
+
+To have the app tested the way a person uses it, ask Claude Code to "QA Alfred", or type `/qa`. It uses each feature in a real browser, at computer and phone size, compares the screen with Home Assistant and the logs, looks at the pictures, and then tries things of its own. The skill is in `.claude/skills/qa`.
 
 CI runs the free checks on every pull request. The live ones run only when started by hand: Actions, "Live evals", "Run workflow". Claude Code can start them too, after a yes to that run (see `CLAUDE.md`). They need an `ANTHROPIC_API_KEY` repository secret. Run them only when a change could affect how Claude behaves, such as a new model or a big change to the prompt or tools, and only the affected cases where possible. The first full run cost $0.65.
 
