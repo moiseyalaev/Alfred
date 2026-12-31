@@ -10,7 +10,7 @@ const isOpen = (device) => ['open', 'opening'].includes(device.state)
 export function isActive(device) {
   if (isOffline(device)) return false
   if (device.kind === 'lock') return device.state !== 'locked'
-  if (device.kind === 'cover' || device.kind === 'valve') return isOpen(device)
+  if (device.kind === 'cover' || device.kind === 'valve') return device.state !== 'closed' // nor while it is closing
   if (device.kind === 'media_player') return device.state === 'playing'
   return device.state !== 'off'
 }
@@ -57,12 +57,20 @@ export function buttonOf(device) {
   return { label: 'Turn on', service: 'turn_on' }
 }
 
-/** The state to show at once, until Home Assistant reports the real one. */
+/**
+ * The state to show at once, until Home Assistant reports the real one. A door, a lock or blinds
+ * are only on their way: they must not look closed before they are.
+ */
 export function expectedState(service, data) {
   if (service === 'turn_on') return { state: 'on', ...(data.brightness_pct && { level: data.brightness_pct }) }
   if (service === 'turn_off') return { state: 'off' }
-  if (service === 'lock') return { state: 'locked' }
   if (service === 'set_temperature') return { target: data.temperature }
+  if (service === 'media_play') return { state: 'playing' }
+  if (service === 'media_pause') return { state: 'paused' }
+  if (service.startsWith('open_')) return { state: 'opening' }
+  if (service.startsWith('close_')) return { state: 'closing' }
+  if (service === 'lock') return { state: 'locking' }
+  if (service === 'unlock') return { state: 'unlocking' }
   return {}
 }
 

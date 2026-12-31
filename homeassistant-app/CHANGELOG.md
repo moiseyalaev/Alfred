@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.12.6
+
+- Alfred now says so when a lock, cover, valve, thermostat, humidifier, media player, alarm, vacuum or lawn mower doesn't do what it was told. Before, he only noticed it for lights, switches, fans and sirens, and otherwise reported nothing wrong.
+- Locks, doors and blinds show "Locking" or "Closing" until they report that they are done. Before, a lock could show "Locked" for a moment and then jump back. A garage door that is still closing counts as open.
+- Media players and thermostats no longer jump back for a moment when they report late, and play and pause show at once.
+
 ## 1.12.5
 
 - Alfred needs about half as much memory, and starts faster. Most of it went to a library for talking to Claude, which is now a small part of Alfred himself. While idle he also leaves more of his memory untouched, so that a device that is short of it has less to fetch back from its disk.

@@ -85,7 +85,8 @@ def test_a_lock_waits_for_the_home_screen_and_not_for_a_spoken_yes(linked, bridg
     asking = linked.get("/api/home").json()["asking"]
     assert asking["text"] == "Unlock: Front door"
     assert linked.post("/api/confirm", json={"id": asking["id"]}).json() == {"problem": None}
-    bridge.assert_awaited_once_with("lock", "unlock", ["lock.front"], {})
+    bridge.assert_awaited_once()
+    assert bridge.await_args.args[:4] == ("lock", "unlock", ["lock.front"], {})
     assert linked.get("/api/home").json()["asking"] is None
 
 

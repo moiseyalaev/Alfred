@@ -109,12 +109,15 @@ async def get_entity(entity_id: str) -> dict:
     return _without_private(r.json())
 
 
-async def call_service(domain: str, service: str, entity_ids: list[str], data: dict) -> list[dict]:
-    """Call a Home Assistant service and return the entities' states read back afterwards."""
+async def call_service(domain: str, service: str, entity_ids: list[str], data: dict, expected: Optional[dict] = None) -> list[dict]:
+    """Call a Home Assistant service and return the entities' states read back afterwards.
+
+    `expected`, from expected.py, is what the bridge waits for before it reads them.
+    """
     r = await get_client().post(
         f"{settings.bridge_url}/services",
-        json={"domain": domain, "service": service, "entity_ids": entity_ids, "data": data},
-        timeout=_SLOW,
+        json={"domain": domain, "service": service, "entity_ids": entity_ids, "data": data, "expect": expected},
+        timeout=_SLOW + (expected or {}).get("seconds", 0),
     )
     r.raise_for_status()
     return [_without_private(e) for e in r.json()["states"] or []]

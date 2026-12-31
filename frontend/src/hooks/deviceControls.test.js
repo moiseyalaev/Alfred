@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  buttonOf, isActive, nameIn, roomOfScene, stateText, stillToDo, summarize } from './deviceControls.js'
+  buttonOf, expectedState, isActive, nameIn, roomOfScene, stateText, stillToDo, summarize } from './deviceControls.js'
 
 const device = (kind, state, more = {}) => ({ id: `${kind}.x`, name: 'X', kind, state, level: null, device_class: null, ...more })
 
@@ -54,4 +54,11 @@ test('a row for now goes as soon as every device in it is done', () => {
   const rooms = [{ devices: [{ id: 'light.a', state: 'off' }, { id: 'light.b', state: 'on' }] }]
   const row = (...ids) => ({ ids, state: 'off' })
   assert.deepEqual(stillToDo([row('light.a'), row('light.a', 'light.b')], rooms), [row('light.a', 'light.b')])
+})
+
+test('a door never looks closed or locked before it is', () => {
+  for (const service of ['lock', 'close_cover', 'close_valve']) {
+    const kind = service.replace('close_', '')
+    assert.ok(isActive({ ...device(kind, 'open'), ...expectedState(service, {}) }), service)
+  }
 })

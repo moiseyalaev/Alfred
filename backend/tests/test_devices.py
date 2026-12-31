@@ -7,7 +7,7 @@ import httpx
 import pytest
 
 from backend.tests.conftest import OWNER
-from backend import devices, session as session_module
+from backend import devices, expected as expectations, session as session_module
 
 ENTITIES = {
     "light.desk": {"state": "off", "attributes": {"friendly_name": "Desk Lamp"}},
@@ -50,7 +50,7 @@ def bridge():
             raise not_found()
         return SCRIPTS[script_id]
 
-    async def call_service(domain, service, ids, data):
+    async def call_service(domain, service, ids, data, expected):
         state = {"turn_on": "on", "turn_off": "off", "unlock": "unlocked"}.get(service, "unknown")
         return [{"entity_id": i, "state": state, "attributes": ENTITIES[i]["attributes"]} for i in ids]
 
@@ -226,7 +226,7 @@ def test_confirm_button_runs_action_without_the_model(client, bridge):
             "session_id": session_id, "message": "Yes, do it", "action_decision": {"id": "abc", "approve": True},
         })
     assert re.search(r"Front Door now reports unlocked", resp.text)
-    bridge.call_service.assert_awaited_once_with("lock", "unlock", ["lock.front"], {})
+    bridge.call_service.assert_awaited_once_with("lock", "unlock", ["lock.front"], {}, expectations.after("lock", "unlock", {}))
     assert [m["role"] for m in session["history"]] == ["user", "assistant"]
 
 
@@ -271,3 +271,37 @@ def test_only_what_the_states_show_counts_as_confirmed(domain, service, data, st
 def test_an_entity_that_was_not_read_back_is_not_confirmed():
     call = {"domain": "light", "service": "turn_on", "data": {}, "entity_ids": ["light.a", "light.b"]}
     assert not devices._is_confirmed(call, [LAMP_ON])
+
+
+@pytest.mark.parametrize("domain, service, data, state, wrong", [
+    ("lock", "lock", {}, "unlocked", "still reports unlocked"),
+    ("lock", "lock", {}, "locking", None),
+    ("lock", "unlock", {"code": "1234"}, "jammed", "still reports jammed"),
+    ("cover", "close_cover", {}, "open", "still reports open"),
+    ("cover", "close_cover", {}, "closing", None),
+    ("climate", "turn_on", {}, "off", "still reports off"),
+    ("climate", "turn_on", {}, "heat_cool", None),
+    ("climate", "set_hvac_mode", {"hvac_mode": "cool"}, "heat", "still reports heat"),
+    ("humidifier", "turn_off", {}, "on", "still reports on"),
+    ("media_player", "turn_off", {}, "unavailable", None),  # as many TVs are, once they are off
+    ("media_player", "media_play", {}, "paused", "still reports paused"),
+    ("alarm_control_panel", "alarm_arm_away", {}, "arming", None),
+    ("alarm_control_panel", "alarm_arm_away", {}, "armed_home", "still reports armed home"),
+    ("light", "turn_on", {"brightness_pct": 40}, "on", None),
+    ("scene", "turn_on", {}, "unknown", None),  # there is nothing to read back
+    ("cover", "toggle", {}, "open", None),
+])
+def test_knows_when_a_device_did_not_follow(domain, service, data, state, wrong):
+    entity = {"entity_id": f"{domain}.x", "state": state, "attributes": {"brightness": 200}}
+    assert expectations.what_is_wrong(expectations.after(domain, service, data), entity) == wrong
+
+
+@pytest.mark.parametrize("now, wrong", [(20, "is still set to 20°"), (22.8, None), (None, None)])
+def test_knows_when_a_thermostat_did_not_follow(now, wrong):
+    entity = {"entity_id": "climate.x", "state": "heat", "attributes": {"temperature": now}}
+    assert expectations.what_is_wrong(expectations.after("climate", "set_temperature", {"temperature": 23}), entity) == wrong
+
+
+def test_every_expectation_is_of_a_service_that_exists():
+    for domain, services in {**expectations._ON_OFF, **expectations._SLOW}.items():
+        assert services.keys() <= devices.ALLOWED_SERVICES[domain], domain

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { canWait, settle } from './expectations.js'
+import { settle } from './expectations.js'
 
 const off = { state: 'off' }
 const room = (more = {}) => ({ 'light.room': { guess: off, answeredAt: 1000, isUnknown: false, ...more } })
@@ -37,9 +37,20 @@ test('a brightness may be rounded', () => {
   assert.equal(settle(waiting, home('on', { level: 80 }), 1000).waiting, waiting)
 })
 
-test('a lock is never shown as locked for longer than the request takes', () => {
-  assert.equal(canWait('lock.door', { state: 'locked' }), false)
-  assert.equal(canWait('media_player.tv', { state: 'on' }), false)
-  assert.equal(canWait('light.room', off), true)
-  assert.equal(canWait('climate.hall', { target: 20 }), true)
+test('knows how each kind of device says that it followed', () => {
+  const isDone = (guess, kind, state, more) => {
+    const waiting = { x: { guess, answeredAt: 1000, isUnknown: false } }
+    return settle(waiting, { x: { kind, state, ...more } }, 1000).waiting !== waiting
+  }
+  assert.ok(isDone({ state: 'locking' }, 'lock', 'locked'))
+  assert.ok(!isDone({ state: 'locking' }, 'lock', 'unlocked'))
+  assert.ok(isDone({ state: 'closing' }, 'cover', 'closing'))
+  assert.ok(!isDone({ state: 'closing' }, 'cover', 'open'))
+  assert.ok(isDone({ state: 'on' }, 'climate', 'heat'))
+  assert.ok(!isDone({ state: 'on' }, 'climate', 'off'))
+  assert.ok(isDone({ state: 'off' }, 'media_player', 'standby'))
+  assert.ok(isDone({ state: 'paused' }, 'media_player', 'idle'))
+  assert.ok(!isDone({ state: 'playing' }, 'media_player', 'paused'))
+  assert.ok(isDone({ target: 21 }, 'climate', 'heat', { target: 21.5 }))
+  assert.ok(!isDone({ target: 21 }, 'climate', 'heat', { target: 18 }))
 })

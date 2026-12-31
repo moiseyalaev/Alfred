@@ -17,6 +17,7 @@ import httpx
 
 from . import admin_only
 from . import bridge_client as bridge
+from . import expected as expectations
 from . import organize
 from . import repairs
 from .stopping import Stop
@@ -91,7 +92,6 @@ _ORDINARY_ACTIONS = {
 }
 
 _EXPECTED_STATE = {"turn_on": "on", "turn_off": "off"}
-_VERIFIED_DOMAINS = {"light", "switch", "input_boolean", "fan", "siren"}
 
 # Their state says when they last ran, not what they did
 _STATELESS_DOMAINS = {"scene", "script", "automation", "button", "input_button"}
@@ -438,8 +438,9 @@ async def answer_pending(session: dict, message: str, decision: Optional[dict], 
 
 async def _run(call: dict) -> tuple[bool, str, list[dict]]:
     """Call the service. Returns (ok, message, states read back)."""
+    expected = expectations.after(call["domain"], call["service"], call["data"])
     try:
-        raw = await bridge.call_service(call["domain"], call["service"], call["entity_ids"], call["data"])
+        raw = await bridge.call_service(call["domain"], call["service"], call["entity_ids"], call["data"], expected)
     except httpx.TimeoutException:
         return False, f"{call['text']}: Home Assistant didn't answer in time, so it may or may not have happened.", []
     except httpx.HTTPStatusError as e:
@@ -450,10 +451,8 @@ async def _run(call: dict) -> tuple[bool, str, list[dict]]:
 
     states = [{"entity_id": e["entity_id"], "name": _name(e), "state": e["state"],
                "attributes": e.get("attributes") or {}} for e in raw]
-    expected = _EXPECTED_STATE.get(call["service"]) if call["domain"] in _VERIFIED_DOMAINS else None
-    if expected and (wrong := [s for s in states if s["state"] != expected]):
-        late = ", ".join(f"{s['name']} still reports {s['state']}" for s in wrong)
-        return False, f"{call['text']}: sent, but {late}.", states
+    if wrong := [f"{s['name']} {what}" for s in states if (what := expectations.what_is_wrong(expected, s))]:
+        return False, f"{call['text']}: sent, but {', '.join(wrong)}.", states
     return True, f"{call['text']}: done.", states
 
 

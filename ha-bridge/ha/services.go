@@ -6,33 +6,50 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math"
 	"net/http"
 	"net/url"
 	"reflect"
+	"slices"
 	"time"
 )
 
 // Some devices report their new state only after the service call has returned.
-// settleTimeout is how long to wait for one, looking again every settlePoll.
-// switchTimeout is for one that has yet to turn on or off. A room of Hue lights reports it
-// more than a second after its lamps, and saying too early that it didn't work is wrong.
+// settleTimeout is how long to wait for one when it isn't known what it will report,
+// looking again every settlePoll.
 var (
 	settleTimeout = time.Second
-	switchTimeout = 5 * time.Second
 	settlePoll    = 100 * time.Millisecond
 )
 
-// The state these services lead to. A device already in it has nothing left to report.
-var expectedState = map[string]string{"turn_on": "on", "turn_off": "off"}
+// Expectation is what the entities should report once they have followed. The backend
+// decides what that is, in expected.py.
+type Expectation struct {
+	States    []string `json:"states"`     // one of these, if there are any
+	NotStates []string `json:"not_states"` // and none of these
+	Attribute string   `json:"attribute"`  // and this number, if named
+	Value     float64  `json:"value"`
+	Within    float64  `json:"within"`
+	Loose     bool     `json:"loose"`   // any other change of the entity will do for the number
+	Seconds   float64  `json:"seconds"` // how long to wait for it
+}
 
-// Domains with no other states than those. A heater that was turned on may say "heat".
-var onOffDomains = map[string]bool{
-	"light": true, "switch": true, "input_boolean": true, "fan": true, "siren": true, "humidifier": true,
+func (x *Expectation) stateMet(e Entity) bool {
+	return (len(x.States) == 0 || slices.Contains(x.States, e.State)) && !slices.Contains(x.NotStates, e.State)
+}
+
+func (x *Expectation) met(e Entity) bool {
+	if !x.stateMet(e) || x.Attribute == "" {
+		return x.stateMet(e)
+	}
+	value, isNumber := e.Attributes[x.Attribute].(float64)
+	return isNumber && math.Abs(value-x.Value) <= x.Within
 }
 
 // CallService calls a Home Assistant service on the given entities and returns
-// their states read live afterwards, not from the cache.
-func (c *Client) CallService(domain, service string, entityIDs []string, data map[string]interface{}) ([]Entity, error) {
+// their states read live afterwards, not from the cache. It waits until they report what
+// is expected; without an expectation, for a short time until they report any change.
+func (c *Client) CallService(domain, service string, entityIDs []string, data map[string]interface{}, expect *Expectation) ([]Entity, error) {
 	payload := make(map[string]interface{}, len(data)+1)
 	for k, v := range data {
 		payload[k] = v
@@ -79,24 +96,12 @@ func (c *Client) CallService(domain, service string, entityIDs []string, data ma
 	for _, e := range changed {
 		seen[e.EntityID] = true
 	}
-	// With options, such as a brightness, the right on/off state doesn't show it is finished.
-	expected := ""
-	if len(data) == 0 {
-		expected = expectedState[service]
-	}
-
-	mustMatch := expected != "" && onOffDomains[domain]
-	timeout := settleTimeout
-	if mustMatch {
-		timeout = switchTimeout
-	}
-	deadline := time.Now().Add(timeout)
+	start := time.Now()
 	states := make([]Entity, 0, len(entityIDs))
 	for _, id := range entityIDs {
 		e, err := c.fetchState(id)
-		// A group may report another change first, such as its brightness while its lamps go out
-		if err == nil && (!seen[id] || mustMatch && e.State != expected) {
-			e, err = c.waitForChange(e, expected, mustMatch, deadline)
+		if err == nil {
+			e, err = c.waitUntilSettled(e, seen[id], expect, len(data) > 0, start)
 		}
 		if err != nil {
 			// The service call itself worked, so don't report it as failed.
@@ -108,29 +113,38 @@ func (c *Client) CallService(domain, service string, entityIDs []string, data ma
 	return states, nil
 }
 
-// waitForChange reads an entity until it has settled in a new state or the deadline
-// passes, and returns what it read last. An empty expected state means any change
-// counts; that change may come in steps, so it has settled once two reads agree.
-// With mustMatch, only the expected state counts.
-func (c *Client) waitForChange(before Entity, expected string, mustMatch bool, deadline time.Time) (Entity, error) {
-	now := before
-	settled := expected != "" && now.State == expected
-	for !settled && time.Now().Before(deadline) {
+// waitUntilSettled reads an entity until it has settled or the time since start is up, and
+// returns what it read last. A change may come in steps, so it has settled once two reads agree.
+// hasChanged: Home Assistant already reported a change. That needn't be the end: a group can
+// report the brightness of its lamps before it reports that it is off.
+func (c *Client) waitUntilSettled(before Entity, hasChanged bool, expect *Expectation, hasData bool, start time.Time) (Entity, error) {
+	var last *Entity
+	for now := before; ; {
+		// Whether its options, such as a brightness, show too
+		changed := hasChanged || last != nil && !reflect.DeepEqual(now, before) && reflect.DeepEqual(now, *last)
+		wait := settleTimeout
+		if expect == nil {
+			if changed {
+				return now, nil
+			}
+		} else if expect.met(now) && (!hasData || expect.Attribute != "" || changed) {
+			return now, nil
+		} else if expect.Loose && expect.stateMet(now) && changed {
+			return now, nil
+		} else if !expect.met(now) {
+			wait = time.Duration(expect.Seconds * float64(time.Second))
+		}
+		if time.Since(start) >= wait {
+			return now, nil
+		}
 		time.Sleep(settlePoll)
-		last := now
+		previous := now
+		last = &previous
 		var err error
 		if now, err = c.fetchState(before.EntityID); err != nil {
 			return now, err
 		}
-		if mustMatch {
-			settled = now.State == expected
-		} else if expected != "" {
-			settled = now.State != before.State
-		} else {
-			settled = !reflect.DeepEqual(now, before) && reflect.DeepEqual(now, last)
-		}
 	}
-	return now, nil
 }
 
 func (c *Client) fetchState(entityID string) (Entity, error) {
